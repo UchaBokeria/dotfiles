@@ -105,6 +105,13 @@ impl Profile {
 ///
 ///   gaming, virt, dev-unity   left behind by the owner (Lutris/Steam,
 ///                             libvirt + win11 VM, Unity Hub)
+///   kde-plasma, kde-apps      a second desktop session nobody logs into on
+///                             a VNC server (251 packages; the rice's own
+///                             Qt/GTK pieces live in core/theming); the
+///                             owner's file manager is Thunar
+///   dev-ada                   tried once on 2026-05-28 and never since; its
+///                             AUR chain (alire, gprbuild) fails on a clean
+///                             box
 ///   hardware                  bluetooth, monitor brightness (i2c),
 ///                             NetworkManager/wifi, GPU vendor drivers, laptop
 ///                             power, printing (cups lives in `system`, which
@@ -120,7 +127,6 @@ pub fn server_groups() -> &'static [&'static str] {
         "shell-tools",
         "editors",
         "dev",
-        "dev-ada",
         "browsers",
         "media",
         "messaging",
@@ -130,8 +136,6 @@ pub fn server_groups() -> &'static [&'static str] {
         "system",
         "ai",
         "misc",
-        "kde-plasma",
-        "kde-apps",
     ]
 }
 
@@ -599,7 +603,6 @@ mod tests {
             "shell-tools",
             "editors",
             "dev",
-            "dev-ada",
             "browsers",
             "media",
             "messaging",
@@ -609,14 +612,20 @@ mod tests {
             "system",
             "ai",
             "misc",
-            "kde-plasma",
-            "kde-apps",
         ] {
             assert!(groups.contains(&want), "server must include {want}");
         }
         // Left behind by the owner (gaming incl. Lutris/Steam, virt/libvirt +
         // win11 VM, dev-unity/Unity Hub) or genuinely empty (unclassified).
-        for excluded in ["gaming", "virt", "dev-unity", "unclassified"] {
+        for excluded in [
+            "gaming",
+            "virt",
+            "dev-unity",
+            "unclassified",
+            "kde-plasma",
+            "kde-apps",
+            "dev-ada",
+        ] {
             assert!(
                 !groups.contains(&excluded),
                 "server must not include {excluded}"
@@ -691,7 +700,6 @@ mod tests {
             "shell-tools",
             "editors",
             "dev",
-            "dev-ada",
             "browsers",
             "media",
             "messaging",
@@ -701,12 +709,18 @@ mod tests {
             "system",
             "ai",
             "misc",
-            "kde-plasma",
-            "kde-apps",
         ] {
             groups.push(fixture_group(name, false));
         }
-        for name in ["gaming", "virt", "dev-unity", "unclassified"] {
+        for name in [
+            "gaming",
+            "virt",
+            "dev-unity",
+            "unclassified",
+            "kde-plasma",
+            "kde-apps",
+            "dev-ada",
+        ] {
             groups.push(crate::data::Group {
                 name: name.into(),
                 required: false,
@@ -736,7 +750,6 @@ mod tests {
             "shell-tools",
             "editors",
             "dev",
-            "dev-ada",
             "browsers",
             "media",
             "messaging",
@@ -746,15 +759,21 @@ mod tests {
             "system",
             "ai",
             "misc",
-            "kde-plasma",
-            "kde-apps",
         ] {
             assert!(
                 package_groups.contains(&want.to_string()),
                 "server plan must install {want}"
             );
         }
-        for excluded in ["gaming", "virt", "dev-unity", "unclassified"] {
+        for excluded in [
+            "gaming",
+            "virt",
+            "dev-unity",
+            "unclassified",
+            "kde-plasma",
+            "kde-apps",
+            "dev-ada",
+        ] {
             assert!(
                 !package_groups.contains(&excluded.to_string()),
                 "server plan must not install {excluded}"
