@@ -4,6 +4,8 @@
     wg-show          tunnels, their peers and traffic, as JSON; never a key
     wg-up NAME       wg-quick up, for a tunnel that has a config
     wg-down NAME
+    wg-config NAME   its settings, without the private key
+    forti-config     the Fortinet settings, without the password
     ts-up, ts-down
     ts-list          the signed-in accounts
     ts-switch ID     change to one of them
@@ -27,6 +29,10 @@ import time
 from pathlib import Path
 
 CONFIGS = Path("/etc/wireguard")
+FORTI = Path("/etc/openfortivpn/config")
+FORTI_SHOWN = ("host", "port", "username", "realm", "trusted-cert", "set-dns", "set-routes", "persistent")
+WG_SHOWN = {"interface": ("Address", "DNS", "MTU", "ListenPort"),
+            "peer": ("PublicKey", "Endpoint", "AllowedIPs", "PersistentKeepalive")}
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_=+.-]{0,14}")
 ENV = {"PATH": "/usr/bin:/usr/sbin", "LANG": "C.UTF-8"}
 
@@ -95,6 +101,42 @@ def tunnels():
     return found
 
 
+def forti_config():
+    values, password = {}, False
+    try:
+        lines = FORTI.read_text().splitlines()
+    except OSError:
+        lines = []
+    for line in map(str.strip, lines):
+        key, eq, value = (p.strip() for p in line.partition("="))
+        if line.startswith("#") or not eq:
+            continue
+        if key == "password":
+            password = bool(value)
+        elif key in FORTI_SHOWN:
+            values[key] = value
+    return {"values": values, "password": password}
+
+
+def wg_config(name):
+    """What the config says, by name: the fields shown and nothing else."""
+    section, values, peers, private = "", {}, 0, ""
+    for line in map(str.strip, (CONFIGS / f"{name}.conf").read_text().splitlines()):
+        if line.startswith("["):
+            section = line.strip("[]").lower()
+            peers += section == "peer"
+            continue
+        key, eq, value = (p.strip() for p in line.partition("="))
+        if line.startswith("#") or not eq:
+            continue
+        if section == "interface" and key == "PrivateKey":
+            private = value
+        elif key in WG_SHOWN.get(section, ()) and (section == "interface" or peers == 1):
+            values[key] = f"{values[key]}, {value}" if key in values else value
+    public = subprocess.run(["wg", "pubkey"], input=private, capture_output=True, text=True, env=ENV).stdout.strip()
+    return {"values": values, "peers": peers, "public": public}
+
+
 def tailscale(action, rest):
     """The tailscale arguments for an allowed action, or None."""
     fixed = {"ts-up": ["up", "--timeout=20s"], "ts-down": ["down"], "ts-list": ["switch", "--list"],
@@ -125,10 +167,16 @@ def main(argv):
     if action == "wg-show" and not rest:
         print(json.dumps(tunnels()))
         return 0
-    if action in ("wg-up", "wg-down") and len(rest) == 1:
+    if action == "forti-config" and not rest:
+        print(json.dumps(forti_config()))
+        return 0
+    if action in ("wg-up", "wg-down", "wg-config") and len(rest) == 1:
         if not NAME.fullmatch(rest[0]) or not (CONFIGS / f"{rest[0]}.conf").is_file():
             print("no such tunnel", file=sys.stderr)
             return 2
+        if action == "wg-config":
+            print(json.dumps(wg_config(rest[0])))
+            return 0
         code, _, err = run("wg-quick", action[3:], rest[0])
         if code:
             print(err.splitlines()[-1] if err else "failed", file=sys.stderr)

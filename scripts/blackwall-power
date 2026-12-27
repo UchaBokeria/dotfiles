@@ -156,7 +156,10 @@ def rtx() -> dict:
     else:
         return {"present": False, "awake": False, "holders": []}
     awake = read(dev / "power/runtime_status") == "active"
-    return {"present": True, "awake": awake, "holders": holders() if awake else []}
+    # The compositor and the X servers keep the card open all the time, asleep or
+    # not, so they are never what woke it.
+    return {"present": True, "awake": awake,
+            "holders": [h for h in holders() if h not in ("Hyprland", "Xorg", "Xwayland")] if awake else []}
 
 
 def holders(nodes: str = r"\d+|-uvm") -> list[str]:
@@ -362,8 +365,8 @@ def gpu_bar() -> dict:
     card = rtx()
     if not (battery() and card["awake"]):
         return {"text": "", "class": "asleep"}
-    who = ", ".join(card["holders"]) or "nothing visible"
-    return {"text": "󰢮", "tooltip": f"RTX awake, used by: {who}",
+    who = ", ".join(card["holders"])
+    return {"text": "󰢮", "tooltip": f"RTX awake, used by: {who}" if who else "RTX awake for a moment, no program uses it",
             "class": "charger" if supply_online() else "drain"}
 
 
@@ -380,10 +383,28 @@ def tmux() -> str:
         return ""
     colour = {"critical": "@bw_bad", "low": "@bw_warn", "charging": "@bw_good",
               "plugged": "@bw_good"}.get(bat["state"], "@bw_muted")
-    value = run("tmux", "show", "-gqv", colour, timeout=1).strip() or "default"
-    raised = run("tmux", "show", "-gqv", "@bw_raised", timeout=1).strip() or "default"
-    return (f"#[fg={raised},bg=default]\ue0b6#[fg={value},bg={raised}]{bat['icon']} "
-            f"{bat['percent']}%#[fg={raised},bg=default]\ue0b4 ")
+    look = {}
+    for line in run("tmux", "show", "-g", timeout=1).splitlines():
+        name, _, val = line.partition(" ")
+        look[name] = val.strip('"')
+    value, raised = look.get(colour, "default"), look.get("@bw_raised", "default")
+    muted, on = look.get("@bw_muted", "default"), look.get("@bw_on_accent", "default")
+    # A filled round badge with the icon, then the number, in one pill like the
+    # clock beside it. On battery the badge stays quiet; it takes a colour only
+    # when there is something to say.
+    quiet = bat["state"] == "battery"
+    badge, ink = (look.get("@bw_edge", raised), look.get("@bw_fg", muted)) if quiet else (value, on)
+    return (f"#[fg={badge},bg=default]\ue0b6#[fg={ink},bg={badge}]{tmux_icon(bat)} "
+            f"#[fg={badge},bg={raised}]\ue0b4#[fg={muted},bg={raised}] {bat['percent']}%"
+            f"#[fg={raised},bg=default]\ue0b4 ")
+
+
+def tmux_icon(bat: dict) -> str:
+    """Terminal glyphs are one cell wide, where ten fill levels look the same:
+    five that differ, and a bolt or a plug on the charger."""
+    if bat["state"] in ("charging", "plugged"):
+        return "\uf0e7" if bat["state"] == "charging" else "\uf1e6"
+    return "\uf244\uf243\uf242\uf241\uf240"[min(4, (bat["percent"] + 12) // 25)]
 
 
 def ai() -> dict:

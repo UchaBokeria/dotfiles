@@ -13,6 +13,7 @@
     blackwall-vpn wg-restart NAME     down and up again
     blackwall-vpn wg-test ADDRESS     is that machine answering, and how fast
     blackwall-vpn wg-hub              everybody on the WireGuard hub, as JSON
+    blackwall-vpn wg-edit NAME        its config in an editor
     blackwall-vpn copy TEXT           put an address on the clipboard
 
 Tailscale supports several accounts at once and only one is live; the panel
@@ -144,99 +145,6 @@ def address(text: str) -> str:
         return ""
 
 
-def read_config(path: str) -> None:
-    """Print a root-owned config as JSON so a widget can render its fields.
-
-    openfortivpn and wireguard both use `key = value` files. Parsing them into
-    fields means the panel can offer inputs instead of launching vim at
-    somebody, which is what "configurable in the widget" has to mean.
-    """
-    code, out, _ = run(["sudo", "-n", "cat", path], timeout=5)
-    if code != 0:
-        try:
-            out = Path(path).read_text()
-        except OSError:
-            print(json.dumps({"readable": False, "fields": [], "path": path}))
-            return
-    fields = []
-    for line in out.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or line.startswith("["):
-            continue
-        if "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        k, v = k.strip(), v.strip()
-        secret = "pass" in k.lower() or "key" in k.lower()
-        fields.append({
-            "key": k,
-            # A secret's value never leaves this function - printing it into a
-            # widget tree is a way to leak it. But blanking it also left the
-            # panel unable to tell a set password from an absent one, so it
-            # said "not set" over a configured account. `set` reports that
-            # much without carrying the value.
-            "value": "" if secret else v,
-            "set": bool(v),
-            "secret": secret,
-        })
-    print(json.dumps({"readable": True, "path": path, "fields": fields}))
-
-
-def write_config(path: str, key: str, value: str) -> None:
-    """Set one key in a root-owned `key = value` file, in place."""
-    ask = str(Path(__file__).resolve().parent / "blackwall-ask")
-    helper = str(Path(__file__).resolve().parent / "blackwall-setkey")
-    subprocess.Popen([ask, "sudo", f"edit {Path(path).name}", "--",
-                      helper, path, key, value],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def prompt_set(path: str, key: str) -> None:
-    """Ask for one config value through rofi, then write it.
-
-    The panel cannot ask. eww 0.5.0's `focusable` is a single boolean meaning
-    *exclusive* keyboard interactivity on a layer surface - a panel that takes
-    every key and leaves no way out, which froze the session when it was tried
-    - and there is no on-demand setting. So an (input) in the VPN panel
-    rendered, accepted clicks, and swallowed every keystroke.
-
-    rofi is an ordinary window and takes the keyboard normally. A key whose
-    name looks like a secret is masked, matching how the same value is
-    classified when the config is listed.
-    """
-    secret = "pass" in key.lower() or "key" in key.lower()
-    launch = os.environ.get(
-        "BW_ROFI", str(Path.home() / ".config/rofi/blackwall/launch"))
-    argv = [launch, "compact", "-dmenu", "-p", key]
-    if secret:
-        argv.append("-password")
-    try:
-        r = subprocess.run(argv, input="", capture_output=True, text=True)
-    except FileNotFoundError:
-        return
-    value = r.stdout.strip()
-    if r.returncode != 0 or not value:
-        return
-    write_config(path, key, value)
-
-
-def edit_file(path: str) -> None:
-    """Open a root-owned config in the user's editor, in a terminal."""
-    term = next((t for t in ("kitty", "foot", "alacritty", "xterm")
-                 if shutil.which(t)), None)
-    editor = os.environ.get("EDITOR") or next(
-        (e for e in ("nvim", "vim", "nano") if shutil.which(e)), "nano")
-    if not term:
-        run(["notify-send", "-a", "blackwall", "vpn", f"edit {path} by hand"])
-        return
-    # sudoedit copies the file, edits it as you, and writes it back - so the
-    # editor never runs as root, which is the whole point of it existing.
-    subprocess.Popen([term, "-e", "sudoedit", path],
-                     env={**os.environ, "SUDO_EDITOR": editor,
-                          "EDITOR": editor, "VISUAL": editor},
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
 # ------------------------------------------------------------- tailscale ---
 
 def ts_profiles() -> list[dict]:
@@ -365,7 +273,6 @@ def human(n: int) -> str:
 # ----------------------------------------------------- openfortivpn / wg ---
 
 def forti_state() -> dict:
-    cfg = Path("/etc/openfortivpn/config")
     if not have("openfortivpn"):
         return {"present": False}
     # Match the process *name*, not its command line.
@@ -387,16 +294,12 @@ def forti_state() -> dict:
                 break
         except OSError:
             continue
-    host = ""
+    code, out, _ = as_helper("forti-config", timeout=6)
     try:
-        for line in cfg.read_text().splitlines():
-            if line.strip().startswith("host"):
-                host = line.split("=", 1)[-1].strip()
-                break
-    except OSError:
-        pass
-    return {"present": True, "up": running, "host": host,
-            "configured": cfg.exists()}
+        host = json.loads(out)["values"].get("host", "") if code == 0 else ""
+    except (ValueError, KeyError):
+        host = ""
+    return {"present": True, "up": running, "host": host, "configured": bool(host)}
 
 
 def ago(seconds: int) -> str:
@@ -481,11 +384,11 @@ def main() -> int:
     argv = sys.argv[1:] or ["status"]
     cmd, rest = argv[0], argv[1:]
 
-    # The prompt verbs block on rofi and the toggles now block on confirm().
+    # The toggles block on confirm().
     # eww waits for a handler to finish, so either would hold the daemon for
     # as long as a person takes to type or a tunnel takes to come up; detach
     # and let the click return immediately.
-    if cmd.endswith(("-prompt", "-toggle", "-restart", "-test")) \
+    if cmd.endswith(("-toggle", "-restart", "-test")) \
             and os.environ.get("BW_DETACHED") != "1":
         env = dict(os.environ, BW_DETACHED="1")
         subprocess.Popen([sys.executable, str(Path(__file__).resolve())] + argv,
@@ -534,7 +437,13 @@ def main() -> int:
         # pkexec needs a polkit agent, and this session runs none - the click
         # went nowhere and said nothing. A terminal shows the password prompt
         # and any error openfortivpn has to report.
-        up = bool(forti_state().get("up"))
+        state = forti_state()
+        up = bool(state.get("up"))
+        if not up and not state.get("configured") and HELPER.exists():
+            # Nothing to connect to yet: ask for it instead of failing.
+            subprocess.Popen([str(Path(__file__).resolve().parent / "blackwall-vpn-form"), "forti"],
+                             start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return 0
         # Immediately, so the switch acknowledges the click instead of sitting
         # inert until the tunnel is up.
         eww(net_busy="forti")
@@ -569,16 +478,6 @@ def main() -> int:
     elif cmd == "copy" and address(rest[0]):
         subprocess.run(["wl-copy", "--", rest[0]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         notify("Copied", rest[0])
-    elif cmd == "forti-config":
-        read_config("/etc/openfortivpn/config")
-    elif cmd == "forti-set":
-        write_config("/etc/openfortivpn/config", rest[0], " ".join(rest[1:]))
-    elif cmd == "forti-prompt":
-        prompt_set("/etc/openfortivpn/config", rest[0])
-    elif cmd == "forti-edit":
-        edit_file("/etc/openfortivpn/config")
-    elif cmd == "wg-edit":
-        edit_file(f"/etc/wireguard/{Path(rest[0]).name}.conf")
     elif cmd in ("-h", "--help"):
         print(__doc__.strip())
     else:

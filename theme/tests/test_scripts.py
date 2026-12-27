@@ -40,7 +40,6 @@ NOT_ON_PATH = {
     "blackwall-bar",
     "blackwall-notifyd",
     "blackwall-ask",
-    "blackwall-setkey",
     "blackwall-media-focus",
     "blackwall-wifi.py",
     "blackwall-audio-devices.py",

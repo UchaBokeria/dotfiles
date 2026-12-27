@@ -1,0 +1,101 @@
+;; The battery, as its own panel under its icon in the bar: what is left, what
+;; uses it, and the few choices that change that. Everything set once and left
+;; alone (scale, keyboard light, auto login, limits) is in the Settings app.
+;;
+;; Every onclick ends in `&`: blackwall-power pushes the new state back with
+;; `eww update`, and eww deadlocks on an update from a handler it is waiting for.
+
+(defwidget power_choice [value label current command]
+  (eventbox :cursor "hand2"
+    (button :class "seg-btn ${value == current ? "on" : ""}"
+            :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
+      label)))
+
+(defwidget power_row [label ?tip]
+  (box :tooltip {tip ?: ""} :class "power-row" :orientation "h" :space-evenly false :spacing 9
+    (label :class "list-name" :text label :xalign 0 :hexpand true)
+    (box :class "seg" :orientation "h" :space-evenly false :valign "center"
+      (children))))
+
+(defwindow battery
+  :monitor 0
+  :stacking "fg"
+  :windowtype "dialog"
+  :namespace "eww_ios"
+  :geometry (geometry :anchor "top right" :x "20px" :y "20px" :width "410px")
+  (box :class "bar-window"
+    (battery_panel)))
+
+(defwidget battery_panel []
+  (box :class "bar-widget" :orientation "v" :space-evenly false :spacing 0
+
+    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 10
+      (box :orientation "h" :space-evenly false :spacing 11
+        (label :class "power-icon ${power.battery.plugged != "" ? "good" : power.battery.percent <= 20 ? "warn" : ""}"
+               :text {power.battery.icon})
+        (label :class "power-percent" :text "${power.battery.percent}%")
+        (box :orientation "v" :space-evenly false :valign "center" :hexpand true
+          (label :class "list-name" :xalign 0
+                 :text {power.battery.left != ""
+                        ? "${power.battery.left} ${power.battery.status == "Charging" ? "to ${power.battery.limit}%" : "left"}"
+                        : power.battery.plugged != "" ? "plugged in" : "on battery"})
+          (label :class "stat-label" :xalign 0 :limit-width 30
+                 :text {power.rtx.awake
+                        ? "RTX awake${arraylength(power.rtx.holders) > 0 ? ", ${power.rtx.holders[0]}" : ""}"
+                        : "RTX asleep"}))
+        (label :class "stat-label" :valign "center"
+               :text {power.battery.watts > 0 ? "${power.battery.watts} W" : ""}))
+      (image :visible {battery_history.chart != ""} :path {battery_history.chart}
+             :image-width 350 :image-height 122))
+
+    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 8
+      (power_row :label "Mode"
+                 :tip "Silent: quiet and cool. Turbo: full speed, loud. Fn+F5 cycles"
+        (power_choice :value "quiet"    :label "silent"   :current {power.mode} :command "mode")
+        (power_choice :value "balanced" :label "balanced" :current {power.mode} :command "mode")
+        (power_choice :value "turbo"    :label "turbo"    :current {power.mode} :command "mode"))
+      (power_row :label "Refresh rate"
+                 :tip "Auto: 120 Hz on the charger, 60 Hz on battery"
+        (power_choice :value "auto" :label "auto"   :current {power.refresh} :command "refresh")
+        (power_choice :value "60"   :label "60 Hz"  :current {power.refresh} :command "refresh")
+        (power_choice :value "120"  :label "120 Hz" :current {power.refresh} :command "refresh"))
+      (power_row :label "Effects"
+                 :tip "Auto: rich glass and motion on the charger, lighter ones on battery"
+        (power_choice :value "auto" :label "auto" :current {power.effects} :command "effects")
+        (power_choice :value "rich" :label "rich" :current {power.effects} :command "effects")
+        (power_choice :value "calm" :label "calm" :current {power.effects} :command "effects"))
+      (power_row :label "Charge to"
+                 :tip "80% keeps the battery healthy; 100% once is for a day out, then back to 80%"
+        (power_choice :value "80"  :label "80%"       :current {power.battery.limit} :command "charge")
+        (power_choice :value "100" :label "100% once" :current {power.battery.limit} :command "charge")))
+
+    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 7
+      (label :class "section-title" :xalign 0 :text "Using the processor now")
+      ;; In a box of its own: eww puts what a `for` makes after its siblings.
+      (box :orientation "v" :space-evenly false :spacing 7
+        (label :class "stat-label" :xalign 0 :visible {arraylength(battery_history.users) == 0} :text "nothing much")
+        (for one in {battery_history.users}
+          (box :orientation "h" :space-evenly false :spacing 9
+            (label :class "list-name" :xalign 0 :hexpand true :limit-width 34 :text {one.name})
+            (label :class "stat-label" :text "${round(one.cpu, 0)}%")))))
+
+    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 7
+         :visible {arraylength(battery_history.sleeps) > 0}
+      (label :class "section-title" :xalign 0 :text "Used while asleep")
+      (box :orientation "v" :space-evenly false :spacing 7
+        (for one in {battery_history.sleeps}
+          (box :orientation "h" :space-evenly false :spacing 9
+            (box :orientation "v" :space-evenly false :hexpand true
+              (label :class "list-name" :xalign 0 :text {one.when})
+              (label :class "stat-label" :xalign 0 :text {one.text}))
+            (label :class "stat-label" :valign "center" :text {one.rate})))))
+
+    (box :class "bar-widget-section" :orientation "h" :space-evenly true :spacing 6
+      (shortcut :icon "󰅶" :label "keep awake" :tip "No dimming, lock or sleep, even with the lid closed"
+                :active {power.awake}
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power awake toggle &")
+      (box :visible {power.ai.running}
+        (shortcut :icon "󰚩" :label "stop AI" :tip "Local AI is running and keeps the RTX awake" :active true
+                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ai stop &"))
+      (shortcut :icon "󰒓" :label "more" :tip "Limits, idle times, keyboard light and the rest"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings power &"))))

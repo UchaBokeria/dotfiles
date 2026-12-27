@@ -186,7 +186,7 @@ fi
 
 # ---- the authentication agent --------------------------------------------
 # Without one running, every pkexec prompt fails silently - which is exactly
-# how scripts/blackwall-ask and scripts/blackwall-setkey fail: the panel
+# how scripts/blackwall-ask fails: the panel
 # button does nothing and nothing is logged. Whichever agent is installed
 # will do; they all implement the same interface.
 for agent in \
@@ -211,7 +211,9 @@ if command -v swaync >/dev/null; then
     if ! binary_up swaync; then
         ((status_only)) && say "swaync DOWN" || {
             systemctl --user stop mako.service >/dev/null 2>&1
-            setsid swaync >/dev/null 2>&1 9>&- &
+            # ngl, because GTK's Vulkan start opens every card and keeps it
+            # open: on a laptop that woke the RTX for a notification.
+            GSK_RENDERER=ngl setsid swaync >/dev/null 2>&1 9>&- &
             say "started swaync"
         }
     else
@@ -282,6 +284,11 @@ command -v wl-clip-persist >/dev/null &&
     start_script clip-keep "wl-clip-persist --clipboard" \
         wl-clip-persist --clipboard regular --reconnect-tries 5 \
         --all-mime-type-regex '(?i)^(?!x-kde-passwordManagerHint).+'
+
+# Apps started by D-Bus get their environment from systemd, not from Hyprland.
+if [[ -n "${GSK_RENDERER:-}" ]] && ! ((status_only)); then
+    timeout 5 dbus-update-activation-environment --systemd GSK_RENDERER >/dev/null 2>&1
+fi
 
 # Laptop only: power, screen, idle and lid. Both are pointless without a battery.
 if grep -qs Battery /sys/class/power_supply/BAT*/type; then

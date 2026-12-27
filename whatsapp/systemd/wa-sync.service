@@ -16,6 +16,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+# Not signed in is not a failure: skip quietly, instead of trying every ten
+# seconds for ever. Signing in starts it at the next login.
+ExecCondition=/bin/sh -c '! /usr/bin/wacli auth status 2>&1 | grep -qi "not authenticated"'
 ExecStart=/usr/bin/wacli sync --follow --presence-mode quiet
 Restart=on-failure
 RestartSec=10

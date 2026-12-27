@@ -57,38 +57,6 @@
       (button :class "vpn-switch ${state ? "on" : ""}" :onclick onclick
         {state ? "on" : "off"}))))
 
-(defwidget vpn_field [field backend]
-  ;; Secrets are never read back out of the file, so the box is blank and
-  ;; typing into it sets a new one. Showing a password you already have adds
-  ;; nothing and printing it into a widget tree is a way to leak it.
-  (box :class "vpn-field" :orientation "v" :space-evenly false :spacing 3
-    (label :class "vpn-field-key" :text {field.key} :xalign 0)
-    ;; A button, not an (input). A layer-shell panel receives no keyboard
-    ;; unless it takes *every* key, so this field swallowed what you typed.
-    ;; rofi asks instead, and masks the value when the key names a secret.
-    (eventbox :cursor "hand2"
-      (button :class "cal-note ${field.value == "" ? "empty" : ""}"
-              :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ${backend}-prompt ${field.key}"
-        (label :class "cal-note-text"
-               :text {!field.set ? "not set - click to set"
-                      : (field.secret ? "••••••••  click to change" : field.value)}
-               :xalign 0 :hexpand true)))))
-
-(defwidget vpn_config [cfg backend]
-  (box :orientation "v" :space-evenly false :spacing 8
-    (box :orientation "h" :space-evenly false :spacing 6
-      (label :class "section-title" :xalign 0 :text "Configuration" :hexpand true)
-      (eventbox :cursor "hand2"
-        (button :class "notif-tool"
-                :onclick "eww update vpn_cfg_open=${vpn_cfg_open == backend ? "-" : backend}"
-          {vpn_cfg_open == backend ? "󰅖" : "󰒓"})))
-
-    (for _ in {vpn_cfg_open == backend ? [1] : []}
-      (box :orientation "v" :space-evenly false :spacing 8
-        (for f in {cfg.fields} (vpn_field :field f :backend backend))
-        (label :class "cal-empty-hint" :xalign 0 :hexpand true :wrap true :show-truncated false
-               :text "click a field to set it; the file is root-owned so you will be asked for your password")))))
-
 (defwidget vpn_more_row [label value id]
   (eventbox :cursor "hand2" :onclick "eww update vpn_more=${vpn_more == id ? "-" : id}"
             :tooltip {vpn_more == id ? "Hide the list" : "Show the list"}
@@ -126,8 +94,8 @@
       (box :visible {tunnel.up}
         (row_act :icon "󰑐" :tip "Restart the tunnel" :busy {net_busy == "wg:${tunnel.name}"}
                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-restart ${tunnel.name}"))
-      (row_act :icon "󰏫" :tip "Edit its config in a terminal"
-               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-edit ${tunnel.name} &")
+      (row_act :icon "󰏫" :tip "Its settings"
+               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn-form wg ${tunnel.name} &")
       (eventbox :cursor "hand2" :valign "center"
         (button :class "vpn-power ${tunnel.up ? "on" : ""} ${net_busy == "wg:${tunnel.name}" ? "busy" : ""}"
                 :tooltip {tunnel.up ? "Turn the tunnel off" : "Turn the tunnel on"}
@@ -243,12 +211,11 @@
           (button :class "vpn-power ${vpn_status.forti.up ? "on" : ""} ${net_busy == "forti" ? "busy" : ""}"
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn forti-toggle"
             {net_busy == "forti" ? "···" : (vpn_status.forti.up ? "on" : "off")})))
-      ;; openfortivpn binds a tunnel device, which needs root. pkexec needs a
-      ;; polkit agent and this session runs none, so the click opens a
-      ;; terminal where the prompt is actually visible.
-      (label :class "net-sub" :xalign 0 :hexpand true :wrap true :show-truncated false
-             :text "opens a terminal - openfortivpn needs root for a tunnel device, and this session runs no polkit agent")
-      (vpn_config :cfg vpn_forti_config :backend "forti"))
+      (eventbox :cursor "hand2"
+        (button :class "cal-foot-btn" :halign "start"
+                :tooltip "Server, user name, password and the rest"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn-form forti &"
+          "Configuration")))
 
     ;; ---- wireguard ----
     ;; Two views of one thing: the tunnels of this machine, then the hub they

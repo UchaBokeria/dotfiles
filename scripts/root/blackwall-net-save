@@ -1,0 +1,143 @@
+#!/usr/bin/python3 -I
+"""Save VPN settings. Runs as root, after the user's password.
+
+    net-save forti          < one line of JSON: {"host": "...", ...}
+    net-save wg NAME
+
+Only settings that say where to connect and as whom can be written. The files
+can also hold commands and plugins that run as root (PostUp, pppd-plugin), so a
+name outside the lists below, or a value of the wrong shape, is refused, and
+lines with other names stay as they are. An empty value removes the setting; a
+password is only changed when one is given.
+
+Installed as /usr/local/lib/blackwall/net-save, owned by root. Unlike net-helper
+it always asks for the password: changing the server is how a VPN password would
+be stolen.
+"""
+import ipaddress
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+HOST = r"(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?"
+
+
+def matches(pattern):
+    return lambda v: re.fullmatch(pattern, v) is not None
+
+
+def number(low, high):
+    return lambda v: re.fullmatch(r"\d{1,5}", v) is not None and low <= int(v) <= high
+
+
+def networks(v):
+    try:
+        return all(ipaddress.ip_interface(part.strip()) for part in v.split(","))
+    except ValueError:
+        return False
+
+
+def endpoint(v):
+    host, colon, port = v.rpartition(":")
+    if not colon or not number(1, 65535)(port):
+        return False
+    if host.startswith("[") and host.endswith("]"):
+        return networks(host[1:-1])
+    return re.fullmatch(HOST, host) is not None
+
+
+FORTI = {
+    "host": matches(HOST), "port": number(1, 65535), "username": matches(r"[\x21-\x7e]{1,128}"),
+    "password": matches(r"[\x20-\x7e]{1,256}"), "realm": matches(r"[\w.-]{1,64}"),
+    "trusted-cert": matches(r"[0-9a-f]{64}"), "set-dns": matches("[01]"), "set-routes": matches("[01]"),
+    "persistent": number(0, 3600),
+}
+WG = {
+    "interface": {"Address": networks, "DNS": matches(r"[A-Za-z0-9.:, -]{1,200}"), "MTU": number(576, 9000),
+                  "ListenPort": number(1, 65535)},
+    "peer": {"Endpoint": endpoint, "AllowedIPs": networks, "PersistentKeepalive": number(0, 65535)},
+}
+
+
+def refuse(why):
+    print(why, file=sys.stderr)
+    raise SystemExit(2)
+
+
+def replace(path, text):
+    """In one step, so a crash leaves the old file. The mode stays private."""
+    path.parent.mkdir(mode=0o755, exist_ok=True)
+    fd, new = tempfile.mkstemp(dir=path.parent, prefix=".new-")
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(new, path)
+    except BaseException:
+        Path(new).unlink(missing_ok=True)
+        raise
+
+
+def merged(lines, section, wanted):
+    """LINES with the values of WANTED in [SECTION] ("" when a file has none)."""
+    out, here, end, done = [], section == "", None, set()
+    for line in lines:
+        bare = line.strip()
+        if bare.startswith("["):
+            here = bare.strip("[]").lower() == section
+        key = bare.partition("=")[0].strip()
+        if here and "=" in bare and not bare.startswith("#") and key in wanted:
+            if key not in done and wanted[key] != "":
+                out.append(f"{key} = {wanted[key]}")
+            done.add(key)
+        else:
+            out.append(line)
+        if here and out and out[-1].strip():
+            end = len(out)
+    missing = [f"{k} = {v}" for k, v in wanted.items() if k not in done and v != ""]
+    at = len(out) if end is None else end
+    return out[:at] + missing + out[at:]
+
+
+def main(argv):
+    try:
+        given = json.loads(sys.stdin.read().strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        refuse("nothing to save")
+    if not isinstance(given, dict) or not all(isinstance(v, str) for v in given.values()):
+        refuse("nothing to save")
+
+    if argv == ["forti"]:
+        path, sections = Path("/etc/openfortivpn/config"), {"": FORTI}
+    elif len(argv) == 2 and argv[0] == "wg" and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_=+.-]{0,14}", argv[1]):
+        path, sections = Path("/etc/wireguard") / f"{argv[1]}.conf", WG
+        if not path.is_file():
+            refuse("no such tunnel")
+    else:
+        refuse(__doc__)
+
+    lines = path.read_text().splitlines() if path.exists() else []
+    known = {key: (name, good) for name, keys in sections.items() for key, good in keys.items()}
+    for key, value in given.items():
+        if key not in known:
+            refuse(f"{key} cannot be changed here")
+        if value and not known[key][1](value):
+            refuse(f"{key} is not right")
+    if given.get("password") == "":
+        del given["password"]
+    if sections is WG and sum(l.strip().lower() == "[peer]" for l in lines) != 1 and any(k in WG["peer"] for k in given):
+        refuse("this tunnel has several peers; edit its file instead")
+    for name in sections:
+        wanted = {k: v for k, v in given.items() if known[k][0] == name}
+        if wanted:
+            lines = merged(lines, name, wanted)
+    replace(path, "\n".join(lines) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

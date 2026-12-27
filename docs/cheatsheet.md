@@ -948,7 +948,8 @@ for — one app being loud is not a reason to turn everything down.
 Waybar's arch icon (far right) opens it. `~/.config/eww/scripts/toggle control_center`.
 
 Network lives in its own panel now (see above); this leaves the control
-centre as audio, system, quick actions and notification history.
+centre as audio, system, quick actions and notification history. On a laptop
+the battery has its own panel too, under its icon in the bar.
 
 **The network panel** — every row is a control, not a readout:
 
@@ -1104,8 +1105,8 @@ VPN and screen brightness have their own commands:
 ```
 blackwall-vpn status            # every tunnel, as JSON
 blackwall-vpn forti-toggle      # and wg-toggle, ts-toggle
-blackwall-vpn forti-config      # what openfortivpn is configured with
-blackwall-vpn forti-edit        # and wg-edit - open the config in $EDITOR
+blackwall-vpn-form forti        # its settings in a window; also: wg NAME
+blackwall-vpn wg-edit NAME      # open a tunnel's config in $EDITOR
 blackwall-vpn ts-login          # and ts-switch <profile>
 blackwall-dim 60                # DDC/CI backlight, 0-100
 blackwall-power mode next       # laptop: silent, balanced, turbo (Fn+F5)
@@ -1113,9 +1114,10 @@ blackwall-power charge 100      # laptop: full charge once, then back to 80
 blackwall-power awake toggle    # laptop: hold off sleep, also with the lid shut
 ```
 
-Credentials are edited through the panel, which calls `blackwall-setkey` under
-`blackwall-ask` for the password prompt. That helper runs as root, so it
-whitelists which keys it will touch per file and refuses to create absent ones.
+"Configuration" on the fortinet tab and the pencil of a WireGuard tunnel open a
+window with every setting. Saving asks for the password and goes through
+`/usr/local/lib/blackwall/net-save`, which accepts a fixed list of settings and
+checks each value.
 `PostUp`, `PreUp`, `PostDown` and `pppd-plugin` are permanently excluded — a
 wireguard config executes those as root, so a writable `PostUp` is a writable
 root shell.

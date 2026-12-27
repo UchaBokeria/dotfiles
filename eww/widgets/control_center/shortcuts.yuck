@@ -17,21 +17,11 @@
         (label :class "shortcut-icon" :text icon)
         (label :class "shortcut-label" :text label)))))
 
-(defwidget session_choice [on label]
-  (eventbox :cursor "hand2"
-    (button :class "seg-btn ${session.on == on ? "on" : ""}"
-            :onclick "(~/.config/.dotfiles/blackwall/scripts/blackwall-reopen ${on ? "on" : "off"}; eww update session=\"$(~/.config/.dotfiles/blackwall/scripts/blackwall-reopen status)\") >/dev/null &"
-      label)))
-
 (defwidget control_center_shortcuts []
   (box :orientation "v" :space-evenly false :spacing 6
        :class "bar-widget-section"
 
-    (box :orientation "h" :space-evenly false
-      (label :class "section-title" :xalign 0 :text "Quick actions" :hexpand true)
-      (eventbox :cursor "hand2"
-        (button :class "page-back" :tooltip "All settings"
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings &" "󰒓")))
+    (label :class "section-title" :xalign 0 :text "Quick actions" :hexpand true)
 
     (box :orientation "h" :space-evenly true :spacing 6
       (shortcut :icon {nightmode ? "󰖙" : "󰖔"}
@@ -52,12 +42,22 @@
                 :tip "Lock, log out, sleep, restart, shut down"
                 :onclick "~/.config/wlogout/launch &"))
 
-    (power_row :label "Windows"
-               :tip "Scroll: side by side in a row you scroll through. Float: each one free. SUPER+Y switches"
-      (power_choice :value "scroll" :label "scroll" :current {power.windows} :command "windows")
-      (power_choice :value "float"  :label "float"  :current {power.windows} :command "windows"))
-
-    (power_row :label "After a restart"
-               :tip "Open the same apps again, each on its workspace"
-      (session_choice :on false :label "start empty")
-      (session_choice :on true  :label "bring apps back"))))
+    ;; Files to and from devices nearby, and how windows are placed. What these
+    ;; change in detail is in the Settings app, behind the last tile.
+    (box :orientation "h" :space-evenly true :spacing 6
+      (shortcut :icon "󰒊" :label "send"
+                :tip "LocalSend: pick files and a phone or computer nearby"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share send &")
+      (shortcut :icon "󰇚" :label {share.localsend.on ? "visible" : "hidden"}
+                :active {share.localsend.on}
+                :tip "LocalSend: let devices nearby send files here"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share receive toggle &")
+      (shortcut :icon "󰝰" :label "shared"
+                :tip "Open the folder all machines share. ${share.sync.text}"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share open &")
+      (shortcut :icon {power.windows == "scroll" ? "󰯌" : "󰖲"} :label {power.windows == "scroll" ? "scroll" : "float"}
+                :tip "How windows are placed: side by side in a row, or each one free. SUPER+Y"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power windows toggle &")
+      (shortcut :icon "󰒓" :label "settings"
+                :tip "Everything else"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings &"))))

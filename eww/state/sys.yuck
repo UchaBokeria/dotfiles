@@ -3,16 +3,14 @@
   ;; whole section stays hidden there.
   :initial `{"laptop":false,"battery":{"percent":0,"icon":"","left":"","watts":0,"limit":100,"status":"","plugged":""},"mode":"","rtx":{"present":false,"awake":false,"holders":[]},"ai":{"present":false,"policy":"","running":false},"scale":"","refresh":"","effects":"","windows":"","awake":false,"autologin":false,"autopull":false}`
   :interval "5s"
-  :run-while is_control_center_open
+  :run-while {is_control_center_open || is_battery_open}
   `~/.config/.dotfiles/blackwall/scripts/blackwall-power status`)
 
 ;; "battery" while the control centre shows that page instead of the usual one.
-(defvar cc_page "")
-
 (defpoll battery_history
   :initial `{"chart":"","sleeps":[],"users":[]}`
   :interval "20s"
-  :run-while {is_control_center_open && cc_page == "battery"}
+  :run-while is_battery_open
   `~/.config/.dotfiles/blackwall/scripts/blackwall-power history`)
 
 (defpoll net_rate
@@ -28,10 +26,3 @@
   :interval "5s"
   :run-while is_control_center_open
   `~/.config/.dotfiles/blackwall/scripts/blackwall-share status`)
-
-(defpoll session
-  ;; Apps and workspaces back after a restart.
-  :initial `{"on":false,"saved_at":0,"windows":0,"apps":[]}`
-  :interval "10s"
-  :run-while is_control_center_open
-  `~/.config/.dotfiles/blackwall/scripts/blackwall-reopen status`)

@@ -1,0 +1,237 @@
+#!/usr/bin/python3
+"""The settings of one VPN, in a window of its own.
+
+    blackwall-vpn-form forti
+    blackwall-vpn-form wg NAME
+
+Reading needs no password and shows no secrets (root/blackwall-net-helper).
+Saving asks for one, unless sudo works without (root/blackwall-net-save).
+"""
+import json
+import os
+import subprocess
+import sys
+import threading
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+os.environ.setdefault("GSK_RENDERER", "cairo")      # Vulkan would wake the NVIDIA card
+
+HERE = Path(__file__).resolve().parent
+HELPER = "/usr/local/lib/blackwall/net-helper"
+SAVER = "/usr/local/lib/blackwall/net-save"
+
+# key, name, what to type, kind
+FORTI = [
+    ("host", "Server", "vpn.example.com", "text"),
+    ("port", "Port", "443", "text"),
+    ("username", "User name", "", "text"),
+    ("password", "Password", "", "secret"),
+    ("realm", "Realm", "only if your company uses one", "text"),
+    ("trusted-cert", "Certificate", "SHA-256, 64 characters; only if the server's is not trusted", "text"),
+    ("set-dns", "Use the company's name servers", "", "switch"),
+    ("set-routes", "Send the company's networks through it", "", "switch"),
+    ("persistent", "Reconnect after", "seconds; empty means never", "text"),
+]
+WG = [
+    ("Address", "Address here", "10.0.0.2/24", "text"),
+    ("DNS", "Name server", "leave empty to keep the usual one", "text"),
+    ("Endpoint", "Server", "vpn.example.com:51820", "peer"),
+    ("AllowedIPs", "Networks through it", "10.0.0.0/24; 0.0.0.0/0 sends everything", "peer"),
+    ("PersistentKeepalive", "Keep alive", "seconds; 25 is usual behind a router", "peer"),
+    ("MTU", "Packet size", "automatic", "text"),
+]
+
+
+def load_password_window():
+    loader = SourceFileLoader("blackwall_password", str(HERE / "blackwall-password"))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def read(kind: str, name: str) -> dict | None:
+    ask = [f"{kind}-config"] + ([name] if name else [])
+    try:
+        r = subprocess.run(["sudo", "-n", HELPER, *ask], capture_output=True, text=True, timeout=10)
+        return json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def save(kind: str, name: str, values: dict) -> str:
+    """"" when saved, "cancelled", or what went wrong."""
+    command = [SAVER, kind] + ([name] if name else [])
+    line = json.dumps(values) + "\n"
+    if not Path(SAVER).exists():
+        return "The small root helper is missing: run the installer step net-helper."
+    if subprocess.run(["sudo", "-n", "-l", *command], capture_output=True).returncode == 0:
+        r = subprocess.run(["sudo", "-n", *command], input=line, capture_output=True, text=True)
+        if "password is required" not in r.stderr:
+            return "" if r.returncode == 0 else r.stderr.strip() or "It could not be saved."
+    asked = subprocess.run([str(HERE / "blackwall-password"), "Save the VPN settings", "--detail",
+                            f"Password for {os.environ.get('USER', 'you')} on {os.uname().nodename}"],
+                           capture_output=True, text=True)
+    if asked.returncode:
+        return "cancelled"
+    r = subprocess.run(["sudo", "-k", "-S", "-p", "", *command], input=asked.stdout.rstrip("\n") + "\n" + line,
+                       capture_output=True, text=True)
+    if r.returncode == 0:
+        return ""
+    if r.returncode == 2:
+        return r.stderr.strip().splitlines()[-1]
+    return "That password did not work."
+
+
+def main() -> int:
+    kind, name = (sys.argv + ["", ""])[1:3]
+    if kind not in ("forti", "wg") or (kind == "wg") != bool(name):
+        print(__doc__.strip())
+        return 1
+
+    pw = load_password_window()
+    Gdk, GLib, Gtk = pw.Gdk, pw.GLib, pw.Gtk
+    from blackwall_theme.palette import load
+    from blackwall_theme.tokens import build
+
+    t = build(load())
+    more = f"""
+.label {{ color: {t.muted.css}; font-size: 12px; }}
+.wrong {{ color: {t.bad.css}; font-size: 12px; }}
+.key {{ font-family: {t.font_mono}; font-size: 11px; color: {t.muted.css}; }}
+.field text placeholder {{ color: {t.faint.css}; }}
+"""
+
+    def build_window(app):
+        provider = Gtk.CssProvider()
+        provider.load_from_string(pw.css(t) + more)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        config = read(kind, name)
+        title = "Fortinet VPN" if kind == "forti" else f"WireGuard: {name}"
+        window = Gtk.ApplicationWindow(application=app, title=title, resizable=False, decorated=False,
+                                       default_width=520)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(page, f"set_margin_{side}")(22)
+
+        head = Gtk.Box(spacing=14)
+        head.append(Gtk.Label(label="\U000f0582", css_classes=["lock"], valign=Gtk.Align.CENTER))
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER, hexpand=True)
+        words.append(Gtk.Label(label=title, css_classes=["title"], xalign=0))
+        detail = ("Used the next time you connect" if kind == "forti"
+                  else "Used after the tunnel is restarted")
+        words.append(Gtk.Label(label=detail, css_classes=["detail"], xalign=0))
+        head.append(words)
+        page.append(head)
+
+        values = (config or {}).get("values", {})
+        entries = {}
+        grid = Gtk.Grid(row_spacing=9, column_spacing=14)
+        one_peer = kind == "forti" or (config or {}).get("peers") == 1
+        for at, (key, label, hint, sort) in enumerate(FORTI if kind == "forti" else WG):
+            if sort == "peer" and not one_peer:
+                continue
+            grid.attach(Gtk.Label(label=label, css_classes=["label"], xalign=0), 0, at, 1, 1)
+            if sort == "switch":
+                # openfortivpn does both unless the file says 0.
+                entries[key] = Gtk.Switch(active=values.get(key, "1") != "0", halign=Gtk.Align.END,
+                                          valign=Gtk.Align.CENTER, hexpand=True)
+                grid.attach(entries[key], 1, at, 1, 1)
+                continue
+            field = Gtk.Box(css_classes=["field"], spacing=4, hexpand=True)
+            secret = sort == "secret"
+            if secret:
+                hint = "saved; type to change it" if (config or {}).get("password") else "not saved"
+            text = Gtk.Text(text=values.get(key, ""), placeholder_text=hint, hexpand=True, visibility=not secret)
+            focus = Gtk.EventControllerFocus()
+            focus.connect("enter", lambda *_a, f=field: f.add_css_class("focused"))
+            focus.connect("leave", lambda *_a, f=field: f.remove_css_class("focused"))
+            text.add_controller(focus)
+            text.connect("activate", lambda *_: store())
+            field.append(text)
+            if secret:
+                eye = Gtk.Button(label=pw.EYE, css_classes=["eye"], can_focus=False, tooltip_text="Show the password")
+
+                def look(*_, text=text, eye=eye):
+                    text.set_visibility(not text.get_visibility())
+                    eye.set_label(pw.EYE_OFF if text.get_visibility() else pw.EYE)
+                eye.connect("clicked", look)
+                field.append(eye)
+            entries[key] = text
+            grid.attach(field, 1, at, 1, 1)
+        page.append(grid)
+
+        if public := (config or {}).get("public"):
+            row = Gtk.Box(spacing=10)
+            row.append(Gtk.Label(label="Public key", css_classes=["label"], xalign=0))
+            row.append(Gtk.Label(label=public, css_classes=["key"], xalign=1, hexpand=True, selectable=True,
+                                 ellipsize=3))
+            page.append(row)
+
+        wrong = Gtk.Label(css_classes=["wrong"], xalign=0, wrap=True, max_width_chars=60, visible=False)
+        page.append(wrong)
+
+        foot = Gtk.Box(spacing=8)
+        foot.append(Gtk.Box(hexpand=True))
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda *_: app.quit())
+        go = Gtk.Button(label="Save", css_classes=["go"])
+        go.connect("clicked", lambda *_: store())
+        foot.append(cancel)
+        foot.append(go)
+        page.append(foot)
+
+        def say(what):
+            wrong.set_label(what)
+            wrong.set_visible(bool(what))
+
+        def store():
+            if not go.get_sensitive():
+                return
+            new = {}
+            for key, control in entries.items():
+                value = (("1" if control.get_active() else "0") if isinstance(control, Gtk.Switch)
+                         else control.get_text() if key == "password" else control.get_text().strip())
+                old = values.get(key, "1" if isinstance(control, Gtk.Switch) else "")
+                if value != old:
+                    new[key] = value
+            if not new:
+                app.quit()
+                return
+            go.set_sensitive(False)
+            say("")
+
+            def work():
+                problem = save(kind, name, new)
+                GLib.idle_add(finished, problem)
+            threading.Thread(target=work, daemon=True).start()
+
+        def finished(problem):
+            go.set_sensitive(True)
+            if not problem:
+                subprocess.run(["notify-send", "-a", "blackwall", title, "Saved"], check=False)
+                app.quit()
+            elif problem != "cancelled":
+                names = {k: label for k, label, *_ in FORTI + WG}
+                key = problem.split(" ")[0]
+                say(problem.replace(key, names[key], 1) if key in names else problem)
+
+        if config is None:
+            say("The settings could not be read. Run the installer step net-helper once.")
+            go.set_sensitive(False)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _c, key, *_: key == Gdk.KEY_Escape and (app.quit() or True))
+        window.add_controller(keys)
+        window.set_child(page)
+        window.present()
+
+    app = Gtk.Application(application_id="dev.blackwall.vpn", flags=0)
+    app.connect("activate", lambda a: a.get_active_window().present() if a.get_active_window() else build_window(a))
+    app.run([])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -156,7 +156,7 @@ def migrate(data):
     data.setdefault("clients", {})
     data.setdefault("locations", {})
     data.setdefault("general_fixed", False)
-    data.setdefault("picker_layout", "native")
+    data.setdefault("picker_layout", "custom")
     pid, server = server_identity()
     if data.get("runtime_identity", data.get("runtime_server")) not in (server, pid):
         data["resume_pending"] = bool(data.get("focus"))
@@ -684,7 +684,7 @@ def destruction_token(targets):
 def install_picker_binding(layout=None):
     if layout is None:
         path = state_path()
-        layout = json.loads(path.read_text()).get("picker_layout", "native") if path.exists() else "native"
+        layout = json.loads(path.read_text()).get("picker_layout", "custom") if path.exists() else "custom"
     if layout == "native":
         try:
             import picker_service
