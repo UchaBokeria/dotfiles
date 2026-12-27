@@ -89,15 +89,21 @@ def round_cover(art: str) -> str:
         gi.require_version("GdkPixbuf", "2.0")
         from gi.repository import Gdk, GdkPixbuf
         size, edge = 112, 24          # 28 and 6 pixels, at four times the size
+        # A web page can offer any picture as a cover: look at its size before
+        # opening it, and cut the square out before scaling.
+        _, wide, high = GdkPixbuf.Pixbuf.get_file_info(art)
+        if not (0 < wide <= 4096 and 0 < high <= 4096) or os.path.getsize(art) > 20_000_000:
+            raise ValueError("not a cover")
         found = GdkPixbuf.Pixbuf.new_from_file(art)
-        by = size / min(found.get_width(), found.get_height())
-        found = found.scale_simple(max(size, round(found.get_width() * by)), max(size, round(found.get_height() * by)), GdkPixbuf.InterpType.BILINEAR)
+        side = min(found.get_width(), found.get_height())
+        found = found.new_subpixbuf((found.get_width() - side) // 2, (found.get_height() - side) // 2, side, side)
+        found = found.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
         sheet = cairo.ImageSurface(cairo.FORMAT_ARGB32, size + 2 * edge, size + 2 * edge)
         pen = cairo.Context(sheet)
         pen.translate(edge, edge)
         pen.arc(size / 2, size / 2, size / 2, 0, 6.2832)
         pen.clip()
-        Gdk.cairo_set_source_pixbuf(pen, found, (size - found.get_width()) / 2, (size - found.get_height()) / 2)
+        Gdk.cairo_set_source_pixbuf(pen, found, 0, 0)
         pen.paint()
         kept.parent.mkdir(parents=True, exist_ok=True)
         for old in sorted(kept.parent.iterdir(), key=lambda f: f.stat().st_mtime)[:-40]:

@@ -6,7 +6,6 @@ change the value. `opt` names a Hyprland option, which needs neither.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import struct
 import subprocess

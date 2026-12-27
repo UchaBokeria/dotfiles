@@ -82,6 +82,17 @@ def user_css(tokens: Tokens) -> str:
   --bw-radius-sm: {t.r_sm};
 }}
 
+/* The main play button and the chosen filter are white by default; here they are
+   the accent, as everywhere else. `encore` is Spotify's own design system: its
+   names are written by hand and stay. */
+.encore-inverted-light-set {{
+  --background-base: {t.accent.hex6} !important;
+  --background-highlight: {t.accent.mix(t.fg, 0.15).hex6} !important;
+  --background-press: {t.accent.darken(0.15).hex6} !important;
+  --text-base: {t.on_accent.hex6} !important;
+  --essential-base: {t.on_accent.hex6} !important;
+}}
+
 /* The radius scale, applied to the shapes the client actually exposes. */
 button,
 a[role="button"] {{

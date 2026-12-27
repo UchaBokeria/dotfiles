@@ -1,7 +1,6 @@
 """A reminder that is due: the card, the list, Do Not Disturb, and what an alarm plays."""
 import json
 import subprocess
-import sys
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path

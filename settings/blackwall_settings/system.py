@@ -6,7 +6,6 @@ does things. Work that asks questions or needs the password runs in a terminal.
 from __future__ import annotations
 
 import json
-import os
 import platform
 import re
 import shutil
