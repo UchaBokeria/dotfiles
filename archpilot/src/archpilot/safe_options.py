@@ -109,8 +109,8 @@ def unknown_option(verb: str, tokens: list[str]) -> str | None:
         elif word.startswith("-"):
             for letter in word[1:]:
                 if letter in valued:
-                    if verb == "tree" and not word.endswith(letter):
-                        return word                 # tree reads on: -Po FILE is -P and -o
+                    if verb == "tree":
+                        continue                    # reads on: -PoP A FILE B is -P, -o and -P
                     break                           # the rest is its value
                 if letter not in plain:
                     return word
