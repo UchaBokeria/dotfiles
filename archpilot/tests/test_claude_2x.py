@@ -76,3 +76,39 @@ def test_context_is_the_last_request_not_the_sum_of_the_turn():
     session.record_usage(events[-1].raw)
     assert session.context_used == 18102
     assert session.context_total == 1000000, "the window of the model answering"
+
+
+# -- rate limits ----------------------------------------------------------------
+
+def _limit(kind, used=None, ahead=270000):
+    resets = int(time.time()) + ahead
+    info = {"status": "allowed", "rateLimitType": kind, "resetsAt": resets}
+    if used is not None:
+        info["unifiedWindows"] = {kind: {"utilization": used, "resetsAt": resets,
+                                         "status": "allowed"}}
+    return {"rate_limit_info": info}
+
+
+def test_seven_day_windows_reach_the_weekly_meters():
+    session = make()
+    session.record_limits(_limit("seven_day", used=0.32))
+    session.record_limits(_limit("seven_day_opus", used=0.9))
+    snap = session.snapshot()
+    assert snap["limit_week"] and snap["limit_week_pct"] == 68
+    assert snap["limit_week_opus_pct"] == 10
+
+
+def test_every_reported_window_is_read_not_only_the_binding_one():
+    info = _limit("five_hour", used=0.5, ahead=3600)["rate_limit_info"]
+    info["unifiedWindows"]["seven_day"] = {"utilization": 0.25,
+                                           "resetsAt": int(time.time()) + 90000}
+    session = make()
+    session.record_limits({"rate_limit_info": info})
+    snap = session.snapshot()
+    assert snap["limit_5h_pct"] == 50 and snap["limit_week_pct"] == 75
+
+
+def test_a_window_that_rolled_over_is_full_again():
+    session = make()
+    session.record_limits(_limit("five_hour", used=0.9, ahead=-5))
+    assert session.snapshot()["limit_5h_pct"] == 100
