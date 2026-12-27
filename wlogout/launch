@@ -8,6 +8,14 @@
 # from the actual monitor rather than hardcoded for this one 1920x1080 screen.
 set -euo pipefail
 
+# The rice draws the menu itself. wlogout is what is left when that does not answer.
+scripts="$(dirname "$(readlink -f "$0")")/../scripts"
+if (($# == 0)) && [[ "${BW_MENU:-}" != rofi ]]; then
+    "$scripts/blackwall-panels" close </dev/null >/dev/null 2>&1 &
+    "$scripts/blackwall-launch" power </dev/null && code=0 || code=$?
+    ((code == 3)) || exit 0
+fi
+
 COLUMNS=3
 ROWS=2
 TILE=200      # the square tile, px

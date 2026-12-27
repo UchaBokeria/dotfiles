@@ -25,6 +25,7 @@ from pathlib import Path
 os.environ.setdefault("GSK_RENDERER", "gl")     # Vulkan would wake a sleeping NVIDIA card
 CDLL("libgtk4-layer-shell.so.0")                # has to be loaded before GTK
 
+import cairo  # noqa: E402
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
@@ -36,6 +37,10 @@ from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 from blackwall_theme.live import follow  # noqa: E402
 
 from .kit import EASE, glide, on_click  # noqa: E402
+from .shelf import Shelf, SORTS, hue_of, kind_of  # noqa: E402
+
+sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+from blackwall_glyphs import OWN as PICTURES, picture_for  # noqa: E402
 
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
 SOCKET = RUN / "launcher.sock"
@@ -46,7 +51,7 @@ OWN = {"blackwall-settings.desktop": 40, "blackwall-system.desktop": 30, "blackw
 TABS = [("apps", "󰀻", "Apps"), ("files", "󰉋", "Files"), ("windows", "󰖯", "Windows")]
 LAYOUTS = {     # columns, icon size, width, height
     "grid": (7, 76, 0, 0), "list": (1, 30, 700, 560), "compact": (1, 24, 560, 440),
-    "wall": (3, 0, 1240, 820), "shots": (3, 0, 1240, 780),
+    "wall": (3, 0, 1240, 820), "shots": (3, 0, 1240, 780), "power": (6, 64, 0, 0),
 }
 
 
@@ -76,16 +81,43 @@ window.menu {{ background: transparent; color: {t.fg.css}; font-family: {t.font_
 .step:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
 .step:last-child {{ color: {t.fg.css}; }}
 .slash {{ color: {t.faint.css}; font-size: {t.size(12)}; }}
-gridview {{ background: transparent; padding: 4px; }}
-gridview > child, gridview > child:selected, gridview > child:hover {{ background: transparent; border: none; box-shadow: none; padding: 0; }}
+listview {{ background: transparent; padding: 4px; }}
+listview > row, listview > row:hover, listview > row:selected {{ background: transparent; border: none; box-shadow: none; padding: 0; outline: none; }}
 .line {{ border-radius: 14px; padding: 8px 14px; margin: 1px 4px; transition: background 140ms {EASE}; }}
 .line:hover {{ background: {t.hover.css}; }}
-gridview > child:selected .line {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.line.sel {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.head {{ font-size: {t.size(13)}; font-weight: 600; color: {t.muted.css}; margin: 18px 14px 6px 14px; }}
+.head.first {{ margin-top: 4px; }}
+.away {{ opacity: 0.55; }}
+.tool {{ background: transparent; border: none; box-shadow: none; border-radius: 999px; padding: 0; min-width: 32px; min-height: 32px;
+         color: {t.muted.css}; transition: background 160ms, color 160ms; }}
+.tool .glyph {{ font-size: {t.size(16)}; color: inherit; }}
+.tool:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
+.tool.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
+popover > contents {{ font-family: {t.font_ui}; background: {t.bg.alpha(96).css}; color: {t.fg.css}; border: none; border-radius: 18px; padding: 6px;
+                      box-shadow: inset 0 0 0 1px {t.rim.css}, 0 10px 30px rgba(0,0,0,0.35); }}
+popover > arrow {{ background: transparent; border: none; }}
+.pick {{ background: transparent; border: none; box-shadow: none; border-radius: 12px; padding: 8px 12px; min-height: 22px; font-weight: 500;
+         font-size: {t.size(14)}; color: {t.fg.css}; }}
+.pick .glyph {{ font-size: {t.size(16)}; }}
+.pick:hover {{ background: {t.hover.css}; }}
+.pick:disabled {{ color: {t.faint.css}; }}
+.pick.on {{ color: {t.accent.css}; }}
+.pick.on .glyph {{ color: {t.accent.css}; }}
+.count {{ background: {t.bad.css}; color: #fff; border-radius: 999px; font-size: {t.size(12)}; font-weight: 700; min-width: 20px; padding: 1px 3px; }}
+.sure {{ font-weight: 600; padding: 8px 12px 2px 12px; }}
+.yes, .no {{ border: none; box-shadow: none; border-radius: 12px; padding: 8px 14px; font-weight: 600; min-height: 0; }}
+.no {{ background: {t.raised_hi.css}; color: {t.fg.css}; }}
+.yes {{ background: {t.bad.css}; color: #fff; }}
+.square {{ border-radius: 28px; background: {t.raised_hi.css}; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; margin: 8px; }}
+.square:hover {{ background: {t.hover.css}; }}
+.square.sel {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.square .name {{ font-size: {t.size(15)}; font-weight: 600; }}
 .tile {{ border-radius: 24px; padding: 20px 8px 14px 8px; margin: 5px; transition: background 180ms {EASE}; }}
 .tile .art {{ transition: transform 260ms {EASE}; -gtk-icon-shadow: 0 6px 14px rgba(0,0,0,0.35); }}
 .tile:hover {{ background: {t.hover.css}; }}
-.tile:hover image.art, gridview > child:selected .tile image.art {{ transform: scale(1.09); }}
-gridview > child:selected .tile {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.tile:hover image.art, .tile.sel image.art {{ transform: scale(1.09); }}
+.tile.sel {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .fresh {{ animation: rise 340ms {EASE} both; }}
 {"".join(f".late{n} {{ animation-delay: {n * 22}ms; }}" for n in range(14))}
 .name {{ font-weight: 500; color: {t.fg.css}; }}
@@ -106,11 +138,12 @@ scrollbar slider {{ background: {t.edge.css}; border: none; border-radius: 999px
 
 
 class Item(GObject.Object):
-    def __init__(self, name: str, sub: str = "", icon=None, act=None, raw: str = "", words: str = "", weight: float = 0):
+    def __init__(self, name: str, sub: str = "", icon=None, act=None, raw: str = "", words: str = "", weight: float = 0,
+                 key: str = "", added: float = 0, kind: str = "", app=None):
         super().__init__()
         self.name, self.sub, self.icon, self.act, self.raw = name, sub, icon, act, raw or name
         self.words = f"{name} {sub} {words}".lower()
-        self.weight = weight
+        self.weight, self.key, self.added, self.kind, self.app = weight, key, added, kind, app
 
 
 def fits(item: Item, asked: list[str]) -> bool:
@@ -152,18 +185,70 @@ def open_app(app: Gio.DesktopAppInfo) -> None:
     seen[app.get_id()] = seen.get(app.get_id(), 0) + 1
     STATE.mkdir(parents=True, exist_ok=True)
     COUNTS.write_text(json.dumps(seen))
+    Shelf("apps").opened(app.get_id())
     launch(f"gtk-launch {GLib.shell_quote(app.get_id())}")
+
+
+INSTALLED: list = []            # reading 300 .desktop files takes longer than drawing the menu
+
+
+def installed() -> list:
+    if not INSTALLED:
+        for app in Gio.AppInfo.get_all():
+            if app.should_show():
+                own = picture_for(app.get_id())
+                try:
+                    since = os.stat(app.get_filename()).st_ctime
+                except (OSError, TypeError):
+                    since = 0
+                INSTALLED.append((app, app.get_id(), app.get_display_name(), app.get_description() or "", own or app.get_icon(),
+                                  " ".join(app.get_keywords() or []), since, kind_of(app.get_categories())))
+    return INSTALLED
 
 
 def apps() -> list[Item]:
     seen = counts()
-    out = []
-    for app in Gio.AppInfo.get_all():
-        if app.should_show():
-            weight = max(seen.get(app.get_id(), 0), OWN.get(app.get_id(), 0))
-            out.append(Item(app.get_display_name(), app.get_description() or "", app.get_icon(),
-                            lambda a=app: open_app(a), words=" ".join(app.get_keywords() or []), weight=weight))
-    return sorted(out, key=lambda i: (-i.weight, i.name.lower()))
+    return [Item(name, about, icon, lambda a=app: open_app(a), words=words, weight=max(seen.get(key, 0), OWN.get(key, 0)),
+                 key=key, added=since, kind=kind, app=app) for app, key, name, about, icon, words, since, kind in installed()]
+
+
+def clients() -> list[dict]:
+    try:
+        said = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=2).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+    return [w for w in said if w.get("mapped") and w.get("class")]
+
+
+def windows_of(app) -> list[str]:
+    """The addresses of an app's open windows."""
+    stem = app.get_id().removesuffix(".desktop")
+    names = {stem, app.get_startup_wm_class() or stem, stem.rsplit(".", 1)[-1] if stem.count(".") > 1 else stem}
+    names = {n.lower() for n in names}
+    return [w["address"] for w in clients() if names & {w["class"].lower(), (w.get("initialClass") or "").lower()}]
+
+
+def close_windows(which: list[str]) -> None:
+    for address in which:
+        subprocess.Popen(["hyprctl", "dispatch", f'hl.dsp.window.close({{ window = "address:{address}" }})'], stdout=subprocess.DEVNULL)
+
+
+def can(what: str) -> bool:
+    """Whether this machine can sleep to disk."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        said = bus.call_sync("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", what, None, None, 0, 500)
+        return said.unpack()[0] in ("yes", "challenge")
+    except GLib.Error:
+        return False
+
+
+def power() -> list[Item]:
+    choices = [("Lock", "lock", "pidof hyprlock || hyprlock", "l"), ("Sleep", "sleep", "systemctl suspend", "s"),
+               ("Hibernate", "hibernate", "systemctl hibernate", "h"), ("Log out", "logout", "hyprctl dispatch 'hl.dsp.exit()'", "e"),
+               ("Restart", "restart", "systemctl reboot", "r"), ("Shut down", "off", "systemctl poweroff", "p")]
+    return [Item(name, icon=str(PICTURES / f"blackwall-{icon}.svg"), act=lambda c=command: launch(c), key=key)
+            for name, icon, command, key in choices if key != "h" or can("CanHibernate")]
 
 
 def open_path(path: Path) -> None:
@@ -232,18 +317,14 @@ def deeper(folder: Path, text: str, menu) -> list[Item]:
 
 
 def windows() -> list[Item]:
-    try:
-        said = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=2).stdout)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return []
     icons = {}
-    for app in Gio.AppInfo.get_all():
-        for name in (app.get_startup_wm_class(), (app.get_id() or "").removesuffix(".desktop")):
+    for app, key, _name, _about, icon, *_ in installed():
+        for name in (app.get_startup_wm_class(), key.removesuffix(".desktop")):
             if name:
-                icons.setdefault(name.lower(), app.get_icon())
+                icons.setdefault(name.lower(), icon)
     out = []
-    for w in sorted(said, key=lambda w: w.get("focusHistoryID", 99)):
-        if w.get("mapped") and w.get("class"):
+    for w in sorted(clients(), key=lambda w: w.get("focusHistoryID", 99)):
+        if w.get("class"):
             go = f'hl.dsp.focus({{ window = "address:{w["address"]}" }})'
             out.append(Item(w["title"] or w["class"], f"{w['class']}  ·  {w['workspace']['name']}",
                             icons.get(w["class"].lower()) or Gio.ThemedIcon.new(w["class"].lower()),
@@ -251,7 +332,14 @@ def windows() -> list[Item]:
     return out
 
 
-def lines(text: str) -> list[Item]:
+def changed_at(path: str) -> float:
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return 0
+
+
+def lines(text: str, pictures: bool = False) -> list[Item]:
     """dmenu lines, with rofi's way of naming an icon."""
     out = []
     for line in text.split("\n"):
@@ -260,12 +348,14 @@ def lines(text: str) -> list[Item]:
         name, _, more = line.partition("\0")
         icon = more.split("\x1f")[1] if more.startswith("icon\x1f") else None
         shown = re.sub(r"^\d+\t", "", name)         # cliphist's number is for the script, not for the reader
-        out.append(Item(shown.replace("\t", "  "), icon=icon, raw=name))
+        out.append(Item(shown.replace("\t", "  "), icon=icon, raw=name, key=icon or name,
+                        added=changed_at(icon) if pictures and icon else 0, kind=COLOURS.get(icon or "", "")))
     return out
 
 
 # ---- pictures --------------------------------------------------------------
 WORK = ThreadPoolExecutor(max_workers=4)
+COLOURS: dict[str, str] = {}    # what colour a wallpaper is, found once
 
 
 def thumbnail(path: str, then) -> None:
@@ -279,6 +369,9 @@ def thumbnail(path: str, then) -> None:
                 half = kept.with_suffix(f".{threading.get_ident()}")
                 GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 640, 400, True).savev(str(half), "jpeg", ["quality"], ["88"])
                 half.replace(kept)
+            if path not in COLOURS:
+                small = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(kept), 24, 15, False)
+                COLOURS[path] = hue_of(small.get_pixels(), small.get_n_channels())
             texture = Gdk.Texture.new_from_filename(str(kept))
         except (OSError, GLib.Error):
             return
@@ -287,6 +380,29 @@ def thumbnail(path: str, then) -> None:
 
 
 # ---- the window ------------------------------------------------------------
+class Row(GObject.Object):
+    """One line of the list: as many items as there are columns, or the title of a group."""
+    def __init__(self, items: list[Item], first: int = 0, title: str = "", top: bool = False):
+        super().__init__()
+        self.items, self.first, self.title, self.top = items, first, title, top
+
+
+def glyph(sign: str) -> Gtk.Label:
+    return Gtk.Label(label=sign, css_classes=["glyph"])
+
+
+def pick(sign: str, title: str, act, end: Gtk.Widget | None = None, on: bool = False) -> Gtk.Button:
+    """A line of a small menu."""
+    inside = Gtk.Box(spacing=12)
+    inside.append(glyph(sign))
+    inside.append(Gtk.Label(label=title, xalign=0, hexpand=True))
+    if end:
+        inside.append(end)
+    button = Gtk.Button(child=inside, css_classes=["pick"] + (["on"] if on else []), can_focus=False)
+    button.connect("clicked", lambda *_: act())
+    return button
+
+
 class Menu(Gtk.Window):
     def __init__(self, app, asked: dict, reply):
         super().__init__(application=app, css_classes=["menu"], decorated=False)
@@ -300,12 +416,24 @@ class Menu(Gtk.Window):
         self.born = time.monotonic()
         self.round = 0
         self.items: list[Item] = []
+        self.flat: list[Item] = []          # what is shown, in order
+        self.spot: list[tuple[int, int]] = []   # row and column of each of them
+        self.at = 0
+        self.tiles: dict[int, Gtk.Widget] = {}
+        self.later = 0
+        self.more: list[Row] = []           # rows not given to GTK yet
+        self.pop: Gtk.Popover | None = None
+        self.shelf = Shelf("wall") if self.layout == "wall" else None if self.dmenu or self.layout == "power" else Shelf("apps")
 
         Layer.init_for_window(self)
-        Layer.set_namespace(self, "bw_launcher")
+        unseen = asked.get("unseen", False)
+        Layer.set_namespace(self, "bw_warm" if unseen else "bw_launcher")
         Layer.set_layer(self, Layer.Layer.OVERLAY)
         Layer.set_exclusive_zone(self, -1)
-        Layer.set_keyboard_mode(self, Layer.KeyboardMode.EXCLUSIVE)
+        Layer.set_keyboard_mode(self, Layer.KeyboardMode.NONE if unseen else Layer.KeyboardMode.EXCLUSIVE)
+        if unseen:
+            self.set_opacity(0.01)          # at 0 GTK draws nothing
+            self.connect("map", lambda *_: self.get_surface().set_input_region(cairo.Region()))
         for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
             Layer.set_anchor(self, edge, True)
 
@@ -319,17 +447,18 @@ class Menu(Gtk.Window):
         if self.dmenu and asked.get("prompt"):
             field.append(Gtk.Label(label=asked["prompt"], css_classes=["what"], margin_start=8, ellipsize=Pango.EllipsizeMode.END, max_width_chars=32))
         field.append(self.find)
+        self.tools = Gtk.Box(spacing=2, valign=Gtk.Align.CENTER)
+        field.append(self.tools)
 
-        self.store = Gio.ListStore(item_type=Item)
-        self.chosen = Gtk.SingleSelection(model=self.store, autoselect=True)
+        self.store = Gio.ListStore(item_type=Row)
         maker = Gtk.SignalListItemFactory()
         maker.connect("setup", self.setup)
         maker.connect("bind", self.bind)
+        maker.connect("unbind", self.unbind)
         if self.layout == "grid":
             self.columns = max(3, min(9, int(place.width * 0.8 // 205)))
-        self.grid = Gtk.GridView(model=self.chosen, factory=maker, min_columns=self.columns, max_columns=self.columns,
-                                 can_focus=False)
-        self.scroller = Gtk.ScrolledWindow(child=self.grid, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.list = Gtk.ListView(model=Gtk.NoSelection(model=self.store), factory=maker, can_focus=False)
+        self.scroller = Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         glide(self.scroller, 150 if self.columns > 1 else 110)
         nothing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["empty"], valign=Gtk.Align.CENTER)
         nothing.append(Gtk.Label(label="󰱼", css_classes=["glyph"]))
@@ -341,7 +470,11 @@ class Menu(Gtk.Window):
         self.path = Gtk.Box(css_classes=["path"], visible=False)
 
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        if self.layout == "grid":
+        if self.layout == "power":
+            sheet = Gtk.CenterBox(css_classes=["scrim"])
+            body = self.squares()
+            sheet.set_center_widget(body)
+        elif self.layout == "grid":
             field.set_halign(Gtk.Align.CENTER)
             field.set_size_request(460, -1)
             body.append(field)
@@ -377,9 +510,150 @@ class Menu(Gtk.Window):
         keys.connect("key-pressed", self.key)
         self.add_controller(keys)
         self.connect("close-request", lambda *_: self.answer(1) or False)
-        self.fill()
-        self.find.grab_focus()
-        self.find.set_position(-1)
+        if self.layout != "power":
+            self.fill()
+            self.find.grab_focus()
+            self.find.set_position(-1)
+
+    def squares(self) -> Gtk.Widget:
+        """The power menu: a row of equal squares, each with its key."""
+        row = Gtk.Box(homogeneous=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.flat = power()
+        for n, item in enumerate(self.flat):
+            inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER, vexpand=True)
+            inside.append(Gtk.Image(file=item.icon, pixel_size=self.art))
+            inside.append(Gtk.Label(label=item.name, css_classes=["name"]))
+            inside.append(Gtk.Label(label=item.key.upper(), css_classes=["sub"]))
+            square = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["square", "fresh", f"late{n * 2}"], overflow=Gtk.Overflow.HIDDEN)
+            square.set_size_request(172, 172)
+            square.append(inside)
+            on_click(square, lambda i=item: self.take(i))
+            self.tiles[n] = square
+            self.spot.append((0, n))
+            row.append(square)
+        self.choose(0)
+        return row
+
+    # ---- order, groups, hidden ones ---------------------------------------
+    def show_tools(self) -> None:
+        while child := self.tools.get_first_child():
+            self.tools.remove(child)
+        if not self.shelf or (not self.dmenu and self.tab != "apps"):
+            return
+
+        def tool(sign: str, tip: str, act, on: bool = False) -> Gtk.Button:
+            button = Gtk.Button(child=glyph(sign), css_classes=["tool"] + (["on"] if on else []), can_focus=False, tooltip_text=tip)
+            button.connect("clicked", lambda b: act(b))
+            self.tools.append(button)
+            return button
+        shelf = self.shelf
+        tool("󰒺", "Order", self.orders)
+        tool("󰕰", "In groups", lambda _b: self.change(group=not shelf.group), shelf.group)
+        many = sum(shelf.is_hidden(i.key) for i in self.items)
+        if many:
+            tool("󰈈" if shelf.all_hidden else "󰈉", f"{many} hidden", lambda _b: self.change(hidden=not shelf.all_hidden), shelf.all_hidden)
+
+    def change(self, group: bool | None = None, hidden: bool | None = None) -> None:
+        if group is not None:
+            self.shelf.group = group
+            self.shelf.write()
+        if hidden is not None:
+            self.shelf.all_hidden = hidden
+        self.show_tools()
+        self.narrow()
+
+    def popup(self, over: Gtk.Widget, inside: Gtk.Widget, x: float | None = None, y: float = 0) -> Gtk.Popover:
+        self.shut_popup()
+        pop = self.pop = Gtk.Popover(child=inside, has_arrow=False, position=Gtk.PositionType.BOTTOM)
+        # It hangs on the sheet: a button or a tile may be gone before it closes.
+        pop.set_parent(self.get_child())
+        ok, box = over.compute_bounds(self.get_child())
+        spot = Gdk.Rectangle()
+        spot.x, spot.y, spot.width, spot.height = int(box.get_x()), int(box.get_y()), int(box.get_width()), int(box.get_height())
+        if x is not None:
+            spot.x, spot.y, spot.width, spot.height = spot.x + int(x), spot.y + int(y), 1, 1
+        pop.set_pointing_to(spot)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: self.shut_popup(p) and False))
+        pop.popup()
+        return pop
+
+    def shut_popup(self, which: Gtk.Popover | None = None) -> None:
+        if self.pop and which in (None, self.pop):
+            old, self.pop = self.pop, None
+            old.unparent()
+
+    def orders(self, button: Gtk.Widget) -> None:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        shelf = self.shelf
+        signs = {"used": "󰓎", "last": "󰋚", "name": "󰖽", "added": "󰐕", "kind": "󰓹", "colour": "󰏘"}
+        pop = None
+
+        def take(sort: str) -> None:
+            shelf.choose(sort)
+            pop.popdown()
+            if sort == "colour":
+                self.find_colours()
+            self.narrow()
+        for sort, title in SORTS[shelf.what]:
+            on = sort == shelf.sort
+            box.append(pick(signs[sort], title, lambda s=sort: take(s), glyph("󰁝" if shelf.back else "󰁅") if on else None, on))
+        box.set_size_request(210, -1)
+        pop = self.popup(button, box)
+
+    def find_colours(self) -> None:
+        """Wallpapers not looked at yet get their colour in the background."""
+        left = [i for i in self.items if i.icon and i.icon not in COLOURS]
+
+        def found(item: Item) -> None:
+            item.kind = COLOURS.get(item.icon, "")
+            left.remove(item)
+            if not left and not self.answered:
+                self.narrow()
+        for item in list(left):
+            thumbnail(item.icon, lambda _t, i=item: found(i))
+        for item in self.items:
+            item.kind = COLOURS.get(item.icon or "", "")
+
+    def about(self, tile: Gtk.Widget, x: float, y: float) -> None:
+        """Right click: what can be done with this one."""
+        item, shelf = tile.item, self.shelf
+        if not item or not item.key or not shelf or (not self.dmenu and self.tab != "apps"):
+            return
+        self.choose(tile.index)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.set_size_request(210, -1)
+        pop = None
+
+        def hide() -> None:
+            shelf.hide(item.key, not shelf.is_hidden(item.key))
+            pop.popdown()
+            self.show_tools()
+            self.narrow()
+
+        def close(which: list[str], sure: bool = False) -> None:
+            if len(which) > 1 and not sure:
+                while child := box.get_first_child():
+                    box.remove(child)
+                box.append(Gtk.Label(label=f"Close {len(which)} windows of {item.name}?", css_classes=["sure"], wrap=True, max_width_chars=24, xalign=0))
+                answers = Gtk.Box(homogeneous=True, spacing=6, margin_top=8, margin_start=4, margin_end=4, margin_bottom=4)
+                for title, name, act in (("Cancel", "no", pop.popdown), ("Close", "yes", lambda: close(which, True))):
+                    button = Gtk.Button(label=title, css_classes=[name])
+                    button.connect("clicked", lambda _b, a=act: a())
+                    answers.append(button)
+                box.append(answers)
+                return
+            close_windows(which)
+            pop.popdown()
+        box.append(pick("󰏌" if item.app else "󰄬", "Open" if item.app else "Use", lambda: (pop.popdown(), self.take(item))))
+        if item.app:
+            open_ones = windows_of(item.app)
+            many = Gtk.Label(label=str(len(open_ones)), css_classes=["count"], valign=Gtk.Align.CENTER) if open_ones else None
+            shut = pick("󰅖", "Close", lambda: close(open_ones), many)
+            shut.set_sensitive(bool(open_ones))
+            box.append(shut)
+        gone = shelf.is_hidden(item.key)
+        box.append(pick("󰈈" if gone else "󰈉", "Show again" if gone else "Hide", hide))
+        pop = self.popup(tile, box, x, y)
 
     def bar(self) -> Gtk.Widget:
         row = Gtk.Box(css_classes=["tabs"], homogeneous=True, spacing=4)
@@ -397,7 +671,9 @@ class Menu(Gtk.Window):
     # ---- contents --------------------------------------------------------
     def fill(self) -> None:
         if self.dmenu:
-            self.items = lines(self.asked.get("text", ""))
+            self.items = lines(self.asked.get("text", ""), self.layout == "wall")
+            if self.shelf and self.shelf.sort == "colour":
+                self.find_colours()
         elif self.tab == "files":
             self.items = files(self.folder, self)
             self.trail()
@@ -406,6 +682,7 @@ class Menu(Gtk.Window):
         self.path.set_visible(not self.dmenu and self.tab == "files")
         for name, button in getattr(self, "buttons", {}).items():
             (button.add_css_class if name == self.tab else button.remove_css_class)("on")
+        self.show_tools()
         self.narrow()
 
     def trail(self) -> None:
@@ -425,37 +702,78 @@ class Menu(Gtk.Window):
     def narrow(self) -> None:
         text = self.find.get_text().strip().lower()
         asked = text.split()
-        shown = [i for i in self.items if fits(i, asked)] if asked else list(self.items)
-        if asked and not self.dmenu:
+        shelf = self.shelf if self.dmenu or self.tab == "apps" else None
+        if not asked:
+            self.show_items(shelf.sections(self.items) if shelf else [("", self.items)])
+            self.round += 1
+            return
+        shown = [i for i in self.items if fits(i, asked)]
+        if shelf and not shelf.all_hidden:      # a hidden one is found when nothing else is
+            shown = [i for i in shown if not shelf.is_hidden(i.key)] or shown
+        if not self.dmenu or shelf:
             shown.sort(key=lambda i: closeness(i, text))
-            if not shown and self.tab == "apps":
-                command = self.find.get_text().strip()
-                if shutil.which(asked[0]):
-                    shown = [Item(command, "Run this command", Gio.ThemedIcon.new("utilities-terminal"), lambda: launch(command))]
-        self.show_items(shown)
+        if not shown and not self.dmenu and self.tab == "apps":
+            command = self.find.get_text().strip()
+            if shutil.which(asked[0]):
+                shown = [Item(command, "Run this command", Gio.ThemedIcon.new("utilities-terminal"), lambda: launch(command))]
+        self.show_items([("", shown)])
         self.round += 1
         if self.tab == "files" and not self.dmenu and len(text) >= 3:
             this = self.round
 
             def look():
                 more = deeper(self.folder, text, self)
-                GLib.idle_add(lambda: this == self.round and more and self.show_items(shown + more, keep=True) and False)
+                GLib.idle_add(lambda: this == self.round and more and self.show_items([("", shown + more)], keep=True) and False)
             threading.Thread(target=look, daemon=True).start()
 
-    def show_items(self, shown: list[Item], keep: bool = False) -> None:
-        was = self.chosen.get_selected() if keep else 0
-        self.store.splice(0, self.store.get_n_items(), shown)
-        if shown:
-            self.chosen.set_selected(min(was, len(shown) - 1) if was != Gtk.INVALID_LIST_POSITION else 0)
-            if not keep:
-                self.scroller.get_vadjustment().set_value(0)
-        self.pages.set_visible_child_name("list" if shown else "none")
+    def rest(self) -> bool:
+        self.later = 0
+        if self.more and not self.answered:
+            self.store.splice(self.store.get_n_items(), 0, self.more)
+        self.more = []
+        return False
+
+    def show_items(self, sections: list[tuple[str, list[Item]]], keep: bool = False) -> None:
+        if self.later:
+            GLib.source_remove(self.later)
+            self.later = 0
+        rows, self.flat, self.spot = [], [], []
+        for title, items in sections:
+            if title:
+                rows.append(Row([], title=title, top=not rows))
+            for start in range(0, len(items), self.columns):
+                part = items[start:start + self.columns]
+                self.spot += [(len(rows), n) for n in range(len(part))]
+                rows.append(Row(part, len(self.flat)))
+                self.flat += part
+        # GTK prepares 200 rows at once. The first screen comes alone, so it is there sooner.
+        now = 40 if self.columns == 1 else 8
+        self.store.splice(0, self.store.get_n_items(), rows[:now])
+        self.more = rows[now:]
+        if self.more:
+            self.later = GLib.timeout_add(260 if time.monotonic() - self.born < 0.5 else 30, self.rest)
+        self.choose(min(self.at, len(self.flat) - 1) if keep else 0)
+        if not keep:
+            self.scroller.get_vadjustment().set_value(0)
+        self.pages.set_visible_child_name("list" if self.flat else "none")
 
     def setup(self, _maker, cell) -> None:
+        cell.set_activatable(False)
+        cell.set_selectable(False)
+        cell.set_focusable(False)
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        row.head = Gtk.Label(css_classes=["head"], xalign=0, visible=False)
+        row.line = Gtk.Box(homogeneous=True)
+        row.tiles = []
+        row.append(row.head)
+        row.append(row.line)
+        cell.set_child(row)
+
+    def tile(self) -> Gtk.Widget:
         pictures = self.layout in ("wall", "shots")
         tall = self.layout == "grid" or pictures
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if tall else Gtk.Orientation.HORIZONTAL, spacing=12 if tall else 14,
-                      css_classes=["tile" if tall else "line"])
+                      css_classes=["tile" if tall else "line"], hexpand=True)
         if pictures:
             box.art = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, css_classes=["shot", "art"], overflow=Gtk.Overflow.HIDDEN)
             box.art.set_size_request(-1, 200)
@@ -469,18 +787,39 @@ class Menu(Gtk.Window):
         text.append(box.title)
         text.append(box.about)
         box.append(text)
-        on_click(box, lambda: self.take(cell.get_item()))
-        cell.set_child(box)
+        box.item, box.index = None, -1
+        on_click(box, lambda: box.item and self.take(box.item))
+        right = Gtk.GestureClick(button=3)
+        right.connect("pressed", lambda _g, _n, x, y: self.about(box, x, y))
+        box.add_controller(right)
+        return box
 
     def bind(self, _maker, cell) -> None:
-        item, box = cell.get_item(), cell.get_child()
+        row, box = cell.get_item(), cell.get_child()
+        box.head.set_visible(bool(row.title))
+        box.head.set_text(row.title)
+        (box.head.add_css_class if row.top else box.head.remove_css_class)("first")
+        box.line.set_visible(not row.title)
+        while row.items and len(box.tiles) < self.columns:
+            box.tiles.append(self.tile())
+            box.line.append(box.tiles[-1])
+        for n, tile in enumerate(box.tiles):
+            item = row.items[n] if n < len(row.items) else None
+            tile.set_opacity(1 if item else 0)
+            tile.set_can_target(item is not None)
+            tile.item, tile.index = item, row.first + n if item else -1
+            if item:
+                self.tiles[tile.index] = tile
+                self.dress(tile, item, n)
+
+    def dress(self, box: Gtk.Widget, item: Item, column: int) -> None:
         box.title.set_text(item.name)
         box.about.set_text(item.sub)
         box.about.set_visible(bool(item.sub) and self.layout not in ("grid", "wall", "shots"))
         if isinstance(box.art, Gtk.Picture):
             box.art.set_paintable(None)
             if item.icon:
-                thumbnail(item.icon, lambda texture: cell.get_item() is item and box.art.set_paintable(texture))
+                thumbnail(item.icon, lambda texture: box.item is item and box.art.set_paintable(texture))
         else:
             box.art.set_visible(item.icon is not None)
             if isinstance(item.icon, str):
@@ -488,12 +827,21 @@ class Menu(Gtk.Window):
             elif item.icon:
                 box.art.set_from_gicon(item.icon)
         for name in list(box.get_css_classes()):
-            if name == "fresh" or name.startswith("late"):
+            if name in ("fresh", "sel", "away") or name.startswith("late"):
                 box.remove_css_class(name)
-        if self.columns > 1 and time.monotonic() - self.born < 0.5:
-            place = cell.get_position()
+        if box.index == self.at:
+            box.add_css_class("sel")
+        if self.shelf and item.key and self.shelf.is_hidden(item.key):
+            box.add_css_class("away")
+        if self.columns > 1 and time.monotonic() - self.born < 0.25:
             box.add_css_class("fresh")
-            box.add_css_class(f"late{min(13, place // self.columns * 2 + place % self.columns)}")
+            box.add_css_class(f"late{min(13, self.spot[box.index][0] * 2 + column)}")
+
+    def unbind(self, _maker, cell) -> None:
+        for tile in cell.get_child().tiles:
+            if self.tiles.get(tile.index) is tile:
+                del self.tiles[tile.index]
+            tile.item, tile.index = None, -1
 
     # ---- moving and choosing ----------------------------------------------
     def turn(self, name: str) -> None:
@@ -506,19 +854,46 @@ class Menu(Gtk.Window):
         self.find.set_text("")
         self.fill()
 
-    def move(self, by: int) -> None:
-        many = self.store.get_n_items()
-        if many:
-            to = max(0, min(many - 1, self.chosen.get_selected() + by))
-            self.grid.scroll_to(to, Gtk.ListScrollFlags.SELECT, None)
+    def choose(self, index: int) -> None:
+        if old := self.tiles.get(self.at):
+            old.remove_css_class("sel")
+        self.at = index
+        if new := self.tiles.get(index):
+            new.add_css_class("sel")
+
+    def move(self, by: int = 0, rows: int = 0) -> None:
+        if not self.flat:
+            return
+        to = max(0, min(len(self.flat) - 1, self.at + by))
+        if rows:        # the same column some lines away; the titles of groups do not count
+            lines_ = sorted({row for row, _ in self.spot})
+            row, column = self.spot[self.at]
+            aim = lines_[max(0, min(len(lines_) - 1, lines_.index(row) + rows))]
+            to = max(n for n, (r, c) in enumerate(self.spot) if r == aim and c <= column)
+        self.choose(to)
+        if self.layout != "power":
+            row = self.spot[to][0]
+            if row >= self.store.get_n_items():
+                GLib.source_remove(self.later)
+                self.rest()
+            above = row and self.store.get_item(row - 1).title
+            if above:
+                self.list.scroll_to(row - 1, Gtk.ListScrollFlags.NONE, None)
+            self.list.scroll_to(row, Gtk.ListScrollFlags.NONE, None)
 
     def key(self, _c, key, _code, state) -> bool:
         control = bool(state & Gdk.ModifierType.CONTROL_MASK)
         alt = bool(state & Gdk.ModifierType.ALT_MASK)
         row = self.columns
-        steps = {Gdk.KEY_Down: row, Gdk.KEY_Up: -row, Gdk.KEY_Page_Down: row * 4, Gdk.KEY_Page_Up: -row * 4}
+        if self.layout == "power" and not (control or alt):
+            letter = chr(Gdk.keyval_to_unicode(key)).lower()
+            if item := next((i for i in self.flat if i.key == letter), None):
+                self.take(item)
+                return True
+        lines_ = {Gdk.KEY_Down: 1, Gdk.KEY_Up: -1, Gdk.KEY_Page_Down: 4, Gdk.KEY_Page_Up: -4}
+        steps = {}
         if alt or control:
-            steps |= {Gdk.KEY_j: row, Gdk.KEY_k: -row}
+            lines_ |= {Gdk.KEY_j: 1, Gdk.KEY_k: -1}
         if alt:
             steps |= {Gdk.KEY_h: -1, Gdk.KEY_l: 1}
         # Left and right belong to the text once there is some.
@@ -527,12 +902,17 @@ class Menu(Gtk.Window):
         if key == Gdk.KEY_Escape:
             self.answer(1)
         elif key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            self.take(None if control else self.chosen.get_selected_item())
+            self.take(None if control else self.flat[self.at] if self.at < len(self.flat) else None)
+        elif key == Gdk.KEY_Menu or (key == Gdk.KEY_F10 and state & Gdk.ModifierType.SHIFT_MASK):
+            if tile := self.tiles.get(self.at):
+                self.about(tile, tile.get_width() / 2, tile.get_height() / 2)
+        elif key in lines_:
+            self.move(rows=lines_[key])
         elif key in steps:
             self.move(steps[key])
         elif key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
             back = key == Gdk.KEY_ISO_Left_Tab
-            if self.dmenu or self.layout == "grid":
+            if self.dmenu or self.layout in ("grid", "power"):
                 self.move(-1 if back else 1)
             else:
                 names = [t[0] for t in TABS]
@@ -544,10 +924,10 @@ class Menu(Gtk.Window):
         return True
 
     def outside(self, _gesture, _n, x, y) -> None:
-        if self.layout == "grid":
+        if self.layout in ("grid", "power"):
             hit = self.get_child().pick(x, y, Gtk.PickFlags.DEFAULT)
             while hit:
-                if hit is self.find or "tile" in hit.get_css_classes() or "field" in hit.get_css_classes():
+                if hit is self.find or {"tile", "field", "square"} & set(hit.get_css_classes()):
                     return
                 hit = hit.get_parent()
             self.answer(1)
@@ -559,6 +939,8 @@ class Menu(Gtk.Window):
     def take(self, item: Item | None) -> None:
         if self.dmenu:
             text = item.raw if item else self.find.get_text()
+            if item and self.shelf:
+                self.shelf.opened(item.key)
             self.answer(0 if text else 1, text)
         elif item:
             into = self.tab == "files"
@@ -572,8 +954,12 @@ class Menu(Gtk.Window):
             return
         self.answered = True
         self.reply(code, text)
+        self.shut_popup()
+        if self.later:
+            GLib.source_remove(self.later)
+            self.later = 0
         self.destroy()
-        self.items, self.store = [], None
+        self.items, self.flat, self.tiles, self.store = [], [], {}, None
         GLib.timeout_add_seconds(2, tidy)
 
 
@@ -603,7 +989,18 @@ class Server(Gtk.Application):
         SOCKET.chmod(0o600)
         self.door.listen(8)
         threading.Thread(target=self.listen, daemon=True).start()
-        apps()                      # reads the icons' places once, so the first menu is quick too
+        installed()                 # reads the icons' places once, so the first menu is quick too
+        GLib.timeout_add(1500, self.warm)
+        self.watch = Gio.AppInfoMonitor.get()
+        self.watch.connect("changed", lambda *_: INSTALLED.clear())
+
+    def warm(self) -> bool:
+        """The first menu costs over a second: icons and shaders are read then. One nobody sees pays for it."""
+        if not self.menu:
+            menu = Menu(self, {"layout": "grid", "show": "drun", "unseen": True}, lambda *_: None)
+            menu.present()
+            GLib.timeout_add(700, lambda: menu.answer(1) and False)
+        return False
 
     def do_activate(self):
         pass

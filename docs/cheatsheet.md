@@ -138,6 +138,15 @@ Tab changes the tab, Ctrl+J/K or the arrows move, Backspace in an empty search g
 one folder up. rofi still opens when that process does not answer; `BW_MENU=rofi` in
 front of a command asks for it.
 
+In the search field of the app grid and of the wallpapers: **order** (choosing the
+same one again turns it around), **groups**, which follow the order, and **hidden**.
+Right click an app to open, close or hide it. Close shows how many windows it has,
+and asks when there is more than one. Helpers nobody opens (Avahi, the Java consoles)
+are hidden from the start; the eye shows them. Kept in
+`~/.local/state/blackwall/menus.json`.
+
+`SUPER+SHIFT+Q` is the power menu: arrows and Enter, or the letter under a square.
+
 ```
 blackwall-launch grid            # or list
 seq 3 | blackwall-launch compact -dmenu -p number
