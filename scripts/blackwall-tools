@@ -366,6 +366,18 @@ PICTURES = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEOS = {".mp4", ".mkv", ".webm", ".mov", ".avi"}
 
 
+def container(data: bytes) -> str:
+    """The reader for a video, from its first bytes; "" for anything else, such as
+    a playlist named .mp4 that would make ffmpeg open other files."""
+    if data[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free"):
+        return "mov"
+    if data.startswith(b"\x1a\x45\xdf\xa3"):
+        return "matroska"
+    if data[:4] == b"RIFF" and data[8:12] == b"AVI ":
+        return "avi"
+    return ""
+
+
 def recent_media(most: int = 60) -> list[Path]:
     found = []
     for name in ("DOWNLOAD", "PICTURES", "VIDEOS", "DESKTOP"):
@@ -393,6 +405,11 @@ def shrink(name: str = "") -> None:
     if not source.is_file() or not (video or source.suffix.lower() in PICTURES):
         return tell("Not a picture or video", source.name)
     target = source.with_name(f"{source.stem}-small{'.mp4' if video else '.jpg'}")
+    with source.open("rb") as file:
+        head = file.read(16)
+    kind = container(head) if video else picture(head)
+    if not kind:
+        return tell("Not a picture or video", source.name)
     count = 2
     while target.exists():
         target = source.with_name(f"{source.stem}-small-{count}{'.mp4' if video else '.jpg'}")
@@ -401,17 +418,20 @@ def shrink(name: str = "") -> None:
         tell("Making it smaller", source.name)
         # At most 1280 on the long side, never larger than it was; even numbers for the encoder.
         fit = "scale='trunc(iw*min(1,1280/max(iw,ih))/2)*2':'trunc(ih*min(1,1280/max(iw,ih))/2)*2'"
-        done = run("nice", "ffmpeg", "-nostdin", "-v", "error", "-n", "-i", f"file:{source}", "-vf", fit, "-c:v", "libx264",
+        done = run("nice", "ffmpeg", "-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file", "-f", kind,
+                   "-i", f"file:{source}", "-vf", fit, "-c:v", "libx264",
                    "-crf", "28", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
                    "-map_metadata", "-1", "-movflags", "+faststart", f"file:{target}")
     else:
-        with source.open("rb") as file:
-            kind = picture(file.read(16))
-        if not kind:
-            return tell("Not a picture", source.name)
         with source.open("rb") as file:             # by stdin, so the name cannot mean anything to it
-            done = subprocess.run(["magick", f"{kind}:-", "-auto-orient", "-background", "white", "-flatten", "-resize",
-                                   "2048x2048>", "-strip", "-quality", "82", "jpeg:-"], stdin=file, capture_output=True)
+            try:
+                done = subprocess.run(
+                    ["magick", "-limit", "memory", "1GiB", "-limit", "map", "1GiB", "-limit", "disk", "2GiB",
+                     "-limit", "width", "32KP", "-limit", "height", "32KP", f"{kind}:-", "-auto-orient", "-background", "white",
+                     "-flatten", "-resize", "2048x2048>", "-strip", "-quality", "82", "jpeg:-"],
+                    stdin=file, capture_output=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                return tell("Could not make it smaller", source.name)
         if done.returncode == 0:
             target.write_bytes(done.stdout)
     if done.returncode or not target.exists() or not target.stat().st_size:

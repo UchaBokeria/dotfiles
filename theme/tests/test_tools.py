@@ -94,3 +94,9 @@ def test_redirects_are_checked_too():
 @pytest.mark.parametrize("data", [b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"%!PS-Adobe", b"push graphic-context", b""])
 def test_only_real_pictures(data):
     assert T.picture(data) == "" and T.save_icon(data, "x") == ""
+
+
+def test_a_playlist_is_not_a_video():
+    assert T.container(b"#EXTM3U\nfile:///") == ""
+    assert T.container(b"\0\0\0\x20ftypisom") == "mov"
+    assert T.container(b"\x1a\x45\xdf\xa3" + b"\0" * 12) == "matroska"

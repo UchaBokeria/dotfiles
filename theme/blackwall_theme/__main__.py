@@ -19,10 +19,11 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
-from .emit import (gtk, hypr, hyprlua, plain, plaincolours, qt, rasi, scss,
+from .emit import (code, gtk, hypr, hyprlua, plain, plaincolours, qt, rasi, scss,
                    spicetify, swaync, wa)
 from .explain import explain
 from .palette import HANDOFF, _from_mapping, load, load_backdrop
@@ -86,6 +87,10 @@ TARGETS: dict[str, tuple] = {
     "kvantum": (qt.kvantum,
                 CONFIG / "Kvantum" / qt.KV_NAME / f"{qt.KV_NAME}.kvconfig",
                 "Qt widget style, derived from KvMojave"),
+    "vscode": (code.code, CONFIG / "Code" / "User" / "settings.json",
+               "VS Code colours (merged into its settings)"),
+    "cursor": (code.code, CONFIG / "Cursor" / "User" / "settings.json",
+               "Cursor colours (merged into its settings)"),
     # Spliced into an existing hand-written file rather than replacing it;
     # see `splice` below and the docstring on plain.tmux.
     "tmux": (plain.tmux, ROOT / "tmux" / "tmux.conf.local",
@@ -97,6 +102,24 @@ END = "# <<< blackwall theme"
 #: Targets written as a marked block inside a hand-written file, because the
 #: consumer cannot include a second file. Everything else owns its whole file.
 SPLICED = {"tmux"}
+#: Targets merged key by key into a JSON file that belongs to the program, and the
+#: command that has to exist for it.
+MERGED = {"vscode": "code", "cursor": "cursor"}
+
+
+def merge(path: Path, body: str) -> str | None:
+    """Our keys inside the settings already there; None when those cannot be kept."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return body + "\n"
+    try:
+        found = json.loads(text or "{}")
+    except json.JSONDecodeError:
+        return None                                 # comments in it: rewriting would lose them
+    if not isinstance(found, dict):
+        return None
+    return json.dumps(found | json.loads(body), indent=2, ensure_ascii=False) + "\n"
 
 
 def splice(path: Path, body: str) -> str:
@@ -251,6 +274,16 @@ def main(argv: list[str] | None = None) -> int:
         body = render(tokens)
         if name in SPLICED:
             body = splice(live, body)
+        if name in MERGED:
+            if not args.out and not args.dry_run and not shutil.which(MERGED[name]):
+                written += 1
+                continue                            # not installed here
+            body = merge(live, body)
+            if body is None:
+                written += 1
+                if not args.quiet:
+                    print(f"  {name:<8} left alone: {live} has comments in it")
+                continue
         if args.dry_run:
             print(f"\n{'=' * 8} {name} -> {path} {'=' * 8}\n{body}")
             continue
