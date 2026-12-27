@@ -155,7 +155,8 @@ base.lens_distortion = toward(base.lens_distortion, 1)
 base.refraction_flow = toward(0, 0.35)
 if more > 0 then
     hg.preset("blackwall", laptop and { edge_thickness_px = toward(26, 46), edge_height = toward(44, 60), fresnel_reflection = toward(0.6, 0.9) }
-        or { edge_thickness = toward(0.09, 0.15), fresnel_strength = toward(0.68, 0.8) })
+        or { edge_thickness = toward(0.09, 0.15), fresnel_strength = toward(0.68, 0.8),
+            blur_strength = toward(1.8, 0.45), edge_height = toward(0, 60) })     -- clearer, or the blur hides the bending
 end
 
 -- Movement. A preset is fixed until the next reload, but what it leaves out comes

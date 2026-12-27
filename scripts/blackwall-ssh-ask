@@ -2,8 +2,9 @@
 """What ssh runs when it needs an answer (SSH_ASKPASS): the window of the rice.
 
 A password that was saved is given without asking, once per connection: when ssh
-asks again, it was wrong, and the window opens. A server seen for the first time
-shows its fingerprint and wants a yes.
+asks again, it was wrong, and the window opens. It is given only to the server it
+was saved for, and never when the key of that server was accepted a moment ago or
+is not checked. A server without a known key shows its fingerprint and wants a yes.
 """
 import os
 import re
@@ -26,34 +27,62 @@ def tool():
 
 def meaning(text: str) -> tuple[str, str]:
     """(kind, what it is for): password, passphrase, trust, or other."""
-    if "continue connecting" in text or "(yes/no" in text:
+    if not text.startswith("(") and ("continue connecting" in text or "(yes/no" in text):
         m = re.search(r"authenticity of host '([^' ]+)", text)
         return "trust", m[1] if m else ""
-    if m := re.search(r"passphrase for (?:key )?'?([^':]+)'?", text, re.I):
+    # The part in brackets is ssh's own, what follows is the server's: it may say
+    # anything, also that it wants the passphrase of a key. So it comes first.
+    if m := re.match(r"\((\S+@[^)\s]+)\) ", text):
+        return ("password" if re.fullmatch(r"\s*(\S+@\S+'s )?password( for \S+)?:?\s*", text[m.end():], re.I) else "other"), m[1]
+    if m := re.fullmatch(r"(\S+@\S+)'s password:\s*", text):
+        return "password", m[1]
+    if m := re.fullmatch(r"Enter passphrase for (?:key )?'([^'\n]+)':\s*", text):
         return "passphrase", m[1]
-    if m := re.match(r"(\S+@\S+)'s password", text):
-        return "password", m[1]
-    # The part in brackets is ssh's own; what follows is the server's.
-    if m := re.match(r"\((\S+@[^)\s]+)\) .*password[^\n]*$", text, re.I):
-        return "password", m[1]
     return "other", ""
 
 
-def tried(account: str) -> bool:
-    """Whether this ssh already got the saved answer. True only from the second time on."""
+def note() -> Path:
+    """What this one ssh was told already."""
     ssh = os.getppid()
     try:
         born = Path(f"/proc/{ssh}/stat").read_text().rsplit(")", 1)[1].split()[19]
     except (OSError, IndexError):
         born = "0"
+    return RUN / f"ssh-tried-{ssh}-{born}"
+
+
+def asked_before(what: str) -> bool:
+    return note().exists() and what in note().read_text().splitlines()
+
+
+def tried(what: str) -> bool:
+    """Whether this ssh was here with the same question. True only from the second time on."""
     RUN.mkdir(parents=True, exist_ok=True)
     for old in RUN.glob("ssh-tried-*"):
         if not Path(f"/proc/{old.name.split('-')[2]}").exists():
             old.unlink(missing_ok=True)
-    note = RUN / f"ssh-tried-{ssh}-{born}"
-    before = note.read_text().splitlines() if note.exists() else []
-    note.write_text("\n".join([*before, account]))
-    return account in before
+    before = asked_before(what)
+    with note().open("a") as f:
+        f.write(what + "\n")
+    return before
+
+
+def parent() -> list[str]:
+    """The arguments of the ssh that asks; nothing when it is another program."""
+    try:
+        if os.path.basename(os.readlink(f"/proc/{os.getppid()}/exe")) != "ssh":
+            return []
+        return Path(f"/proc/{os.getppid()}/cmdline").read_bytes().decode(errors="replace").split("\0")[1:-1]
+    except OSError:
+        return []
+
+
+def doubts(text: str) -> str:
+    """What else ssh says about a key it does not know, or nothing."""
+    ordinary = (r"The authenticity of host .* can't be established\.", r"\S+ key fingerprint is:?( \S+)?", r"SHA256:\S+",
+                r"This key is not known by any other names\.?", r"Are you sure you want to continue connecting.*", r"[|+].*[|+]")
+    return " ".join(line.strip() for line in text.splitlines()
+                    if line.strip() and not any(re.fullmatch(one, line.strip()) for one in ordinary))
 
 
 def window(*args) -> list[str] | None:
@@ -69,28 +98,40 @@ def main() -> int:
     kind, about = meaning(text)
     if kind == "trust":
         mark = re.search(r"(SHA256:\S+?)\.?(?:\s|$)", text)
-        said = window(f"First time at {about or 'this server'}", "--yes", "Trust it", "--detail",
-                      f"Its fingerprint is {mark[1] if mark else 'not shown'}. Compare it when the network is not yours.")
+        more = doubts(text)
+        key = re.search(r"(\S+) key fingerprint", text)
+        said = window(f"{'Careful with' if more else 'First time at'} {about or 'this server'}", "--yes", "Trust it", "--detail",
+                      (more + " " if more else "") + f"Its {key[1] + ' ' if key else ''}fingerprint is {mark[1] if mark else 'not shown'}. "
+                      "Compare it when the network is not yours.")
+        if said:
+            tried("trust")
         print("yes" if said else "no")
         return 0
     if kind == "other":
-        said = window("SSH asks", "--detail", text[:300])
+        said = window(f"{about} asks" if about else "SSH asks", "--detail", text[:300])
         if said is None:
             return 1
         print(said[0])
         return 0
     ssh = tool()
-    account = about if kind == "password" else f"key {about}"
-    again = tried(account)
-    saved = ssh.password(account)
+    if kind == "password":
+        place = ssh.endpoint(args) if (args := parent()) else {"account": "", "shown": "", "checked": False}
+        known = place["shown"] == about
+        account = place["account"] if known else ""
+        sure = known and place["checked"] and not asked_before("trust")
+    else:
+        account, sure = f"key {about}", True
+    again = tried(account or about)
+    saved = ssh.password(account) if sure else ""
     if saved and not again:
         print(saved)
         return 0
     title = f"Password for {about}" if kind == "password" else f"Passphrase of {Path(about).name}"
-    said = window(title, "--detail", "That did not work. Try again" if again else "SSH", "--remember", "Remember from now on")
+    said = window(title, "--detail", "That did not work. Try again" if again else "SSH",
+                  *(["--remember", "Remember from now on"] if account else []))
     if said is None:
         return 1
-    if said[-1] == "yes":
+    if account and said[-1] == "yes" and len(said) > 1:
         ssh.remember(account, said[0])
     print(said[0])
     return 0

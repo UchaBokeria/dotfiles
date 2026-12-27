@@ -83,10 +83,27 @@ def test_refused(ssh, bad):
 @pytest.mark.parametrize("text, kind, about", [
     ("me@h.example's password: ", "password", "me@h.example"),
     ("(me@h.example) Password: ", "password", "me@h.example"),
-    ("(me@h.example) Verification code: ", "other", ""),
+    ("(me@h.example) Verification code: ", "other", "me@h.example"),
+    ("(me@evil) Enter passphrase for key '/home/me/.ssh/id': ", "other", "me@evil"),
+    ("(me@evil) Your bank password: ", "other", "me@evil"),
+    ("(me@evil) Are you sure you want to continue connecting (yes/no)? ", "other", "me@evil"),
     ("Enter passphrase for key '/home/me/.ssh/id': ", "passphrase", "/home/me/.ssh/id"),
     ("The authenticity of host 'h.example (1.2.3.4)' can't be established.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
      "trust", "h.example"),
 ])
 def test_what_ssh_asks(text, kind, about):
     assert load("blackwall-ssh-ask").meaning(text) == (kind, about)
+
+
+def test_a_warning_of_ssh_is_shown():
+    ask = load("blackwall-ssh-ask")
+    usual = ("The authenticity of host 'h (1.2.3.4)' can't be established.\nED25519 key fingerprint is: SHA256:abc\n"
+             "This key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ")
+    assert ask.doubts(usual) == ""
+    assert "different type" in ask.doubts("The authenticity of host 'h (1.2.3.4)' can't be established\nbut keys of different type are already known for this host.\n" + usual)
+
+
+def test_a_password_belongs_to_one_port(ssh):
+    ssh.save({"alias": "a", "host": "h.example", "user": "u"})
+    ssh.save({"alias": "b", "host": "h.example", "user": "u", "port": "2222"})
+    assert ssh.account_of("a") == "u@h.example:22" and ssh.account_of("b") == "u@h.example:2222"

@@ -194,11 +194,20 @@ def delete(alias: str) -> str:
 
 
 # ---- passwords -------------------------------------------------------------
-def account_of(alias: str) -> str:
-    """user@host as ssh itself writes it when it asks for a password."""
-    said = subprocess.run(["ssh", "-F", str(CONFIG), "-G", "--", alias], capture_output=True, text=True, timeout=10).stdout
+def endpoint(args: list[str]) -> dict:
+    """Where an ssh with these arguments goes, as ssh itself resolves them."""
+    said = subprocess.run(["ssh", "-G", *args], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL).stdout
     found = dict(line.split(" ", 1) for line in said.splitlines() if " " in line)
-    return f"{found.get('user', '')}@{found.get('hostkeyalias') or found.get('hostname', '')}"
+    user, host, port = found.get("user", ""), found.get("hostname", ""), found.get("port", "22")
+    # The key of a server is checked under its HostKeyAlias, or under address and port;
+    # a password belongs to the same thing, never to an address alone.
+    return {"account": f"{user}@{found.get('hostkeyalias') or f'{host}:{port}'}" if user and host else "",
+            "shown": f"{user}@{found.get('hostkeyalias') or host}",
+            "checked": found.get("stricthostkeychecking", "ask") not in ("no", "off", "false")}
+
+
+def account_of(alias: str) -> str:
+    return endpoint(["-F", str(CONFIG), "--", alias])["account"]
 
 
 def password(account: str) -> str:
