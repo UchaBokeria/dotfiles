@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# blackwall-face - your face instead of the password, for sudo and for the
+# password window. The password keeps working everywhere.
+#
+#   blackwall-face setup     learn your face, try it, then switch it on
+#   blackwall-face add       learn it once more (glasses, other light)
+#   blackwall-face test      show what the camera sees
+#   blackwall-face off       back to the password only; your face stays saved
+#   blackwall-face forget    off, and delete the saved face
+#   blackwall-face status
+#
+# You approve by nodding. Without that, any program could become root just
+# because you sit in front of the screen. Over ssh and with the lid closed the
+# camera is not used. The login after start and the lock screen are not changed.
+set -euo pipefail
+
+PAM_DIR="${BLACKWALL_PAM_DIR:-/etc/pam.d}"
+PAM_VENDOR="${BLACKWALL_PAM_VENDOR:-/usr/lib/pam.d}"
+CONFIG="${BLACKWALL_HOWDY_CONFIG:-/etc/howdy/config.ini}"
+ROOT="${BLACKWALL_FACE_ROOT-sudo}"
+LINE='auth       sufficient   pam_howdy.so'
+SERVICES=(sudo polkit-1)
+
+die() { echo "blackwall-face: $*" >&2; exit 1; }
+
+infrared() {
+    # The infrared camera is the one that offers grey pictures only.
+    local dev
+    for dev in /dev/v4l/by-path/*-video-index0; do
+        [[ -e "$dev" ]] || continue
+        if v4l2-ctl -d "$dev" --list-formats 2>/dev/null | grep -q "'GREY'" &&
+            ! v4l2-ctl -d "$dev" --list-formats 2>/dev/null | grep -qE "'(MJPG|YUYV)'"; then
+            echo "$dev"
+            return
+        fi
+    done
+    return 1
+}
+
+is_on() { grep -qs 'pam_howdy\.so' "$PAM_DIR/sudo"; }
+
+configure() {
+    local dev
+    dev="$(infrared)" || die "no infrared camera here; an ordinary one can be fooled with a photo"
+    $ROOT sed -i \
+        -e "s|^device_path *=.*|device_path = $dev|" \
+        -e 's|^abort_if_ssh *=.*|abort_if_ssh = true|' \
+        -e 's|^abort_if_lid_closed *=.*|abort_if_lid_closed = true|' \
+        -e '/^\[rubberstamps\]/,/^\[/ s|^enabled *=.*|enabled = true|' \
+        "$CONFIG"
+}
+
+switch_on() {
+    local s
+    for s in "${SERVICES[@]}"; do
+        if [[ ! -e "$PAM_DIR/$s" ]]; then
+            [[ -e "$PAM_VENDOR/$s" ]] || continue
+            $ROOT install -m 644 "$PAM_VENDOR/$s" "$PAM_DIR/$s"
+        fi
+        grep -q 'pam_howdy\.so' "$PAM_DIR/$s" && continue
+        # First rule of the file, below the "#%PAM-1.0" line.
+        $ROOT sed -i "0,/^[^#[:space:]]/ s|^\([^#[:space:]]\)|$LINE\n\1|" "$PAM_DIR/$s"
+    done
+}
+
+switch_off() {
+    local s
+    for s in "${SERVICES[@]}"; do
+        [[ -e "$PAM_DIR/$s" ]] && $ROOT sed -i '/pam_howdy\.so/d' "$PAM_DIR/$s"
+    done
+    return 0
+}
+
+case "${1:-status}" in
+    setup)
+        command -v howdy >/dev/null || die "howdy is not installed"
+        configure
+        echo "Look at the camera, as you usually sit."
+        $ROOT howdy -U "$USER" add
+        switch_on
+        echo "On. Open a new terminal and type:  sudo -k; sudo true"
+        echo "Look at the camera and nod. Any problem: the password still works,"
+        echo "and 'blackwall-face off' takes it back."
+        ;;
+    add) $ROOT howdy -U "$USER" add ;;
+    test) $ROOT howdy -U "$USER" test ;;
+    on) switch_on ;;
+    off) switch_off; echo "Off. Password only." ;;
+    forget) switch_off; $ROOT howdy -U "$USER" clear ;;
+    status) if is_on; then echo on; else echo off; fi ;;
+    *) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
