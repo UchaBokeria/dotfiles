@@ -398,28 +398,38 @@ def _safe_dispatch(args: list[str]) -> bool:
             and not _LUA_UNSAFE.search(words[0]))
 
 
+#: hyprctl commands that only show something, or reload the config.
+HYPRCTL_HARMLESS = frozenset({
+    "activewindow", "activeworkspace", "animations", "binds", "clients", "configerrors", "cursorpos",
+    "decorations", "devices", "getoption", "getprop", "globalshortcuts", "instances", "layers", "layouts",
+    "monitors", "reload", "rollinglog", "splash", "status", "systeminfo", "version", "workspacerules",
+    "workspaces"})
+
+
 def _hyprctl_problem(tokens: list[str]) -> str:
-    """Why this hyprctl call needs approval, or "" if it is harmless."""
-    # hyprctl takes its flags anywhere, so `clients --batch '...'` is a batch too.
-    args, rest = [], tokens[1:]
-    while rest:
-        word = rest.pop(0)
-        if word in ("-i", "--instance"):
-            rest = rest[1:]
-        elif word in ("-j", "-q", "--quiet", "-r"):
+    """Why this hyprctl call needs approval, or "" if it is harmless.
+
+    Only what is known passes. hyprctl takes flags anywhere and joins its words
+    before reading them, and the shell can still turn `$x` or `{a,b}` into other
+    words, so looking for the harmful spellings alone always misses some.
+    """
+    args = []
+    for word in tokens[1:]:
+        if word in ("-j", "-q", "--quiet", "-r"):
             continue
-        elif word.startswith("-") and not word[1:].isdigit():
+        if word.startswith("-") and not word[1:].isdigit():
             return f"hyprctl {word} is not a flag known to be harmless"
-        else:
-            args.append(word)
-    command = args[0] if args else ""
-    if command in ("eval", "repl"):
-        return f"hyprctl {command} runs arbitrary Lua"
-    if command in ("plugin", "keyword") and args[1:2] != ["list"]:
-        return f"hyprctl {command} can load code or bind commands"
-    if command == "dispatch" and not _safe_dispatch(args[1:]):
-        return "this hyprctl dispatch can run a program"
-    return ""
+        args.append(word)
+    if not args or any(re.search(r"\$[^\s\"\')|]", word) for word in args):
+        return "what this hyprctl call does is not clear"
+    command, rest = args[0], args[1:]
+    if command == "dispatch":
+        return "" if _safe_dispatch(rest) else "this hyprctl dispatch can run a program"
+    if command == "plugin" and rest == ["list"]:
+        return ""
+    if command in HYPRCTL_HARMLESS and all(re.fullmatch(r"[\w:.,\-]+", word) for word in rest):
+        return ""
+    return f"hyprctl {command} can change or run something"
 
 
 def _pacman_is_reversible(tokens: list[str]) -> bool:
@@ -519,12 +529,10 @@ def classify_bash(command: str, cwd: str) -> tuple[Verdict, str]:
     the lesson from the hook probes, where every accidental path failed open.
     """
     # Command substitution hides a whole second command from this analysis.
-    # A continued line is one line. After another backslash, in a comment or in
-    # single quotes the shell sees a real line end, and so a second command.
+    # Whether this joins two lines depends on quotes, comments, here-documents and
+    # the backslashes before it; where it does not, the next line is a command.
     if "\\\n" in command:
-        if "\\\\\n" in command or "#" in command or "'" in command:
-            return Verdict.ASK, "a line continuation here could hide a second command"
-        command = command.replace("\\\n", "")
+        return Verdict.ASK, "a line continuation can hide a second command"
     if any(mark in command for mark in ("$(", "`", "<(", ">(")):
         return Verdict.ASK, "command substitution hides what would actually run"
 
