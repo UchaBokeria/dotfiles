@@ -37,7 +37,7 @@ JUMP = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._:@,-]*")
 # ---- the file --------------------------------------------------------------
 def read() -> list[str]:
     try:
-        return CONFIG.read_text().splitlines()
+        return CONFIG.read_text().rstrip("\n").split("\n")
     except FileNotFoundError:
         return []
 
@@ -89,8 +89,8 @@ def find(alias: str) -> dict | None:
 def check(new: dict, old: str) -> str:
     """What is wrong with it, or nothing. Values end up in a file ssh obeys, where
     some words run programs, so only what each field needs is let through."""
-    if any(c in str(v) for v in new.values() for c in "\n\r\0"):
-        return "A value has a line break in it"
+    if any(not c.isprintable() for v in new.values() for c in str(v)):
+        return "A value has a line break or another hidden character in it"
     if not ALIAS.fullmatch(new.get("alias", "")):
         return "Alias: letters, numbers, dots and dashes"
     if new["alias"] != old and any(new["alias"] in b["names"] for b in blocks(read())):

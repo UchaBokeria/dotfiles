@@ -74,7 +74,8 @@ def test_delete(ssh):
 
 @pytest.mark.parametrize("bad", [
     {"alias": "-oProxyCommand=x"}, {"alias": "a b"}, {"alias": "*"}, {"alias": "lap"}, {"host": "h\n  ProxyCommand touch /tmp/x"},
-    {"host": "-x"}, {"user": "a b"}, {"port": "70000"}, {"through": "$(x)"}, {"title": "x\nHost evil"}, {"key": "/nowhere"}])
+    {"host": "-x"}, {"user": "a b"}, {"port": "70000"}, {"through": "$(x)"}, {"title": "x\nHost evil"}, {"title": "x\u2028Host evil"}, {"title": "x\x85Host evil"},
+    {"title": "x\x0cHost evil"}, {"title": "x\rHost evil"}, {"key": "/nowhere"}])
 def test_refused(ssh, bad):
     assert ssh.save({"alias": "new", "host": "h.example"} | bad)
     assert ssh.CONFIG.read_text() == CONFIG
@@ -107,3 +108,13 @@ def test_a_password_belongs_to_one_port(ssh):
     ssh.save({"alias": "a", "host": "h.example", "user": "u"})
     ssh.save({"alias": "b", "host": "h.example", "user": "u", "port": "2222"})
     assert ssh.account_of("a") == "u@h.example:22" and ssh.account_of("b") == "u@h.example:2222"
+
+
+def test_only_a_newline_ends_a_line(ssh):
+    """ssh reads the rest as part of a comment; writing it back must not make a line of it."""
+    before = CONFIG.replace("# Title: Old one", "# Title: Old\u2028ProxyCommand evil\x85one\x0ctwo")
+    ssh.CONFIG.write_text(before)
+    assert ssh.save({"alias": "new", "host": "h.example"}) == ""
+    assert ssh.delete("new") == ""
+    assert ssh.CONFIG.read_text().split("\n").count("ProxyCommand evil") == 0
+    assert "# Title: Old\u2028ProxyCommand evil\x85one\x0ctwo\n" in ssh.CONFIG.read_text()
