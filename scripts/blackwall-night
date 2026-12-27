@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# The warm evening colours.
+#
+#   blackwall-night on|off|toggle   until the next change of the clock below
+#   blackwall-night auto            what the times in Settings, Look say for now
+#
+# Detached, because eww waits for a click handler: an `eww update` inside one
+# would wait for eww and eww for it.
+set -uo pipefail
+kept="$HOME/.local/state/blackwall/settings.json"
+ask() { local v; v="$(jq -r --arg k "$1" '.night[$k] // empty' "$kept" 2>/dev/null)"; echo "${v:-$2}"; }
+
+want="${1:-toggle}"
+case "$want" in
+    on|off|toggle|auto) ;;
+    *) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+if [[ "$want" == toggle && "${BW_DETACHED:-}" != 1 ]]; then
+    BW_DETACHED=1 setsid "$(readlink -f "$0")" toggle >/dev/null 2>&1 &
+    exit 0
+fi
+
+# -x: the exact process name, or this would match any command line naming it.
+is_on() { pgrep -x hyprsunset >/dev/null 2>&1; }
+warmth="$(ask warmth 3000)"
+[[ "$warmth" =~ ^[0-9]{4,5}$ ]] || warmth=3000
+
+if [[ "$want" == toggle ]]; then
+    if is_on; then want=off; else want=on; fi
+elif [[ "$want" == auto ]]; then
+    now="$(date +%H:%M)" from="$(ask from 21:00)" to="$(ask to 07:00)"
+    want=off
+    if [[ "$from" < "$to" ]]; then
+        [[ ! "$now" < "$from" && "$now" < "$to" ]] && want=on
+    else
+        [[ ! "$now" < "$from" || "$now" < "$to" ]] && want=on
+    fi
+fi
+
+if [[ "$want" == off ]]; then
+    pkill -x hyprsunset
+    timeout 2 eww update nightmode=false >/dev/null 2>&1
+    exit 0
+fi
+is_on || { setsid hyprsunset -t "$warmth" >/dev/null 2>&1 </dev/null & sleep 0.4; }
+if is_on; then
+    timeout 2 eww update nightmode=true >/dev/null 2>&1
+else
+    timeout 2 eww update nightmode=false >/dev/null 2>&1
+    notify-send -u critical -a "night light" "Night light failed" "hyprsunset did not start"
+    exit 1
+fi
+exit 0

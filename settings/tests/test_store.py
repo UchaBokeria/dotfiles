@@ -105,6 +105,21 @@ class Store(unittest.TestCase):
         self.assertEqual([r["engine"] for r in s.load()["voice"]["recent"]], ["server", "parakeet"])
         self.assertEqual(s.voice()["model"], "small")
 
+    def test_evening_colours(self):
+        s = self.s
+        s.UNITS = s.STATE / "units"
+        ran = []
+        s.run = lambda *a, **k: (ran.append(a), (False, ""))[1]
+        self.assertFalse(s.set_night(**{"from": "25:00"})[0])
+        self.assertFalse(s.set_night(to="21:00")[0])                    # no time in between
+        s.set_night(**{"from": "9:30"})
+        self.assertEqual(s.night()["from"], "09:30")
+        self.assertFalse((s.UNITS / "blackwall-night.timer").exists())
+        s.set_night(auto=True)
+        self.assertIn("OnCalendar=09:30\nOnCalendar=07:00\n", (s.UNITS / "blackwall-night.timer").read_text())
+        s.set_night(auto=False)
+        self.assertIn("disable", ran[-1])
+
     def test_idle_times(self):
         self.s.subprocess = type("Quiet", (), {"Popen": staticmethod(lambda *a, **k: None), "DEVNULL": -3})
         self.assertEqual(self.s.idle_times(),

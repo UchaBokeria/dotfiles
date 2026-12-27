@@ -55,6 +55,18 @@ hl.bind(SUPER .. " + W", hl.dsp.window.close())
 hl.bind(SUPER .. " + B", hl.dsp.window.fullscreen({ action = "toggle", mode = "fullscreen" }))
 hl.bind(SUPER .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(SUPER .. " + P", hl.dsp.window.pseudo())
+hl.bind(SUPER .. " + SHIFT + P", hl.dsp.window.pin())       -- on every workspace; floating ones only
+
+-- Magnifier around the pointer.
+local function zoom(by)
+    return function()
+        local now = tonumber(hl.get_config("cursor.zoom_factor")) or 1
+        hl.config({ cursor = { zoom_factor = math.min(8, math.max(1, by == 0 and 1 or now * by)) } })
+    end
+end
+hl.bind(SUPER .. " + equal", zoom(1.25),       { repeating = true })
+hl.bind(SUPER .. " + minus", zoom(0.8),        { repeating = true })
+hl.bind(SUPER .. " + SHIFT + minus", zoom(0))
 hl.bind(SUPER .. " + G", hl.dsp.group.toggle())
 hl.bind(SUPER .. " + SHIFT + space", hl.dsp.group.next())
 hl.bind(SUPER .. " + ALT + space",   hl.dsp.group.lock({ action = "toggle" }))

@@ -5,6 +5,7 @@
     blackwall-tools colour                   the colour under the pointer, copied as #rrggbb
     blackwall-tools remind [WHEN TEXT]       "20m tea", "15:30 call", "tomorrow 9:00 bank"
     blackwall-tools reminders                what is still to come; pick one to drop it
+    blackwall-tools shrink [FILE]            a smaller copy of a picture or video, ready to paste
     blackwall-tools webapp [URL [NAME]]      a website as an app of its own
     blackwall-tools webapp-remove            pick one to remove
 """
@@ -360,6 +361,71 @@ def webapp_remove() -> None:
         tell("Removed", chosen)
 
 
+# ---- smaller copies ----------------------------------------------------------
+PICTURES = {".png", ".jpg", ".jpeg", ".webp"}
+VIDEOS = {".mp4", ".mkv", ".webm", ".mov", ".avi"}
+
+
+def recent_media(most: int = 60) -> list[Path]:
+    found = []
+    for name in ("DOWNLOAD", "PICTURES", "VIDEOS", "DESKTOP"):
+        top = Path(run("xdg-user-dir", name).stdout.strip() or HOME)
+        if top == HOME or not top.is_dir():         # an unset folder answers with the home folder
+            continue
+        for pattern in ("*", "*/*"):
+            found += [p for p in top.glob(pattern) if p.suffix.lower() in PICTURES | VIDEOS and p.is_file()]
+    return sorted(set(found), key=lambda p: p.stat().st_mtime, reverse=True)[:most]
+
+
+def size(count: int) -> str:
+    return f"{count / 1e6:.1f} MB" if count >= 1e6 else f"{count / 1e3:.0f} kB"
+
+
+def shrink(name: str = "") -> None:
+    if name:
+        source = Path(name).expanduser().resolve()
+    else:
+        rows = {f"{p.name}   {size(p.stat().st_size)}   {str(p.parent).replace(str(HOME), '~')}": p for p in recent_media()}
+        source = rows.get(pick("make smaller", list(rows)))
+        if not source:
+            return
+    video = source.suffix.lower() in VIDEOS
+    if not source.is_file() or not (video or source.suffix.lower() in PICTURES):
+        return tell("Not a picture or video", source.name)
+    target = source.with_name(f"{source.stem}-small{'.mp4' if video else '.jpg'}")
+    count = 2
+    while target.exists():
+        target = source.with_name(f"{source.stem}-small-{count}{'.mp4' if video else '.jpg'}")
+        count += 1
+    if video:
+        tell("Making it smaller", source.name)
+        # At most 1280 on the long side, never larger than it was; even numbers for the encoder.
+        fit = "scale='trunc(iw*min(1,1280/max(iw,ih))/2)*2':'trunc(ih*min(1,1280/max(iw,ih))/2)*2'"
+        done = run("nice", "ffmpeg", "-nostdin", "-v", "error", "-n", "-i", f"file:{source}", "-vf", fit, "-c:v", "libx264",
+                   "-crf", "28", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+                   "-map_metadata", "-1", "-movflags", "+faststart", f"file:{target}")
+    else:
+        with source.open("rb") as file:
+            kind = picture(file.read(16))
+        if not kind:
+            return tell("Not a picture", source.name)
+        with source.open("rb") as file:             # by stdin, so the name cannot mean anything to it
+            done = subprocess.run(["magick", f"{kind}:-", "-auto-orient", "-background", "white", "-flatten", "-resize",
+                                   "2048x2048>", "-strip", "-quality", "82", "jpeg:-"], stdin=file, capture_output=True)
+        if done.returncode == 0:
+            target.write_bytes(done.stdout)
+    if done.returncode or not target.exists() or not target.stat().st_size:
+        target.unlink(missing_ok=True)
+        return tell("Could not make it smaller", source.name)
+    before, after = source.stat().st_size, target.stat().st_size
+    if after >= before:
+        target.unlink()
+        return tell("Already small", f"{source.name}, {size(before)}")
+    subprocess.run(["wl-copy", "-t", "text/uri-list"], input=target.as_uri() + "\r\n", text=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tell(f"{size(before)} is now {size(after)}", f"{target.name}, copied")
+
+
 def main(args: list[str]) -> None:
     what, rest = (args[0] if args else ""), args[1:]
     if what == "emoji":
@@ -372,6 +438,8 @@ def main(args: list[str]) -> None:
         reminders()
     elif what == "ring" and rest:
         ring(rest[0])
+    elif what == "shrink":
+        shrink(rest[0] if rest else "")
     elif what == "webapp":
         webapp(rest[0] if rest else "", " ".join(rest[1:]))
     elif what == "webapp-remove":

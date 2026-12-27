@@ -28,6 +28,7 @@ CHEATSHEET = ROOT / "docs" / "cheatsheet.md"
 # by full path; a link would add a second name for the same file.
 NOT_ON_PATH = {
     "blackwall-osd",            # volume and brightness keys
+    "blackwall-night",          # the night button and its timer
     "blackwall-voice",          # the dictation key
     "blackwall-repo-link",      # run by the installer
     "blackwall-tailscale",      # linked under the name tailscale by the installer

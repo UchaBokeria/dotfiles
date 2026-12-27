@@ -88,6 +88,29 @@ do
     end)
 end
 
+-- Notifications wait while a film or a game fills the screen (switch in Settings,
+-- Notifications). Terminals do not count: work happens in those.
+do
+    local f = io.open(os.getenv("HOME") .. "/.local/state/blackwall/quiet-fullscreen")
+    local wanted = f ~= nil
+    if f then f:close() end
+    local waiting
+    local function look()
+        local w = wanted and hl.get_active_window()
+        local on = w and (tonumber(w.fullscreen) or 0) >= 2 and w.class ~= "kitty" or false
+        if on ~= waiting then
+            waiting = on
+            hl.exec_cmd("swaync-client " .. (on and "-Ia" or "-Ir") .. " full-screen")
+        end
+    end
+    if wanted then
+        -- A moment later: at the event itself a closing window is still the active one.
+        local function soon() hl.timer(look, { timeout = 150, type = "oneshot" }) end
+        for _, what in ipairs({ "window.fullscreen", "window.active", "window.destroy", "workspace.active" }) do hl.on(what, soon) end
+    end
+    look()
+end
+
 -- These two dim what is behind them as well; they are modal.
 for _, ns in ipairs({ "logout_dialog", "gtk-layer-shell" }) do
     hl.layer_rule({

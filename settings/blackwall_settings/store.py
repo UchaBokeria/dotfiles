@@ -457,3 +457,54 @@ def set_voice(**change) -> tuple[bool, str]:
 def forget_voice(one: dict) -> tuple[bool, str]:
     save("voice", "recent", [r for r in load().get("voice", {}).get("recent", []) if r != one])
     return True, ""
+
+
+# ---- warm colours in the evening ---------------------------------------------
+NIGHT = {"auto": False, "from": "21:00", "to": "07:00", "warmth": 3000}
+UNITS = Path.home() / ".config/systemd/user"
+
+
+def night() -> dict:
+    return NIGHT | load().get("night", {})
+
+
+def set_night(**change) -> tuple[bool, str]:
+    for name in ("from", "to"):
+        if name in change:
+            found = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(change[name]).strip())
+            if not found:
+                return False, "A time looks like 21:30"
+            change[name] = f"{int(found[1]):02d}:{found[2]}"
+    now = night() | change
+    if now["from"] == now["to"]:
+        return False, "The two times are the same"
+    save("night", next(iter(change)), next(iter(change.values())))
+    timer = UNITS / "blackwall-night.timer"
+    if not now["auto"]:
+        done = run("systemctl", "--user", "disable", "--now", "blackwall-night.timer") if timer.exists() else (True, "")
+    else:
+        # The service ends at once while the filter it started stays.
+        write(UNITS / "blackwall-night.service", "[Unit]\nDescription=Warm colours by the clock\n\n[Service]\nType=oneshot\n"
+              f"KillMode=process\nExecStart={SCRIPTS / 'blackwall-night'} auto\n")
+        write(timer, "[Unit]\nDescription=Warm colours by the clock\nPartOf=graphical-session.target\n\n[Timer]\n"
+              f"OnActiveSec=5\nOnCalendar={now['from']}\nOnCalendar={now['to']}\nAccuracySec=5s\n\n"
+              "[Install]\nWantedBy=graphical-session.target\n")
+        run("systemctl", "--user", "daemon-reload")
+        run("systemctl", "--user", "enable", "blackwall-night.timer")
+        done = run("systemctl", "--user", "restart", "blackwall-night.timer")
+    if "warmth" in change and run("pgrep", "-x", "hyprsunset")[0]:
+        script("night", "off")
+        return script("night", "on")
+    return done
+
+
+# ---- notifications during full screen ------------------------------------------
+QUIET_FULL = STATE / "quiet-fullscreen"
+
+
+def quiet_fullscreen(on: bool) -> tuple[bool, str]:
+    if on:
+        write(QUIET_FULL, "")
+    else:
+        QUIET_FULL.unlink(missing_ok=True)
+    return run("hyprctl", "reload")

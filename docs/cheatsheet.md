@@ -1192,6 +1192,13 @@ blackwall-settings keys       # look display windows input keys power net sound 
 - Choices live in `~/.local/state/blackwall/settings.json`, outside the repo, so
   each machine keeps its own. Delete the file and reload to start over.
 
+**Evening colours**: Settings, Look, "By the clock". Switching by hand holds until the
+next of the two times.
+
+**Magnifier**: `SUPER+=` and `SUPER+-`, off with `SUPER+SHIFT+-`. `SUPER+SHIFT+P` keeps a
+floating window on every workspace. System menu, "Make a picture or video smaller" puts
+a small copy on the clipboard.
+
 **Dictation** (`SUPER+Z`, page "Dictation"): "Set it up" installs Voxtype. A setup
 you replace stays under "Recent setups" with a button to use it again.
 

@@ -100,6 +100,7 @@ ONLY = {
     },
     "display": {"brightness": lambda: store.script("power", "brightness")[1]},
     "sound": {"apps": lambda: answer("audio", "apps").get("list", [])},
+    "notify": {"silenced": lambda: answer("quiet", "silenced").get("list", [])},
 }
 
 
@@ -242,6 +243,21 @@ def screen_groups(f) -> list[tuple[str, list["Row"]]]:
     return out
 
 
+def app_volumes(f) -> list[tuple[str, list["Row"]]]:
+    playing = f.get("apps") or []
+    return [("Apps playing now", [
+        Row("slider", a["app"], a["media"], get=lambda _f, a=a: a["vol"], unit="%",
+            set=lambda v, a=a: store.script("audio", "app-volume", a["id"], str(int(v)))) for a in playing
+    ] or [Row("items", "Nothing plays", options=lambda f: [])])]
+
+
+def silenced(f):
+    for one in f.get("silenced") or []:
+        # In the foreground, or the page is drawn again before the rule is gone.
+        yield one["app"], one["left"] + (", not kept in the list" if one["state"] == "ignored" else ""), [
+            ("Let it speak", lambda a=one["app"]: store.run("env", "BW_DETACHED=1", store.SCRIPTS / "blackwall-quiet", "unmute", a))]
+
+
 def said(key: str):
     return {"get": lambda f: store.voice()[key], "set": lambda v: store.set_voice(**{key: v})}
 
@@ -323,7 +339,13 @@ def build(laptop: bool) -> list[Page]:
             ]),
             ("Evening", [
                 Row("switch", "Warm colours", "Less blue light", get=lambda f: f["night"],
-                    set=lambda _: spawn(Path.home() / ".config/eww/scripts/nightmode"), words="night light hyprsunset"),
+                    set=lambda on: store.script("night", "on" if on else "off"), words="night light hyprsunset"),
+                Row("switch", "By the clock", "Switching by hand holds until the next of the two times",
+                    get=lambda f: store.night()["auto"], set=lambda on: store.set_night(auto=bool(on))),
+                Row("text", "From", get=lambda f: store.night()["from"], set=lambda v: store.set_night(**{"from": v})),
+                Row("text", "Until", get=lambda f: store.night()["to"], set=lambda v: store.set_night(to=v)),
+                Row("slider", "Warmth", "Lower is warmer", get=lambda f: store.night()["warmth"],
+                    set=lambda v: store.set_night(warmth=int(v)), lo=2000, hi=6000, step=100, unit=" K"),
             ]),
             ("Wallpaper", [
                 Row("button", "Wallpaper", "Every colour in the system follows it", options="Choose",
@@ -414,7 +436,7 @@ def build(laptop: bool) -> list[Page]:
                 Row("list", "Record from", get=default_device("sources"), set=tell("audio", "set-source"),
                     options=devices("sources"), words="microphone input"),
             ]),
-        ]),
+        ], more=app_volumes),
         Page("voice", "\U000f036c", "Dictation", [], more=voice_groups),
         Page("notify", "\U000f009a", "Notifications", [
             ("", [
@@ -423,6 +445,9 @@ def build(laptop: bool) -> list[Page]:
                     set=lambda on: store.script("quiet", "dnd", "on" if on else "off")),
                 Row("button", "Silence an app", options="Choose",
                     set=lambda _: spawn(store.SCRIPTS / "blackwall-quiet", "pick")),
+                Row("items", "No app is silenced", options=silenced),
+                Row("switch", "Wait during full screen", "Not for terminals. Urgent ones still show",
+                    get=lambda f: store.QUIET_FULL.exists(), set=store.quiet_fullscreen, words="video film game"),
             ]),
             ("Sharing the screen", [
                 Row("switch", "Keep private things private", "Notifications wait in the list, password windows are a black box",
