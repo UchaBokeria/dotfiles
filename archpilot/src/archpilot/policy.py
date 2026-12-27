@@ -406,28 +406,39 @@ HYPRCTL_HARMLESS = frozenset({
     "workspaces"})
 
 
-def _hyprctl_problem(tokens: list[str]) -> str:
+#: What the shell passes on exactly as written: plain words, then at most one
+#: wholly quoted one. Double quotes only without anything that expands in them.
+_HYPRCTL_TEXT = re.compile(
+    r"""(?P<plain>[\w\s:+.,/\-]+?)(?:\s(?:'(?P<single>[^']*)'|"(?P<double>[^"$`\\!]*)"))?\s*""")
+
+
+def _hyprctl_problem(segment: str) -> str:
     """Why this hyprctl call needs approval, or "" if it is harmless.
 
-    Only what is known passes. hyprctl takes flags anywhere and joins its words
-    before reading them, and the shell can still turn `$x` or `{a,b}` into other
-    words, so looking for the harmful spellings alone always misses some.
+    Reads the text as typed. Once the quotes are gone, `{a,b}` or `*` inside them
+    looks the same as outside, where the shell turns it into other words. Only
+    what is known passes; looking for the harmful spellings always misses some.
     """
+    segment = re.sub(r"\s[12]?>\s*/dev/null\s*$", "", segment)
+    text = _HYPRCTL_TEXT.fullmatch(segment)
+    if not text:
+        return "what this hyprctl call does is not clear"
     args = []
-    for word in tokens[1:]:
+    for word in text["plain"].split()[1:]:
         if word in ("-j", "-q", "--quiet", "-r"):
             continue
         if word.startswith("-") and not word[1:].isdigit():
             return f"hyprctl {word} is not a flag known to be harmless"
         args.append(word)
-    if not args or any(re.search(r"\$[^\s\"\')|]", word) for word in args):
-        return "what this hyprctl call does is not clear"
-    command, rest = args[0], args[1:]
+    quoted = text["single"] if text["single"] is not None else text["double"]
+    if quoted is not None:
+        if args == ["dispatch"] and _safe_dispatch([quoted]):
+            return ""
+        return "this hyprctl call can run a program"
+    command, rest = (args[0] if args else ""), args[1:]
     if command == "dispatch":
         return "" if _safe_dispatch(rest) else "this hyprctl dispatch can run a program"
-    if command == "plugin" and rest == ["list"]:
-        return ""
-    if command in HYPRCTL_HARMLESS and all(re.fullmatch(r"[\w:.,\-]+", word) for word in rest):
+    if command in HYPRCTL_HARMLESS or (command == "plugin" and rest == ["list"]):
         return ""
     return f"hyprctl {command} can change or run something"
 
@@ -445,11 +456,24 @@ def _pacman_is_reversible(tokens: list[str]) -> bool:
     return not (seen & {"R", "D"}) and bool(seen & {"S", "Q", "F", "U"})
 
 
+def _hidden_flag(segment: str) -> bool:
+    """True when braces outside quotes could become a flag no check has seen:
+    `git diff {--output=x,}`, `sort -{o,u}`. `*.{png,jpg}` cannot."""
+    bare = re.sub(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", "\0", segment, flags=re.S)
+    for word in bare.split():
+        if "{" in word and word != "{}" and not re.fullmatch(
+                r"[\w.,/*?+=:@%](?:[^{}]|\{[\w.,/]+\})*|\{[\w.,/]+\}(?:[^{}]|\{[\w.,/]+\})*", word):
+            return True
+    return False
+
+
 def _segment_is_reversible(segment: str) -> tuple[bool, str]:
     try:
         tokens = shlex.split(segment)
     except ValueError as exc:
         return False, f"could not parse the command safely ({exc})"
+    if _hidden_flag(segment):
+        return False, "braces here can turn into options"
     if name := _risky_assignment(tokens):
         return False, f"setting {name} can change which program runs"
     tokens = _strip_prefixes(tokens)
@@ -459,7 +483,7 @@ def _segment_is_reversible(segment: str) -> tuple[bool, str]:
     verb = Path(tokens[0]).name
     words = [t for t in tokens[1:] if not t.startswith("-")]
 
-    if verb == "hyprctl" and (problem := _hyprctl_problem(tokens)):
+    if verb == "hyprctl" and (problem := _hyprctl_problem(segment)):
         return False, problem
 
     if verb == "git" and (flag := _git_has_destructive_flag(tokens)) is not None:
