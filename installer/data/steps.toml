@@ -1138,7 +1138,11 @@ note = "Copies the pinned theme, installs its fonts and owned SDDM fragment, and
 [[step]]
 id = "sddm-autologin"
 title = "Log the server user in automatically (SDDM autologin)"
-run = ["sudo python3 installer/helpers/machine.py sddm-autologin --user \"${BLACKWALL_USER:-${SUDO_USER:-$(id -un)}}\" --session blackwall"]
+run = [
+  # On a laptop the disk password replaces the greeter, so there has to be one.
+  "test \"${BLACKWALL_PROFILE:-}\" != laptop || lsblk -snro TYPE \"$(findmnt -nvo SOURCE /)\" | grep -qx crypt || { echo 'refusing autologin: the system disk is not encrypted' >&2; exit 1; }",
+  "sudo python3 installer/helpers/machine.py sddm-autologin --user \"${BLACKWALL_USER:-${SUDO_USER:-$(id -un)}}\" --session blackwall",
+]
 check = "grep -qxF \"User=${BLACKWALL_USER:-${SUDO_USER:-$(id -un)}}\" /etc/sddm.conf.d/10-autologin.conf 2>/dev/null && grep -qxF 'Session=blackwall' /etc/sddm.conf.d/10-autologin.conf 2>/dev/null"
 root = true
 needs_session = false
