@@ -286,7 +286,7 @@ run = [
   "mkdir -p \"$HOME/.config/flameshot\" \"$HOME/Pictures/Screenshots\"",
   "sed \"s|@HOME@|$HOME|g\" flameshot/flameshot.ini > \"$HOME/.config/flameshot/flameshot.ini\"",
 ]
-check = "grep -qxF \"savePath=$HOME/Pictures/Screenshots\" \"$HOME/.config/flameshot/flameshot.ini\" 2>/dev/null"
+check = "grep -qxF \"savePath=$HOME/Pictures/Screenshots\" \"$HOME/.config/flameshot/flameshot.ini\" 2>/dev/null && ! grep -q useGrimAdapter \"$HOME/.config/flameshot/flameshot.ini\""
 root = false
 needs_session = false
 optional = false
@@ -296,10 +296,10 @@ note = """
 SUPER+Print is `flameshot gui` and it was answering "Screenshot aborted". Three
 things were wrong at once and all three are fixed here:
 
-  * ~/.config/flameshot did not exist, so flameshot ran on its defaults and
-    asked the xdg Screenshot portal for the screen. The repo's ini sets
-    useGrimAdapter=true, which makes it shell out to grim instead - the only
-    thing that reliably grabs a Hyprland screen.
+  * ~/.config/flameshot did not exist, so flameshot ran on its defaults. It
+    always asks the xdg Screenshot portal: version 15 dropped the grim adapter,
+    and a leftover useGrimAdapter line makes it stop with "You must resolve all
+    errors before continuing".
   * the portal it did ask was xdg-desktop-portal-gtk, because no preference
     file said otherwise and gtk was the backend already running. See the
     hyprland-portals.conf entry in links.toml.

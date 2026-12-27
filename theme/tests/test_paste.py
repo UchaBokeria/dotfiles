@@ -64,6 +64,8 @@ def test_hidden_files_are_never_sent(tmp_path, name):
     (tmp_path / "link").symlink_to(tmp_path / ".ssh/id_ed25519")
     with pytest.raises(paste.Problem):
         paste.check_shareable(tmp_path / name)
+    with pytest.raises(paste.Problem):
+        paste.check_shareable(Path("/etc/hostname"))
     (tmp_path / "photo.png").write_text("x"); paste.check_shareable(tmp_path / "photo.png")
 
 

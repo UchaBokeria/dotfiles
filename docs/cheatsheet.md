@@ -37,9 +37,9 @@ extract text, translate, ask ArchPilot, open the folder, delete.
 
 **flameshot needs three things to be true on Hyprland**, and none of them was:
 
-* `~/.config/flameshot/flameshot.ini` has to exist with `useGrimAdapter=true`,
-  or flameshot asks the xdg Screenshot portal instead of shelling out to grim.
-  The repo carried the file but nothing installed it, and the copy it carried
+* `~/.config/flameshot/flameshot.ini` has to exist, without the old
+  `useGrimAdapter` line: version 15 refuses to start with it. The first capture
+  asks "Allow apps to take screenshots?"; answer Allow once. The repo carried the file but nothing installed it, and the copy it carried
   saved to `/home/bu/Pictures` — the other machine. Step `flameshot-config`
   renders it per machine now.
 * a portal preference file has to name **hyprland** for Screenshot, or

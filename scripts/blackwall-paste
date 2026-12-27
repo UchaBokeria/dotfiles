@@ -21,6 +21,7 @@ from pathlib import Path
 FOLDER = "clipboard"      # in the home of the machine that receives the file
 KEEP_DAYS = 7
 MAX_MB = 100
+SHARE_FROM = [Path.home(), Path("/tmp"), Path("/mnt"), Path("/media"), Path("/run/media")]
 SUFFIX = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
           "image/bmp": "bmp", "image/tiff": "tiff", "image/svg+xml": "svg", "application/pdf": "pdf"}
 SSH_WITH_VALUE = "BbcDEeFIiJLlmOopQRSWw"
@@ -117,6 +118,8 @@ def check_shareable(path):
     """Any program can put a file reference on the clipboard, so a paste must
     never be able to send keys or logins away. Those live in hidden folders."""
     real = path.resolve()
+    if not any(real.is_relative_to(r) for r in SHARE_FROM):
+        raise Problem(f"{path.name} is outside your home and drives, so it is not sent")
     if any(part.startswith(".") for part in (*path.parts, *real.parts)):
         raise Problem(f"{path.name} is hidden or in a hidden folder, so it is not sent")
     if not str(path).isprintable():
