@@ -101,6 +101,12 @@ hl.window_rule({
     float = true, center = true, size = "900 640",
 })
 
+-- A small tool, not a column in the row.
+hl.window_rule({
+    match = { class = "^(org\\.localsend\\.localsend_app|localsend)$" },
+    float = true, center = true, size = "860 640",
+})
+
 -- ArchPilot pins itself above everything.
 for _, c in ipairs({ "eww-archpilot" }) do
     hl.window_rule({ match = { class = "^(" .. c .. ")$" }, float = true, pin = true })
