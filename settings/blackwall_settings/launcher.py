@@ -135,6 +135,7 @@ class Item(GObject.Object):
     def __init__(self, name: str, sub: str = "", icon=None, act=None, raw: str = "", words: str = "", weight: float = 0,
                  key: str = "", added: float = 0, kind: str = "", app=None):
         super().__init__()
+        self.inside: list[Item] = []        # the programs of a suite
         self.name, self.sub, self.icon, self.act, self.raw = name, sub, icon, act, raw or name
         self.words = f"{name} {sub} {words}".lower()
         self.weight, self.key, self.added, self.kind, self.app = weight, key, added, kind, app
@@ -204,6 +205,24 @@ def apps() -> list[Item]:
     seen = counts()
     return [Item(name, about, icon, lambda a=app: open_app(a), words=words, weight=max(seen.get(key, 0), OWN.get(key, 0)),
                  key=key, added=since, kind=kind, app=app) for app, key, name, about, icon, words, since, kind in installed()]
+
+
+#: Suites that take one tile together: how their desktop files start, the name, the picture.
+SUITES = [("libreoffice-", "LibreOffice", "libreoffice-startcenter")]
+
+
+def folded(items: list[Item], shelf: Shelf) -> list[Item]:
+    """The programs of a suite as one tile. Hidden ones stay where they are, and one alone needs no tile."""
+    for start, name, icon in SUITES:
+        inside = [i for i in items if i.key.startswith(start) and not shelf.is_hidden(i.key)]
+        if len(inside) < 2:
+            continue
+        tile = Item(name, f"{len(inside)} programs", icon, key=f"suite:{start}", weight=max(i.weight for i in inside),
+                    added=max(i.added for i in inside), kind=inside[0].kind)
+        shelf.last[tile.key] = max(shelf.last.get(i.key, 0) for i in inside)
+        tile.inside = inside
+        items = [i for i in items if i not in inside] + [tile]
+    return items
 
 
 def clients() -> list[dict]:
@@ -467,6 +486,7 @@ class Menu(Gtk.Window):
         self.dmenu = asked.get("dmenu", False)
         self.layout = asked.get("layout") if asked.get("layout") in LAYOUTS else "list"
         self.tab = {"drun": "apps", "filebrowser": "files", "window": "windows", "ssh": "ssh"}.get(asked.get("show", ""), "apps")
+        self.suite = ""                     # the name of the suite that is open
         self.folder = Path(os.path.expanduser(asked.get("folder") or "~"))
         self.columns, self.art, width, height = LAYOUTS[self.layout]
         self.born = time.monotonic()
@@ -536,6 +556,8 @@ class Menu(Gtk.Window):
             field.set_halign(Gtk.Align.CENTER)
             field.set_size_request(460, -1)
             body.append(field)
+            self.path.set_halign(Gtk.Align.CENTER)
+            body.append(self.path)
             body.append(self.pages)
             body.set_margin_top(int(place.height * 0.07))
             body.set_margin_start(int(place.width * 0.1))
@@ -744,7 +766,7 @@ class Menu(Gtk.Window):
                 return
             close_windows(which)
             pop.popdown()
-        box.append(pick("󰏌" if item.app else "󰄬", "Open" if item.app else "Use", lambda: (pop.popdown(), self.take(item))))
+        box.append(pick("󰏌" if item.app or item.inside else "󰄬", "Open" if item.app or item.inside else "Use", lambda: (pop.popdown(), self.take(item))))
         if item.app:
             open_ones = windows_of(item.app)
             many = Gtk.Label(label=str(len(open_ones)), css_classes=["count"], valign=Gtk.Align.CENTER) if open_ones else None
@@ -788,6 +810,25 @@ class Menu(Gtk.Window):
         self.show_tools()
         self.narrow()
 
+    def open_suite(self, name: str = "") -> None:
+        """Into a suite, or without a name back to all programs, on the tile it came from."""
+        came, self.suite = self.suite, name
+        self.narrow()
+        if came and not name:
+            self.move(next((n for n, i in enumerate(self.flat) if i.inside and i.name == came), 0))
+
+    def suite_trail(self) -> None:
+        self.path.set_visible(bool(self.suite))
+        if not self.suite:
+            return
+        while child := self.path.get_first_child():
+            self.path.remove(child)
+        back = Gtk.Button(label="󰁍  All programs", css_classes=["step"], can_focus=False)
+        back.connect("clicked", lambda _b: self.open_suite())
+        self.path.append(back)
+        self.path.append(Gtk.Label(label="›", css_classes=["slash"]))
+        self.path.append(Gtk.Button(label=self.suite, css_classes=["step"], can_focus=False))
+
     def trail(self) -> None:
         while child := self.path.get_first_child():
             self.path.remove(child)
@@ -810,6 +851,16 @@ class Menu(Gtk.Window):
         if self.tab == "files" and not self.dmenu:
             self.narrow_files(text, asked)
             return
+        if shelf and not self.dmenu:
+            all_items = folded(self.items, shelf)
+            suites = {i.name: i.inside for i in all_items if i.inside}
+            if asked or self.suite not in suites:
+                self.suite = ""
+            self.suite_trail()
+            if not asked:
+                self.show_items([("", shelf.ordered(suites[self.suite]))] if self.suite else shelf.sections(all_items))
+                self.round += 1
+                return
         if not asked:
             self.show_items(shelf.sections(self.items) if shelf else [("", self.items)])
             self.round += 1
@@ -964,7 +1015,7 @@ class Menu(Gtk.Window):
 
     # ---- moving and choosing ----------------------------------------------
     def turn(self, name: str) -> None:
-        self.tab = name
+        self.tab, self.suite = name, ""
         self.find.set_text("")
         self.fill()
 
@@ -1024,7 +1075,9 @@ class Menu(Gtk.Window):
         # arrow goes into the list. Typing goes back to the text.
         if row > 1 and (self.in_list or not self.find.get_text()):
             steps |= {Gdk.KEY_Right: 1, Gdk.KEY_Left: -1}
-        if key == Gdk.KEY_Escape:
+        if self.suite and (key == Gdk.KEY_Escape or key == Gdk.KEY_BackSpace and not self.find.get_text()):
+            self.open_suite()
+        elif key == Gdk.KEY_Escape:
             self.answer(1)
         elif key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             self.take(None if control else self.flat[self.at] if self.at < len(self.flat) else None)
@@ -1063,16 +1116,19 @@ class Menu(Gtk.Window):
         if self.layout in ("grid", "power"):
             hit = self.get_child().pick(x, y, Gtk.PickFlags.DEFAULT)
             while hit:
-                if hit is self.find or {"tile", "field", "square"} & set(hit.get_css_classes()):
+                if hit is self.find or {"tile", "field", "square", "path"} & set(hit.get_css_classes()):
                     return
                 hit = hit.get_parent()
-            self.answer(1)
+            self.open_suite() if self.suite else self.answer(1)
         else:
             ok, box = self.body.compute_bounds(self.get_child())
             if ok and not (box.get_x() <= x <= box.get_x() + box.get_width() and box.get_y() <= y <= box.get_y() + box.get_height()):
                 self.answer(1)
 
     def take(self, item: Item | None) -> None:
+        if item and item.inside:
+            self.open_suite(item.name)
+            return
         if self.dmenu:
             text = item.raw if item else self.find.get_text()
             if item and self.shelf:
