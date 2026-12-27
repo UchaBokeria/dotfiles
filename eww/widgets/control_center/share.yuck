@@ -1,0 +1,41 @@
+;; Files between the machines and phones: scripts/blackwall-share.
+;; The folder ~/Downloads/shared follows by itself; LocalSend is by hand.
+;;
+;; Every onclick ends in `&` for the reason given in power.yuck.
+
+(defwidget share_choice [value label tip]
+  (eventbox :cursor "hand2" :tooltip tip
+    (button :class "seg-btn ${value == share.sync.mode ? "on" : ""}"
+            :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share sync ${value} &"
+      label)))
+
+(defwidget control_center_share []
+  (box :orientation "v" :space-evenly false :spacing 8
+       :class "bar-widget-section"
+       :visible {share.sync.present || share.localsend.present}
+
+    (label :class "section-title" :xalign 0 :text "Share" :hexpand true)
+
+    (box :visible {share.sync.present} :class "power-row" :orientation "h" :space-evenly false :spacing 9
+      (box :orientation "v" :space-evenly false :hexpand true :valign "center"
+        (label :class "list-name" :xalign 0 :text "Shared folder")
+        (label :class "stat-label" :xalign 0 :limit-width 30 :text {share.sync.text}))
+      (box :class "seg" :orientation "h" :space-evenly false :valign "center"
+        (share_choice :value "both"    :label "both" :tip "Changes here go out, changes elsewhere come in")
+        (share_choice :value "send"    :label "send" :tip "Only send: changes elsewhere do not come in")
+        (share_choice :value "receive" :label "get"  :tip "Only receive: changes here stay here")
+        (share_choice :value "off"     :label "off"  :tip "Paused; it catches up when switched on again")))
+
+    (box :orientation "h" :space-evenly true :spacing 6
+      (shortcut :icon "󰝰" :label "folder"
+                :tip "Open the shared folder"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share open &")
+      (box :visible {share.localsend.present}
+        (shortcut :icon "󰒊" :label "send"
+                  :tip "LocalSend: pick files and a phone or computer nearby"
+                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share send &"))
+      (box :visible {share.localsend.present}
+        (shortcut :icon "󰇚" :label {share.localsend.on ? "visible" : "hidden"}
+                  :active {share.localsend.on}
+                  :tip "LocalSend: let devices nearby send files here"
+                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share receive toggle &")))))

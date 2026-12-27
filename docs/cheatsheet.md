@@ -1227,6 +1227,28 @@ Hyprland's own default picture.
 
 ---
 
+## Files between machines and phones
+
+`~/Downloads/shared` is one folder on pc, blackwall and g14. The control center's
+**Share** section says whether it is up to date and which way it goes:
+
+- **both**: two ways, the normal state
+- **send**: changes here go out, nothing comes in
+- **get**: changes elsewhere come in, nothing goes out
+- **off**: paused
+
+**send** and **visible** are LocalSend, for phones and other people's computers on
+the same network. It has to be visible only while somebody sends to this machine.
+
+```
+blackwall-share status
+blackwall-share sync both|send|receive|off
+blackwall-share send FILE...
+blackwall-share receive on|off|toggle
+```
+
+---
+
 ## Apps and workspaces after a restart
 
 Off until you switch it on. Suspend and lock keep everything anyway; this is

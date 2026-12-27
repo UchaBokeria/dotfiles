@@ -17,6 +17,12 @@
         (label :class "shortcut-icon" :text icon)
         (label :class "shortcut-label" :text label)))))
 
+(defwidget session_choice [on label]
+  (eventbox :cursor "hand2"
+    (button :class "seg-btn ${session.on == on ? "on" : ""}"
+            :onclick "(~/.config/.dotfiles/blackwall/scripts/blackwall-session ${on ? "on" : "off"}; eww update session=\"$(~/.config/.dotfiles/blackwall/scripts/blackwall-session status)\") >/dev/null &"
+      label)))
+
 (defwidget control_center_shortcuts []
   (box :orientation "v" :space-evenly false :spacing 6
        :class "bar-widget-section"
@@ -45,4 +51,9 @@
     (power_row :label "Windows"
                :tip "Scroll: side by side in a row you scroll through. Float: each one free. SUPER+Y switches"
       (power_choice :value "scroll" :label "scroll" :current {power.windows} :command "windows")
-      (power_choice :value "float"  :label "float"  :current {power.windows} :command "windows"))))
+      (power_choice :value "float"  :label "float"  :current {power.windows} :command "windows"))
+
+    (power_row :label "After a restart"
+               :tip "Open the same apps again, each on its workspace"
+      (session_choice :on false :label "start empty")
+      (session_choice :on true  :label "bring apps back"))))
