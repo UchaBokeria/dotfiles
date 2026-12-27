@@ -92,6 +92,8 @@ class Daemon:
         # restart. U46: all tabs come back now, not just the current one.
         for restored in persist.load_all():
             self.manager.adopt(restored)
+        #: One pending timer per idle Claude child, by session id.
+        self._idle_timers: dict[str, asyncio.TimerHandle] = {}
         self.subscribers: set[asyncio.StreamWriter] = set()
         self.pending: dict[str, asyncio.Future[str]] = {}
         self.pending_meta: dict[str, dict] = {}
@@ -218,6 +220,7 @@ class Daemon:
                 })
                 return
             assert session.engine is not None
+            self._disarm_idle_stop(session)
 
             session.prompt = text
             session.answer = ""
@@ -346,6 +349,42 @@ class Daemon:
             })
             self._surface_result(session)
             await self._maybe_notify(session)
+            self._arm_idle_stop(session)
+
+    def _disarm_idle_stop(self, session: Session) -> None:
+        if timer := self._idle_timers.pop(session.id, None):
+            timer.cancel()
+
+    def _arm_idle_stop(self, session: Session) -> None:
+        """Stop an idle `claude` child later, with one timer and no polling.
+
+        Held open it wakes the CPU some fifteen times a second and keeps over
+        100MB, per tab, for as long as the daemon lives. The next prompt
+        resumes the conversation from its transcript.
+        """
+        self._disarm_idle_stop(session)
+        minutes = self.cfg.idle_stop_minutes
+        if minutes <= 0 or not hasattr(session.engine, "has_children"):
+            return          # Codex and opencode leave nothing running
+        loop = asyncio.get_running_loop()
+        self._idle_timers[session.id] = loop.call_later(
+            minutes * 60,
+            lambda: loop.create_task(self._stop_idle(session, timer)))
+        timer = self._idle_timers[session.id]
+
+    async def _stop_idle(self, session: Session, timer) -> None:
+        async with self._turn_lock:
+            if self._idle_timers.get(session.id) is not timer:
+                return      # a turn ran while we waited for the lock
+            del self._idle_timers[session.id]
+            engine = session.engine
+            if engine is None:
+                return
+            if engine.has_children:
+                self._arm_idle_stop(session)
+                return
+            session.engine = None
+            await engine.stop()
 
     def _surface_result(self, session: Session) -> None:
         """Bring the answer to the user, according to on_submit.

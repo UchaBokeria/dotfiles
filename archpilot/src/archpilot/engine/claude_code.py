@@ -73,6 +73,18 @@ class ClaudeCodeEngine:
     def running(self) -> bool:
         return self._proc is not None and self._proc.returncode is None
 
+    @property
+    def has_children(self) -> bool:
+        """True while the child runs something of its own (a background job, an
+        MCP server) that stopping it would take down too."""
+        if self._proc is None:
+            return False
+        try:
+            tasks = Path(f"/proc/{self._proc.pid}/task").iterdir()
+            return any((task / "children").read_text().strip() for task in tasks)
+        except OSError:
+            return False
+
     async def start(self) -> None:
         # Strip ANTHROPIC_API_KEY so a stray export cannot silently move us off
         # the subscription path and onto metered billing.

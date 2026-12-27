@@ -62,6 +62,9 @@ DEFAULTS: dict[str, Any] = {
         # Opt-in: when the focused window is a terminal, start the session in
         # that terminal's cwd instead of the archpilot base dir.
         "follow_terminal_cwd": False,
+        # A Claude child left idle this long is stopped to save battery and
+        # memory; the next prompt resumes the conversation. 0 keeps it forever.
+        "idle_stop_minutes": 10,
     },
     "context": {
         "window": True,
@@ -126,6 +129,13 @@ class Config:
     @property
     def default_model(self) -> str:
         return self.get("model", "default")
+
+    @property
+    def idle_stop_minutes(self) -> float:
+        try:
+            return float(self.get("session", "idle_stop_minutes"))
+        except (KeyError, TypeError, ValueError):
+            return 0
 
     @property
     def default_mode(self) -> str:
