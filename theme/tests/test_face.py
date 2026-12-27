@@ -96,7 +96,9 @@ def test_the_command_is_shown_whole_or_not_at_all(monkeypatch):
     loader = SourceFileLoader("face_confirm", str(SCRIPT.parent / "root/blackwall-face-confirm"))
     c = module_from_spec(spec_from_loader(loader.name, loader))
     loader.exec_module(c)
-    for parts, shown in (([b"harmless", b"sh", b"-c", b"rm x\n  y"], "sudo sh -c 'rm x\u2423  y'"),
+    for parts, shown in (([b"/usr/bin/sudoedit", b"/etc/sudoers"], "sudoedit /etc/sudoers"),
+                         ([b"harmless", b"id"], ""), ([], ""),
+                         ([b"sudo", b"sh", b"-c", b"rm x\n  y"], "sudo sh -c 'rm x\u2423  y'"),
                          ([b"sudo", b"a" * 700], "")):
         monkeypatch.setattr(c.Path, "read_bytes", lambda self, parts=parts: b"\0".join(parts) + b"\0")
         assert c.command_of(1) == shown

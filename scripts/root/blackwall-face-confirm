@@ -26,12 +26,17 @@ LONGEST = 600
 def command_of(pid: int) -> str:
     """What sudo was asked to run, quoted so that nothing hides in a blank.
 
-    Empty when it is too long to be shown whole: then the password decides."""
+    Empty when it cannot be shown whole and truly: then the password decides."""
     try:
         parts = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[:-1]
     except OSError:
         return ""
-    text = shlex.join(["sudo"] + [p.decode(errors="replace") for p in parts[1:]])
+    # sudo itself goes by this name: called as sudoedit it edits a file as root.
+    # Any other name is not one this window can describe.
+    name = os.path.basename(parts[0].decode(errors="replace")) if parts else ""
+    if name not in ("sudo", "sudoedit"):
+        return ""
+    text = shlex.join([name] + [p.decode(errors="replace") for p in parts[1:]])
     text = "".join(c if c.isprintable() else "\u2423" for c in text)
     return text if len(text) <= LONGEST else ""
 
