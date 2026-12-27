@@ -464,12 +464,22 @@ def _hidden_words(segment: str) -> str:
     """Why the shell could make words of this that no check has seen, or "".
 
     `git diff {--output=x,}`, `find . {,}-delete`, `git diff a${IFS}--output=x`.
-    Works on the text with every quoted part blanked out. An unquoted `$` always
-    counts, which also covers $'...', whose quoting shlex does not know.
+    Works on the text with every quoted part blanked out. A `$` counts inside
+    double quotes too: in `"$unset"--output=x` nothing is left of the variable.
+    That also covers $'...', whose quoting shlex does not know.
     """
-    bare = re.sub(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", "\0", segment, flags=re.S)
-    if "$" in re.sub(r"\$(?:HOME|USER)\b", "", bare):
-        return "a variable outside quotes can turn into options"
+    inside = []
+
+    def blank(part: re.Match) -> str:
+        if part[0].startswith('"'):
+            inside.append(re.sub(r"\\.", "", part[0], flags=re.S))
+        return "\0"
+
+    bare = re.sub(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", blank, segment, flags=re.S)
+    for text in (bare, *inside):
+        # A `$` before a space or the closing quote is only a character.
+        if re.search(r"""\$(?!(?:HOME|USER)\b)(?![\s"]|$)""" if text is not bare else r"\$(?!(?:HOME|USER)\b)", text):
+            return "a variable can turn into options"
     for word in bare.split():
         # `*.{png,jpg}` starts with something that is no dash and so stays a name.
         if ("{" in word or "}" in word) and word != "{}" and not re.fullmatch(
