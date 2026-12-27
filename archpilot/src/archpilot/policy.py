@@ -400,13 +400,18 @@ def _safe_dispatch(args: list[str]) -> bool:
 
 def _hyprctl_problem(tokens: list[str]) -> str:
     """Why this hyprctl call needs approval, or "" if it is harmless."""
-    args = tokens[1:]
-    while args and args[0].startswith("-"):
-        flag = args.pop(0)
-        if flag == "--batch":
-            return "hyprctl --batch can run anything"
-        if flag in ("-i", "--instance") and args:
-            args.pop(0)
+    # hyprctl takes its flags anywhere, so `clients --batch '...'` is a batch too.
+    args, rest = [], tokens[1:]
+    while rest:
+        word = rest.pop(0)
+        if word in ("-i", "--instance"):
+            rest = rest[1:]
+        elif word in ("-j", "-q", "--quiet", "-r"):
+            continue
+        elif word.startswith("-") and not word[1:].isdigit():
+            return f"hyprctl {word} is not a flag known to be harmless"
+        else:
+            args.append(word)
     command = args[0] if args else ""
     if command in ("eval", "repl"):
         return f"hyprctl {command} runs arbitrary Lua"
@@ -514,7 +519,12 @@ def classify_bash(command: str, cwd: str) -> tuple[Verdict, str]:
     the lesson from the hook probes, where every accidental path failed open.
     """
     # Command substitution hides a whole second command from this analysis.
-    command = command.replace("\\\n", "")      # a continued line is one line
+    # A continued line is one line. After another backslash, in a comment or in
+    # single quotes the shell sees a real line end, and so a second command.
+    if "\\\n" in command:
+        if "\\\\\n" in command or "#" in command or "'" in command:
+            return Verdict.ASK, "a line continuation here could hide a second command"
+        command = command.replace("\\\n", "")
     if any(mark in command for mark in ("$(", "`", "<(", ">(")):
         return Verdict.ASK, "command substitution hides what would actually run"
 

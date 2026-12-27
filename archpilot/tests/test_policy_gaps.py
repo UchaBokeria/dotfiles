@@ -24,10 +24,18 @@ def verdict(command):
     """hyprctl dispatch 'hl.dsp.focus("a") os.execute("x")'""",
     """hyprctl dispatch 'hl.dsp.send_shortcut({key="Return"})'""",
     """hyprctl --batch 'dispatch exec touch /tmp/x'""",
+    """hyprctl clients --batch 'dispatch exec touch /tmp/x'""",
+    """hyprctl clients --batch='dispatch exec touch /tmp/x'""",
+    "hyprctl dispatch -j exec 'touch /tmp/x'",
+    "hyprctl keyword -i 0 exec kitty",
     "hyprctl plugin load /tmp/a.so",
     # A second command on the next line was never looked at.
     "ls\ntouch /tmp/x",
     "cat a\r\nrm -r notes",
+    # Not continuations, although a backslash ends the line.
+    "ls \\\\\ntouch /tmp/x",
+    "ls # \\\ntouch /tmp/x",
+    "ls 'a\\\n' ; touch /tmp/x",
     "ls <(touch /tmp/x)",
     # Redirects the pattern skipped.
     "echo x 2>/etc/hosts",
@@ -46,6 +54,8 @@ def test_asks(command):
 @pytest.mark.parametrize("command", [
     "hyprctl -j clients",
     "hyprctl -j monitors all",
+    "hyprctl clients -j",
+    "hyprctl dispatch workspace -1",
     "hyprctl reload",
     "hyprctl plugin list",
     "hyprctl dispatch workspace 3",
