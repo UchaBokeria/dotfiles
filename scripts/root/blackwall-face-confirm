@@ -1,0 +1,172 @@
+#!/usr/bin/python3 -I
+"""The question after a face was recognised for sudo.
+
+pam_exec runs this as root, after pam_howdy (see scripts/blackwall-face). It
+shows the exact command on the screen of the person who was recognised, with
+Allow and Cancel. Anything but a press on Allow is a no: Cancel, Escape, half a
+minute without an answer, a locked screen, or no screen at all. After a no,
+sudo asks for the password as usual.
+
+Installed as /usr/local/lib/blackwall/face-confirm, owned by root. The window
+is this same file, run as the person, so nothing in a home folder decides.
+"""
+import json
+import os
+import pwd
+import subprocess
+import sys
+from pathlib import Path
+
+WAIT = 30
+
+
+def command_of(pid: int) -> str:
+    """What sudo was asked to run, as one printable line."""
+    try:
+        parts = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[:-1]
+    except OSError:
+        return ""
+    text = " ".join(p.decode(errors="replace") for p in parts)
+    return "".join(c if c.isprintable() else "\u2423" for c in text)
+
+
+def screen_of(uid: int) -> dict | None:
+    """The Wayland session this person sits at, or None when it is locked."""
+    def ask(*what):
+        return subprocess.run(["/usr/bin/loginctl", *what], capture_output=True, text=True, timeout=5).stdout
+    try:
+        sessions = json.loads(ask("list-sessions", "-j"))
+    except (ValueError, subprocess.TimeoutExpired):
+        return None
+    for one in sessions:
+        if one.get("uid") != uid or not one.get("seat"):
+            continue
+        facts = dict(line.partition("=")[::2] for line in ask(
+            "show-session", str(one["session"]), "-p", "Active", "-p", "Remote", "-p", "Type", "-p", "LockedHint").splitlines())
+        if facts.get("Active") == "yes" and facts.get("Remote") == "no" and facts.get("LockedHint") != "yes":
+            run = Path(f"/run/user/{uid}")
+            for sock in sorted(run.glob("wayland-*")):
+                if sock.is_socket() and sock.stat().st_uid == uid:
+                    return {"XDG_RUNTIME_DIR": str(run), "WAYLAND_DISPLAY": sock.name}
+    return None
+
+
+def main() -> int:
+    if os.geteuid() != 0:
+        return 1
+    try:
+        who = pwd.getpwnam(os.environ.get("PAM_RUSER") or os.environ.get("PAM_USER", ""))
+    except KeyError:
+        return 1
+    if subprocess.run(["/usr/bin/pgrep", "-u", str(who.pw_uid), "-x", "hyprlock"], capture_output=True).returncode == 0:
+        return 1
+    screen, command = screen_of(who.pw_uid), command_of(os.getppid())
+    if screen is None or not command:
+        return 1
+    env = {"HOME": who.pw_dir, "USER": who.pw_name, "PATH": "/usr/bin", "LANG": "C.UTF-8", "GSK_RENDERER": "cairo", **screen}
+    try:
+        done = subprocess.run(["/usr/bin/python3", "-I", os.path.realpath(__file__), "--window", command],
+                              env=env, cwd="/", user=who.pw_uid, group=who.pw_gid, extra_groups=[],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=WAIT + 5)
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+    return 0 if done.returncode == 42 else 1
+
+
+def colours() -> dict:
+    found = {"background": "#111211", "foreground": "#F0F8F7", "accent": "#C56B3D"}
+    try:
+        text = (Path.home() / ".config/.dotfiles/blackwall/eww/colors.scss").read_text()
+    except OSError:
+        return found
+    import re
+    for name, key in (("bg", "background"), ("fg", "foreground"), ("accent", "accent")):
+        if m := re.search(rf"^\${name}\s*:\s*(#[0-9A-Fa-f]{{6}})\s*;", text, re.M):
+            found[key] = m[1]
+    return found
+
+
+def window(command: str) -> int:
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk
+
+    c = colours()
+    dark = sum(int(c["accent"][i:i + 2], 16) * w for i, w in ((1, .3), (3, .59), (5, .11))) > 120
+    css = f"""
+window {{ background: alpha({c['background']}, .72); color: {c['foreground']}; border-radius: 22px;
+          font-family: "Inter", sans-serif; box-shadow: inset 0 0 0 1px alpha({c['foreground']}, .16); }}
+.face {{ font-family: "Symbols Nerd Font"; font-size: 28px; color: {c['accent']}; }}
+.title {{ font-size: 16px; font-weight: 700; }}
+.about {{ font-size: 12px; color: alpha({c['foreground']}, .65); }}
+.command {{ font-family: "JetBrainsMono Nerd Font", monospace; font-size: 12px; padding: 12px 14px; border-radius: 12px;
+            background: alpha(black, .32); box-shadow: inset 0 0 0 1px alpha({c['foreground']}, .10); }}
+button {{ background: alpha({c['foreground']}, .09); color: {c['foreground']}; border: none; box-shadow: none; outline: none;
+          border-radius: 999px; padding: 7px 22px; font-weight: 600; font-size: 13px; }}
+button:hover, button:focus {{ background: alpha({c['foreground']}, .17); }}
+button.go {{ background: {c['accent']}; color: {'#111211' if dark else '#ffffff'}; }}
+button.go:disabled {{ opacity: .45; }}
+"""
+    answer, left = [1], [WAIT]
+    app = Gtk.Application(application_id="dev.blackwall.password", flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def start(app):
+        provider = Gtk.CssProvider()
+        provider.load_from_string(css)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, 900)
+        win = Gtk.ApplicationWindow(application=app, title="Allow this command", decorated=False, resizable=False,
+                                    default_width=460)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(page, f"set_margin_{side}")(22)
+        head = Gtk.Box(spacing=14)
+        head.append(Gtk.Label(label="\U000f0c7b", css_classes=["face"]))
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        words.append(Gtk.Label(label="Run this with full rights?", css_classes=["title"], xalign=0))
+        about = Gtk.Label(css_classes=["about"], xalign=0)
+        words.append(about)
+        head.append(words)
+        page.append(head)
+        # set_label, never markup: the text comes from whoever ran sudo.
+        page.append(Gtk.Label(label=command[:600] + (" \u2026 (cut)" if len(command) > 600 else ""), css_classes=["command"],
+                              xalign=0, wrap=True, wrap_mode=2, max_width_chars=52, use_markup=False))
+        foot = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        no = Gtk.Button(label="Cancel")
+        go = Gtk.Button(label="Allow", css_classes=["go"], sensitive=False)
+        no.connect("clicked", lambda *_: app.quit())
+
+        def allow(*_):
+            answer[0] = 42
+            app.quit()
+        go.connect("clicked", allow)
+        foot.append(no)
+        foot.append(go)
+        page.append(foot)
+        win.set_child(page)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _c, key, *_: key == Gdk.KEY_Escape and (app.quit() or True))
+        win.add_controller(keys)
+
+        def tick():
+            about.set_label(f"Your face was recognised. Cancels itself in {left[0]} s")
+            left[0] -= 1
+            if left[0] < 0:
+                app.quit()
+            return left[0] >= 0
+        tick()
+        GLib.timeout_add_seconds(1, tick)
+        # A key being typed as the window appears must not answer it.
+        GLib.timeout_add(900, lambda: go.set_sensitive(True) or go.grab_focus() and False)
+        no.grab_focus()
+        win.present()
+    app.connect("activate", start)
+    app.run([])
+    return answer[0]
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--window":
+        sys.exit(window(sys.argv[2]))
+    sys.exit(main())

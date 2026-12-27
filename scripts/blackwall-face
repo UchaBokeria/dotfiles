@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
-# blackwall-face - your face instead of the password, for sudo and for the
-# password window. The password keeps working everywhere.
+# blackwall-face - your face instead of the password: sudo, the password window
+# and the lock screen. The password keeps working everywhere.
 #
-#   blackwall-face setup     learn your face, try it, then switch it on
+#   blackwall-face setup     learn your face, then switch it on
 #   blackwall-face add       learn it once more (glasses, other light)
 #   blackwall-face test      show what the camera sees
 #   blackwall-face off       back to the password only; your face stays saved
 #   blackwall-face forget    off, and delete the saved face
 #   blackwall-face status
 #
-# You approve by nodding. Without that, any program could become root just
-# because you sit in front of the screen. Over ssh and with the lid closed the
-# camera is not used. The login after start and the lock screen are not changed.
+# You approve by nodding at the camera. For sudo a window then shows the command
+# and waits for Allow, so nothing becomes root just because you sit there. Not
+# used over ssh or with the lid closed. After a restart the disk password is
+# still needed: it unlocks the encryption, and a face cannot.
 set -euo pipefail
 
 PAM_DIR="${BLACKWALL_PAM_DIR:-/etc/pam.d}"
 PAM_VENDOR="${BLACKWALL_PAM_VENDOR:-/usr/lib/pam.d}"
 CONFIG="${BLACKWALL_HOWDY_CONFIG:-/etc/howdy/config.ini}"
 ROOT="${BLACKWALL_FACE_ROOT-sudo}"
-LINE='auth       sufficient   pam_howdy.so'
-SERVICES=(sudo polkit-1)
+CONFIRM="${BLACKWALL_FACE_CONFIRM:-/usr/local/lib/blackwall/face-confirm}"
+MODELS="${BLACKWALL_HOWDY_MODELS:-/etc/howdy/models}"
+HERE="$(dirname "$(readlink -f "$0")")"
+# The password window and the lock screen are themselves the question, and both
+# can be cancelled. sudo has no window, so there the face only counts together
+# with Allow (root/blackwall-face-confirm); without it the password is asked.
+PLAIN='auth       sufficient   pam_howdy.so'
+ASKED='auth       [success=ignore default=1]   pam_howdy.so\nauth       [success=done default=ignore]   pam_exec.so quiet '"$CONFIRM"
+SERVICES=(sudo polkit-1 hyprlock)
 
 die() { echo "blackwall-face: $*" >&2; exit 1; }
 
@@ -50,23 +58,48 @@ configure() {
         "$CONFIG"
 }
 
+checked() {
+    # Read back what howdy will really use. A key that was renamed or missing
+    # would leave a safeguard off without a word.
+    $ROOT cat "$CONFIG" | python3 -c '
+import configparser, sys
+c = configparser.ConfigParser(interpolation=None, strict=False)
+c.read_string(sys.stdin.read())
+get = lambda s, k: c.get(s, k, fallback="").strip()
+rules = [r.split() for r in get("rubberstamps", "stamp_rules").splitlines() if r.strip()]
+wrong = [name for name, good in (
+    ("the infrared camera", get("video", "device_path").startswith("/dev/v4l/")),
+    ("not over ssh", get("core", "abort_if_ssh") == "true"),
+    ("not with the lid closed", get("core", "abort_if_lid_closed") == "true"),
+    ("the nod", get("rubberstamps", "enabled") == "true" and any(r[0] == "nod" and "failsafe" in r for r in rules)),
+) if not good]
+sys.exit("howdy is not set up safely, missing: " + ", ".join(wrong) if wrong else 0)
+' || return 1
+    cmp -s "$HERE/root/blackwall-face-confirm" "$CONFIRM" || { echo "the Allow window is not installed" >&2; return 1; }
+    [[ "$($ROOT stat -c %u "$CONFIRM")" == "${BLACKWALL_FACE_OWNER:-0}" ]] || { echo "$CONFIRM must belong to root" >&2; return 1; }
+    $ROOT test -s "$MODELS/$USER.dat" || { echo "no face learned yet: blackwall-face add" >&2; return 1; }
+}
+
 switch_on() {
-    local s
+    local s line
+    checked || die "not switched on"
     for s in "${SERVICES[@]}"; do
         if [[ ! -e "$PAM_DIR/$s" ]]; then
             [[ -e "$PAM_VENDOR/$s" ]] || continue
             $ROOT install -m 644 "$PAM_VENDOR/$s" "$PAM_DIR/$s"
         fi
         grep -q 'pam_howdy\.so' "$PAM_DIR/$s" && continue
+        line="$PLAIN"
+        [[ "$s" == sudo ]] && line="$ASKED"
         # First rule of the file, below the "#%PAM-1.0" line.
-        $ROOT sed -i "0,/^[^#[:space:]]/ s|^\([^#[:space:]]\)|$LINE\n\1|" "$PAM_DIR/$s"
+        $ROOT sed -i "0,/^[^#[:space:]]/ s|^\([^#[:space:]]\)|$line\n\1|" "$PAM_DIR/$s"
     done
 }
 
 switch_off() {
     local s
     for s in "${SERVICES[@]}"; do
-        [[ -e "$PAM_DIR/$s" ]] && $ROOT sed -i '/pam_howdy\.so/d' "$PAM_DIR/$s"
+        [[ -e "$PAM_DIR/$s" ]] && $ROOT sed -i -e '/pam_howdy\.so/d' -e '/face-confirm/d' "$PAM_DIR/$s"
     done
     return 0
 }
@@ -74,12 +107,13 @@ switch_off() {
 case "${1:-status}" in
     setup)
         command -v howdy >/dev/null || die "howdy is not installed"
+        $ROOT install -D -o root -g root -m 755 "$HERE/root/blackwall-face-confirm" "$CONFIRM"
         configure
         echo "Look at the camera, as you usually sit."
         $ROOT howdy -U "$USER" add
         switch_on
         echo "On. Open a new terminal and type:  sudo -k; sudo true"
-        echo "Look at the camera and nod. Any problem: the password still works,"
+        echo "Look at the camera, nod, then press Allow. Any problem: the password still works,"
         echo "and 'blackwall-face off' takes it back."
         ;;
     add) $ROOT howdy -U "$USER" add ;;
@@ -88,5 +122,5 @@ case "${1:-status}" in
     off) switch_off; echo "Off. Password only." ;;
     forget) switch_off; $ROOT howdy -U "$USER" clear ;;
     status) if is_on; then echo on; else echo off; fi ;;
-    *) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2 ;;
+    *) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
