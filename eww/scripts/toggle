@@ -1,17 +1,58 @@
 #!/bin/bash
+# Open an eww window, or close it when it is open. One panel at a time.
+#
+# Two things used to leave a panel open after a click. eww answers slowly while
+# it starts a panel's scripts, and no answer was read as "not open", so the
+# click opened it again. And a second click ran beside the first, one opening
+# while the other closed. Now a click during a change is ignored, and the
+# question is asked again until eww answers it.
+name="${1:?window name}"
+run="${XDG_RUNTIME_DIR:-/tmp}/blackwall"
+mkdir -p "$run"
+exec 9>"$run/eww-toggle.lock"
+flock -n 9 || exit 0
 
-if eww active-windows | grep "^$1"; then
-	eww close $1
-	eww update $(echo "is_$1_open=false")
-else
-	eww close-all
-	eww open $1
-	eww update $(echo "is_$1_open=true")
+windows() {
+    local try out
+    for try in 1 2 3 4; do
+        out="$(timeout 2 eww active-windows 2>/dev/null)" && { printf '%s\n' "$out"; return 0; }
+        sleep 0.15
+    done
+    return 1
+}
+is_open() { grep -q "^$name:" <<<"$1"; }
+on_screen() { hyprctl layers 2>/dev/null | grep -qE "namespace: eww"; }
 
-	# The calendar holds pushed state, so opening it has to refresh that state
-	# or it shows whatever month was last paged to, with stale reminders.
-	if [ "$1" = calendar ]; then
-		~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh
-	fi
+restart() {
+    pkill -x eww; sleep 0.3
+    hyprctl dispatch 'hl.dsp.exec_cmd("eww daemon")' >/dev/null 9>&-
+    for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; eww ping >/dev/null 2>&1 && break; done
+}
+
+if ! now="$(windows)"; then
+    # Not answering at all. A panel on the screen means the click was to close it.
+    on_screen; shown=$?
+    restart
+    ((shown == 0)) && exit 0
+    now=""
 fi
 
+if is_open "$now"; then
+    for _ in 1 2 3; do
+        eww close "$name" >/dev/null 2>&1
+        now="$(windows)" && ! is_open "$now" && break
+    done
+    eww update "is_${name}_open=false"
+    # eww forgot the window but it is still drawn: only a restart removes it.
+    sleep 0.5; [[ -z "$(windows)" ]] && on_screen && restart
+else
+    eww close-all
+    eww open "$name" >/dev/null
+    eww update "is_${name}_open=true"
+    # The calendar holds pushed state, so opening it has to refresh that state
+    # or it shows whatever month was last paged to, with stale reminders.
+    if [[ "$name" == calendar ]]; then
+        ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh
+    fi
+fi
+exit 0
