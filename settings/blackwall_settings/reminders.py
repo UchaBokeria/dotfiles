@@ -4,10 +4,10 @@ from __future__ import annotations
 import os
 import json
 import re
+import shutil
 import subprocess
 import sys
 import threading
-import time
 from datetime import date, datetime, timedelta
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -26,6 +26,7 @@ from blackwall_theme.live import follow  # noqa: E402
 from .due import said, spotify_uri  # noqa: E402
 from .kit import EASE, glide, glyph, menu_css, pick  # noqa: E402
 from . import timepick  # noqa: E402
+from .songs import css as song_css  # noqa: E402
 
 _loader = SourceFileLoader("blackwall_tools", str(Path(__file__).resolve().parents[2] / "scripts/blackwall-tools"))
 T = module_from_spec(spec_from_loader(_loader.name, _loader))
@@ -62,6 +63,7 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
 .glyph {{ font-family: {t.font_icon}; }}
 {menu_css(t)}
 {timepick.css(t)}
+{song_css(t)}
 .day {{ font-size: {t.size(14)}; font-weight: 700; color: {t.accent.css}; margin: 14px 4px 6px 4px; }}
 .card {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: 18px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .row {{ padding: 11px 10px 11px 14px; }}
@@ -139,7 +141,7 @@ class Window(Gtk.ApplicationWindow):
         self.shown = None
         self.taken = None           # puts back what was removed last
         self.gone: set[str] = set()
-        self.waiting = None         # what Spotify had open when a song was asked for
+        self.songs = None           # the page with Spotify's songs, once it was asked for
         self.changing = ""          # the reminder being rewritten; it stays until the new one is saved
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["all"])
 
@@ -201,13 +203,14 @@ class Window(Gtk.ApplicationWindow):
         self.toast.set_child(inside)
         over = Gtk.Overlay(child=page)
         over.add_overlay(self.toast)
-        self.set_child(over)
+        self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=240)
+        self.pages.add_named(over, "main")
+        self.set_child(self.pages)
 
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.key)
         self.add_controller(keys)
-        self.connect("notify::is-active", lambda *_: self.back())
-        self.connect("close-request", lambda *_: setattr(self, "waiting", None))
+        self.connect("close-request", lambda *_: self.songs and self.songs.leave())
         self.read()
         self.draw()
         GLib.timeout_add_seconds(5, self.draw)
@@ -220,6 +223,10 @@ class Window(Gtk.ApplicationWindow):
         self.draw()
 
     def key(self, _c, key, _code, state) -> bool:
+        if self.songs and self.pages.get_visible_child() is self.songs:
+            if key == Gdk.KEY_Escape:
+                self.songs.field.set_text("") if self.songs.field.get_text() else self.main_page()
+            return key == Gdk.KEY_Escape
         if key == Gdk.KEY_Escape:
             self.changing = ""
             self.text.set_text("") if self.text.get_text() else self.close()
@@ -246,8 +253,6 @@ class Window(Gtk.ApplicationWindow):
         if alarm:
             sound = self.way.get("sound") or {}
             chip("󰎈", sound.get("title") or "Bell", bool(sound), self.sounds, "What it plays")
-            if self.waiting:
-                chip("󰓇", "Play a song there", True, lambda _b: self.stop_waiting(), "The song you play in Spotify is taken. Click to leave it")
         else:
             chip("󰐃" if stay else "󰤱", "Stays until answered" if stay else "Goes away by itself", False,
                  lambda _b: self.set_way(stay=not stay), "How long the card is on the screen")
@@ -266,7 +271,7 @@ class Window(Gtk.ApplicationWindow):
         self.set_way(sound=sound)
 
     def sounds(self, button: Gtk.Widget) -> None:
-        """Bell, the song that plays now, a copied Spotify link, or a file."""
+        """Bell, the song that plays now, one from Spotify, or a file."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.set_size_request(270, -1)
         pop = Gtk.Popover(child=box, has_arrow=False)
@@ -284,77 +289,24 @@ class Window(Gtk.ApplicationWindow):
         track, name, _plays = song()
         if track:
             box.append(pick("󰓇", short(name), lambda: take({"uri": track, "title": name})))
-
-        def copied(clip, answer) -> None:
-            try:
-                text = clip.read_text_finish(answer) or ""
-            except GLib.Error:
-                return
-            if (link := spotify_uri(text)) and link != track:
-                box.insert_child_after(pick("󰆒", "The copied Spotify link", lambda: take({"uri": link, "title": "Spotify"})), box.get_first_child())
-        self.get_clipboard().read_text_async(None, copied)
-        box.append(pick("󰍉", "Another song in Spotify" if track else "Choose a song in Spotify", lambda: (pop.popdown(), self.from_spotify())))
+        if shutil.which("spotify"):
+            box.append(pick("󰍉", "Choose from Spotify", lambda: (pop.popdown(), self.from_spotify())))
         box.append(pick("󰈣", "A music file", lambda: (pop.popdown(), self.file())))
         pop.popup()
 
     def from_spotify(self) -> None:
-        """Go to Spotify and take the song that is played there."""
-        track, _name, plays = song()
-        self.waiting = this = {"had": track if plays else "", "got": "", "clip": "", "left": False}
+        """Another page of this window: search, click, and it is chosen."""
+        if not self.songs:
+            from .songs import Songs
+            self.songs = Songs(lambda sound: (self.set_sound(sound), self.main_page()), self.main_page)
+            self.pages.add_named(self.songs, "songs")
+        self.pages.set_visible_child_name("songs")
+        self.songs.enter((self.way.get("sound") or {}).get("uri", ""))
 
-        def before(clip, answer) -> None:
-            try:
-                this["clip"] = spotify_uri(clip.read_text_finish(answer) or "")
-            except GLib.Error:
-                pass
-        self.get_clipboard().read_text_async(None, before)
-        self.show_way()
-        subprocess.Popen(["hyprctl", "dispatch", 'hl.dsp.focus({ window = "class:^(Spotify|spotify)$" })' if track or said("pgrep", "-x", "spotify")
-                          else 'hl.dsp.exec_cmd("spotify")'], stdout=subprocess.DEVNULL)
-        T.tell("Play a song in Spotify", "It becomes the sound of the alarm", "-t", "6000")
-        until = GLib.get_monotonic_time() + 600_000_000
-
-        def listen() -> None:
-            while self.waiting is this and GLib.get_monotonic_time() < until:
-                track, name, plays = song()
-                if plays and track and track not in (this["had"], this["got"]):
-                    this["had"], this["got"] = "", track        # now the first one may be chosen as well
-                    GLib.idle_add(lambda t=track, n=name: self.heard(this, t, n) and False)
-                time.sleep(0.8)
-            GLib.idle_add(lambda: self.waiting is this and self.stop_waiting() and False)
-        threading.Thread(target=listen, daemon=True).start()
-
-    def heard(self, this: dict, track: str, name: str) -> None:
-        """Another song after this one is taken as well, until the owner is back here."""
-        if self.waiting is this:
-            self.set_sound({"uri": track, "title": name})
-            T.tell(f"“{short(name, 40)}”", "is the sound of the alarm. Play another one to change it", "-t", "5000",
-                   "-h", "string:x-canonical-private-synchronous:alarm-sound")
-
-    def stop_waiting(self) -> None:
-        self.waiting = None
-        self.show_way()
-
-    def back(self) -> None:
-        """Back from Spotify: with a song it is done; a link copied there counts too."""
-        this = self.waiting
-        if this and not self.is_active():
-            this["left"] = True
-        if not this or not self.is_active() or not this["left"]:
-            return
-        if this["got"]:
-            self.stop_waiting()
-            return
-
-        def copied(clip, answer) -> None:
-            try:
-                link = spotify_uri(clip.read_text_finish(answer) or "")
-            except GLib.Error:
-                return
-            if link and self.waiting is this and link != this["clip"]:
-                self.waiting = None
-                self.set_sound({"uri": link, "title": "Spotify link"})
-        self.get_clipboard().read_text_async(None, copied)
+    def main_page(self) -> None:
+        self.songs.leave()
+        self.pages.set_visible_child_name("main")
+        self.text.grab_focus()
 
     def file(self) -> None:
         kinds = Gtk.FileFilter(name="Music")
