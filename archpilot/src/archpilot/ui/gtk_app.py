@@ -37,7 +37,7 @@ from .. import titles  # noqa: E402
 from ..markup import linkify  # noqa: E402
 from ..vim import INSERT, NORMAL, VBLOCK, VISUAL, VLINE, VimBuffer  # noqa: E402
 from .client import DaemonClient  # noqa: E402
-from .theme import css, theme_source  # noqa: E402
+from .theme import caret_colours, css, theme_source  # noqa: E402
 
 #: Set ARCHPILOT_UI_DEBUG to a path to trace every keypress.
 _DEBUG = os.environ.get("ARCHPILOT_UI_DEBUG")
@@ -49,6 +49,7 @@ UI_CLASS = "dev.archpilot.ui"
 ICON_NEW, ICON_HISTORY, ICON_STOP = "\uf067", "\uf1da", "\uf04d"
 ICON_COPY, ICON_PLAY, ICON_KEY = "\uf0c5", "\uf04b", "\uf084"
 # A gauge reads as "how full is it" far better than a memory chip did.
+ICON_SEND, ICON_KEYS = "\U000F005D", "\U000F030C"
 ICON_CTX, ICON_CLOCK = "\U000F0F86", "\U000F0150"
 ICON_CAL, ICON_DONE = "\U000F0E17", "\uf00c"
 #: A plain multiplication sign, not the nerd-font \uf00d. That glyph has
@@ -80,11 +81,20 @@ TIPS = {
     "stop": "Stop  (ctrl-c)",
     "copy": "Copy message  (drag-select also copies)",
     "run": "Run  (super+enter)",
-    "mode": "Mode  (shift+tab)",
+    "ask": "Answers and looks things up, changes nothing  (shift+tab)",
+    "action": "May run commands and change things  (shift+tab)",
+    "keys": "Commands and keys  (:help)",
     "engine": "Engine: Claude / Codex / opencode  (ctrl+alt+tab)",
     "model": "Model  (ctrl+tab)",
     "effort": "Effort  (alt+tab)",
 }
+
+
+#: What the daemon calls things, as a person would.
+NAMES = {"claude": "Claude", "codex": "Codex", "opencode": "OpenCode", "default": "Default model",
+         "low": "Low effort", "medium": "Medium effort", "high": "High effort", "xhigh": "Extra high effort",
+         "max": "Maximum effort"}
+PLACEHOLDER = "Ask anything about this computer"
 
 
 def esc(text: str) -> str:
@@ -151,15 +161,15 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
     CARET_FG = "#0d0d0d"
     SELECT = "#3b4a63"
 
-    WIDTH = 900
-    MIN_HEIGHT = 176
+    WIDTH = 780
+    MIN_HEIGHT = 132
     #: The window may grow this tall. The `:` panel and the help sheet
     #: need more than a conversation does, or they get clipped by the
     #: bottom of the window with no way to scroll to the rest.
-    MAX_HEIGHT = 560
+    MAX_HEIGHT = 620
     MAX_HEIGHT_PANEL = 700
     #: Tallest the transcript may get before it scrolls instead of growing.
-    TRANSCRIPT_MAX = 330
+    TRANSCRIPT_MAX = 430
     #: The prompt scrolls past this rather than pushing the window taller -
     #: an input that grows without limit eats the conversation above it.
     PROMPT_MAX = 118
@@ -179,6 +189,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self.set_decorated(False)
         self.add_css_class("archpilot")
 
+        self.CARET, self.CARET_FG, self.SELECT = caret_colours()
         self.buffer = VimBuffer(mode=INSERT)
         self.state: dict = {"status": "down"}
         self.client = DaemonClient(self._on_state, on_event=self._on_event_msg)
@@ -249,9 +260,6 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self.tabbar.set_visible(False)
         root.append(self.tabbar)
 
-        root.append(self._build_header())
-        root.append(self._build_meters())
-
         # History lives at the top, with its own query line: reusing the prompt
         # at the bottom meant the thing you were typing into was nowhere near
         # the results it was filtering.
@@ -278,14 +286,6 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self.messages.set_cursor_from_name("cell")
         self.scroller.set_child(self.messages)
         root.append(self.scroller)
-
-        # #4: everything below this line sits on the bottom edge. The spacer,
-        # not the transcript, does the expanding - the transcript is hidden
-        # whenever there are no messages, and a hidden widget absorbs nothing,
-        # which left the input stranded at the top of an empty window.
-        root.append(Gtk.Box(vexpand=True))
-
-
 
         self.approval = self._build_panel()
         root.append(self.approval["root"])
@@ -323,83 +323,83 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self.attach_strip.set_visible(False)
         root.append(self.attach_strip)
 
-        root.append(self._build_prompt())
+        # The one thing this window is for: a line to type in, and under it,
+        # quietly, how it will be answered.
+        composer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                           vexpand=True, valign=Gtk.Align.END)
+        composer.add_css_class("composer")
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        prompt = self._build_prompt()
+        prompt.set_hexpand(True)
+        line.append(prompt)
+        self.send_button = self._button(ICON_SEND, "send", lambda _b: self._submit(), "Send  (enter)")
+        self.stop_button = self._button(ICON_STOP, "send", self._cmd_cancel, TIPS["stop"])
+        self.stop_button.add_css_class("stop")
+        self.stop_button.set_visible(False)
+        for button in (self.send_button, self.stop_button):
+            button.set_valign(Gtk.Align.END)
+            line.append(button)
+        composer.append(line)
+        composer.append(self._build_controls())
+        root.append(composer)
 
-        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.hint = Gtk.Label(
-            label="i insert · tab chat · ctrl-h history · shift+tab mode · "
-                  "ctrl+alt+tab engine · ZZ close",
-            xalign=0)
-        self.hint.add_css_class("hint")
-        footer.append(self.hint)
-        footer.append(Gtk.Box(hexpand=True))
-        self.toast = Gtk.Label(label="", xalign=1)
-        self.toast.add_css_class("toast")
-        self.toast.set_visible(False)
-        footer.append(self.toast)
-        root.append(footer)
+    def _build_controls(self) -> Gtk.Widget:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 
-    def _build_header(self) -> Gtk.Widget:
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-        self.vim_chip = Gtk.Label(label="INS")
-        self.vim_chip.add_css_class("vim")
-        header.append(self.vim_chip)
+        # Mode is the only choice with consequences - ask cannot touch the
+        # machine, act can - so both sides are on show, not one that cycles.
+        modes = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        modes.add_css_class("modes")
+        self.modes = {}
+        for name, label in (("ask", "Ask"), ("action", "Act")):
+            self.modes[name] = self._button(label, "mode", lambda _b, m=name: self._pick_mode(m), TIPS[name])
+            modes.append(self.modes[name])
+        row.append(modes)
 
-
-        # Mode is the only chip with consequences - ask cannot touch the
-        # machine, action can - so it gets the weight. Model and effort are
-        # preferences; they sit together in one quiet control instead of
-        # three identical pills that all look equally important.
+        # Who answers, and that program's own two settings.
+        self.engine_group = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.chips = {}
-        mode = self._button("", "chip",
-                            lambda _b: self._cycle("mode"), tip=TIPS["mode"])
-        mode.add_css_class("chip-primary")
-        self.chips["mode"] = mode
-        header.append(mode)
-
-        # Which CLI answers leads the quiet group: model and effort are that
-        # engine's settings, so they read as belonging to it. A click cycles
-        # it, exactly like the other chips.
-        engine = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        engine.add_css_class("engine-group")
         for name in ("engine", "model", "effort"):
-            chip = self._button("", "chip", lambda _b, f=name: self._cycle(f),
-                                tip=TIPS[name])
-            chip.add_css_class("chip-quiet")
+            chip = self._button("", "chip", lambda _b, f=name: self._cycle(f), tip=TIPS[name])
             if name == "engine":
                 chip.add_css_class("chip-engine")
             self.chips[name] = chip
-            engine.append(chip)
-        header.append(engine)
+            self.engine_group.append(chip)
+        row.append(self.engine_group)
 
-        self.status = Gtk.Label(label="")
-        self.status.add_css_class("status")
-        header.append(self.status)
-        # A spinner while a turn is in flight - most of that wait is the model
-        # thinking, so the honest thing is to show that something is happening
-        # rather than pretend it is instant.
+        self.hint = Gtk.Label(xalign=0)
+        self.hint.add_css_class("hint")
+        self.hint.set_visible(False)
+        row.append(self.hint)
+        # Most of a wait is the model thinking; show that something happens.
         self.spinner = Gtk.Spinner()
         self.spinner.set_visible(False)
-        header.append(self.spinner)
-        header.append(Gtk.Box(hexpand=True))
+        row.append(self.spinner)
+        self.status = Gtk.Label(label="")
+        self.status.add_css_class("status")
+        row.append(self.status)
+        row.append(Gtk.Box(hexpand=True))
 
-        header.append(self._button(ICON_NEW, "icon-btn", self._cmd_new, TIPS["new"]))
-        header.append(self._button(ICON_HISTORY, "icon-btn", self._cmd_history,
-                                   TIPS["history"]))
-        self.stop_button = self._button(ICON_STOP, "icon-btn", self._cmd_cancel,
-                                        TIPS["stop"])
-        self.stop_button.set_visible(False)
-        header.append(self.stop_button)
-        return header
-
-    def _build_meters(self) -> Gtk.Widget:
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+        self.toast = Gtk.Label(label="", xalign=1)
+        self.toast.add_css_class("toast")
+        self.toast.set_visible(False)
+        row.append(self.toast)
+        # The subscription limits speak up only when little is left; until then
+        # they are in the tooltip of the program they belong to.
         self.ctx = self._meter(ICON_CTX, with_bar=True)
         self.lim5 = self._meter(ICON_CLOCK, with_bar=True)
         self.limw = self._meter(ICON_CAL)
         for meter in (self.ctx, self.lim5, self.limw):
             row.append(meter["root"])
-        row.append(Gtk.Box(hexpand=True))
+        # Shown only away from plain typing: that is when it says something.
+        self.vim_chip = Gtk.Label(label="INS")
+        self.vim_chip.add_css_class("vim")
+        row.append(self.vim_chip)
+        tools = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        tools.append(self._button(ICON_KEYS, "icon-btn", self._cmd_help, TIPS["keys"]))
+        tools.append(self._button(ICON_HISTORY, "icon-btn", self._cmd_history, TIPS["history"]))
+        tools.append(self._button(ICON_NEW, "icon-btn", self._cmd_new, TIPS["new"]))
+        row.append(tools)
         return row
 
     def _build_prompt(self) -> Gtk.Widget:
@@ -455,14 +455,15 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
         box.add_css_class("panel")
         box.set_visible(False)
-        title = Gtk.Label(label="waiting on you", xalign=0)
+        title = Gtk.Label(label="May I run this?", xalign=0)
         title.add_css_class("panel-title")
         command = Gtk.Label(xalign=0, wrap=True, selectable=True)
         command.add_css_class("mono")
         reason = Gtk.Label(xalign=0, wrap=True)
         reason.add_css_class("small")
-        keys = Gtk.Label(label="y approve · x deny", xalign=0)
-        keys.add_css_class("hint")
+        keys = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, halign=Gtk.Align.END)
+        keys.append(self._button("Don't", "notice-retry", lambda _b: self._decide("deny"), "x, after Esc"))
+        keys.append(self._button("Run it", "notice-fix", lambda _b: self._decide("allow"), "y, after Esc"))
         for child in (title, command, reason, keys):
             box.append(child)
         return {"root": box, "command": command, "reason": reason}
@@ -581,25 +582,23 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         previous, self.state = self.state, state
 
         for name, chip in self.chips.items():
-            chip.set_label(str(state.get(name) or "-"))
-            for css_class in ("mode-ask", "mode-action", "engine-claude",
-                                "engine-codex", "engine-opencode"):
-                chip.remove_css_class(css_class)
-            if name == "mode" and state.get("mode"):
-                chip.add_css_class(f"mode-{state['mode']}")
-            if name == "engine" and state.get("engine"):
-                chip.add_css_class(f"engine-{state['engine']}")
+            value = str(state.get(name) or "")
+            chip.set_label(NAMES.get(value, value[:1].upper() + value[1:]))
+            chip.set_visible(bool(value))
+        for name, button in self.modes.items():
+            (button.add_css_class if state.get("mode") == name else button.remove_css_class)("on")
 
         status = state.get("status") or ""
         thinking = status == "thinking"
         self.stop_button.set_visible(thinking)
+        self.send_button.set_visible(not thinking)
         self.spinner.set_visible(thinking)
         if thinking:
             self.spinner.start()
         else:
             self.spinner.stop()
-        self.status.set_text({"thinking": "thinking", "awaiting_approval": "needs you",
-                              "down": "daemon down", "idle": ""}.get(status, status))
+        self.status.set_text({"thinking": "", "awaiting_approval": "Waiting for you",
+                              "down": "Not running", "idle": ""}.get(status, status))
 
         self._render_tabs(state)
         self._update_meters(state)
@@ -649,7 +648,6 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
                 self.buffer.cursor = len(draft)
                 self.buffer.mode = INSERT
 
-        self.hint.set_visible(not turns and not self.search_active)
         self._render_prompt()
         GLib.idle_add(self._fit_height)
         return False
@@ -861,13 +859,14 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         used, total = state.get("context_used"), state.get("context_total")
         self.ctx["root"].set_visible(bool(total))
         if total:
-            self.ctx["value"].set_text(f"{used}/{total}")
+            self.ctx["root"].set_tooltip_text(f"This chat fills {used} of {total}")
+            self.ctx["value"].set_text("")
             self.ctx["bar"].set_fraction(float(state.get("context_frac") or 0))
             self.ctx["note"].set_text(f"{state.get('context_left','')} left")
             self._flag(self.ctx["root"], bool(state.get("context_warn")))
 
         five, pct5 = state.get("limit_5h"), int(state.get("limit_5h_pct") or 0)
-        self.lim5["root"].set_visible(bool(five))
+        self.lim5["root"].set_visible(bool(five) and pct5 <= 15)
         if five:
             self.lim5["value"].set_text(f"{pct5}%")
             self.lim5["bar"].set_fraction(pct5 / 100)
@@ -875,11 +874,14 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self._flag(self.lim5["root"], pct5 <= 15)
 
         week, pctw = state.get("limit_week"), int(state.get("limit_week_pct") or 0)
-        self.limw["root"].set_visible(bool(week))
+        self.limw["root"].set_visible(bool(week) and pctw <= 10)
         if week:
             self.limw["value"].set_text(f"{pctw}%")
             self.limw["note"].set_text(f"{state.get('limit_week_left','')} left")
             self._flag(self.limw["root"], pctw <= 10)
+        left = [f"{pct5}% of the five hours"] * bool(five) + [f"{pctw}% of the week"] * bool(week)
+        tip = TIPS["engine"] + (f"\nLeft: {', '.join(left)}" if left else "")
+        self.chips["engine"].set_tooltip_text(tip)
 
     @staticmethod
     def _flag(widget: Gtk.Widget, warn: bool) -> None:
@@ -950,7 +952,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
 
     def _message(self, turn: dict, index: int = 0) -> Gtk.Widget:
         """One exchange: the question, the answer, and anything it proposed."""
-        wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         wrap.add_css_class("message")
 
         if prompt := turn.get("prompt"):
@@ -960,6 +962,9 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             asked.set_use_markup(True)
             asked.set_markup(linkify(esc(prompt)))
             asked.add_css_class("asked")
+            asked.set_halign(Gtk.Align.END)
+            asked.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            asked.set_max_width_chars(64)
             self._auto_copy_selection(asked)
             self._enable_links(asked)
             wrap.append(asked)
@@ -1243,6 +1248,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self.prompt_holder.set_visible(False)
             self.pending_chip.set_visible(False)
             self.vim_chip.set_text("FIND")
+            self.vim_chip.set_visible(True)
             self._chip_mode("find")
             return
         self.prompt_holder.set_visible(True)
@@ -1254,6 +1260,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
                 f"<span foreground='{self.CARET}'>|</span>")
             self.pending_chip.set_visible(False)
             self.vim_chip.set_text("CMD")
+            self.vim_chip.set_visible(True)
             self._chip_mode("find")
             return
 
@@ -1284,6 +1291,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         elif not text:
             body = (f"<span foreground='{self.CARET}'>|</span>" if mode == INSERT
                     else f"<span background='{self.CARET}' foreground='{self.CARET_FG}'> </span>")
+            body += f"<span alpha='42%'>{PLACEHOLDER}</span>"
         elif mode == INSERT:
             body = (esc(text[:cursor]) + f"<span foreground='{self.CARET}'>|</span>"
                     + esc(text[cursor:]))
@@ -1301,6 +1309,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self.pending_chip.set_visible(bool(pending))
 
         self.prompt.set_markup(body or " ")
+        self.vim_chip.set_visible(mode != INSERT or bool(self.buffer.multi))
         self.vim_chip.set_text(
             f"\N{MULTIPLICATION SIGN}{len(self.buffer.multi)}" if self.buffer.multi
             else {INSERT: "INS", VISUAL: "VIS", VBLOCK: "V-B",
@@ -1875,8 +1884,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
                 return True
 
         if self.state.get("pending") and self.buffer.mode == NORMAL and name in ("y", "x"):
-            self._send({"op": ipc.OP_APPROVE, "id": self.state.get("pending_id", ""),
-                        "decision": "allow" if name == "y" else "deny"})
+            self._decide("allow" if name == "y" else "deny")
             return True
 
         if name == "escape" and self._double_escape():
@@ -1913,12 +1921,11 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self.scroller.add_css_class("region-active")
         else:
             self.scroller.remove_css_class("region-active")
-        self.hint.set_text(
-            "j k select · y copy · u continue from here · tab back to input"
-            if chat else
-            "i insert \N{MIDDLE DOT} tab chat \N{MIDDLE DOT} ctrl-h history "
-            "\N{MIDDLE DOT} shift+tab mode \N{MIDDLE DOT} ctrl+alt+tab engine "
-            "\N{MIDDLE DOT} ZZ close")
+        # The keys of the chat take the place of the program's settings, which
+        # say nothing while a message is being picked.
+        self.engine_group.set_visible(not chat)
+        self.hint.set_visible(chat)
+        self.hint.set_text("j k choose \N{MIDDLE DOT} y copy \N{MIDDLE DOT} u continue from here \N{MIDDLE DOT} tab back")
 
     def _toggle_region(self) -> None:
         turns = self.state.get("turns") or []
@@ -2254,6 +2261,17 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
     def _cycle(self, field: str) -> None:
         self._send({"op": ipc.OP_SET, "field": field, "cycle": True})
 
+    def _decide(self, decision: str) -> None:
+        self._send({"op": ipc.OP_APPROVE, "id": self.state.get("pending_id", ""), "decision": decision})
+
+    def _pick_mode(self, mode: str) -> None:
+        if self.state.get("mode") != mode:
+            self._cycle("mode")
+
+    def _cmd_help(self, _button) -> None:
+        self.help_open = not self.help_open
+        self._render_cmdline()
+
     def _submit(self) -> None:
         text = self.buffer.text.strip()
         if not text:
@@ -2380,7 +2398,8 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         Gtk.StyleContext.add_provider_for_display(
             display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self._provider = provider
-        self._toast("re-themed")
+        self.CARET, self.CARET_FG, self.SELECT = caret_colours()
+        self._render_prompt()
         return False
 
     def _on_focus_change(self, *_args) -> None:

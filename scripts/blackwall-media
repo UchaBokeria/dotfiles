@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""What is playing, for the control center.
+
+    blackwall-media status              one JSON line; "on" is false when nothing plays
+    blackwall-media toggle|next|previous
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "blackwall/art"
+OWN = Path(__file__).resolve().parents[1] / "settings/icons/hicolor/scalable/apps/blackwall-music.svg"
+FIELDS = "{{status}}\x1f{{playerName}}\x1f{{title}}\x1f{{artist}}\x1f{{mpris:artUrl}}"
+
+
+def ask(*args: str) -> str:
+    try:
+        return subprocess.run(["playerctl", *args], capture_output=True, text=True, timeout=2).stdout.strip("\n")
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def cover(url: str) -> str:
+    """The cover as a file. Spotify is the only player that names a web address,
+    and its picture server is the only one asked."""
+    where = urllib.parse.urlsplit(url)
+    if where.scheme == "file":
+        path = urllib.parse.unquote(where.path)
+        return path if os.path.isfile(path) else ""
+    if where.scheme != "https" or where.hostname != "i.scdn.co":
+        return ""
+    kept = CACHE / (hashlib.sha1(url.encode()).hexdigest() + ".jpg")
+    if not kept.exists():
+        try:
+            with urllib.request.urlopen(url, timeout=3) as got:
+                data = got.read(3_000_000)
+        except OSError:
+            return ""
+        CACHE.mkdir(parents=True, exist_ok=True)
+        for old in sorted(CACHE.iterdir(), key=lambda f: f.stat().st_mtime)[:-40]:
+            old.unlink(missing_ok=True)
+        kept.write_bytes(data)
+    return str(kept)
+
+
+def status() -> dict:
+    rows = [r.split("\x1f") for r in ask("-a", "metadata", "--format", FIELDS).splitlines()]
+    rows = [r for r in rows if len(r) == 5 and r[2] and r[0] in ("Playing", "Paused")]
+    if not rows:
+        return {"on": False, "playing": False, "player": "", "title": "", "artist": "", "art": str(OWN)}
+    state, player, title, artist, art = min(rows, key=lambda r: r[0] != "Playing")
+    return {"on": True, "playing": state == "Playing", "player": player, "title": title,
+            "artist": artist or player.capitalize(), "art": cover(art) or str(OWN)}
+
+
+def main() -> int:
+    what = (sys.argv[1:] or ["status"])[0]
+    if what in ("toggle", "next", "previous"):
+        player = status()["player"]
+        if player:
+            ask("-p", player, "play-pause" if what == "toggle" else what)
+    elif what != "status":
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    said = json.dumps(status())
+    if what == "status":
+        print(said)
+    else:
+        subprocess.run(["eww", "update", f"media={said}"], timeout=2, check=False, capture_output=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

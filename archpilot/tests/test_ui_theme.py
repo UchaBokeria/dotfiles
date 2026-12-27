@@ -74,9 +74,13 @@ def test_every_placeholder_is_filled(css):
     assert not re.search(r"\{[a-z_]+\}", css), "an unformatted token leaked through"
 
 
-def test_codex_and_claude_chips_differ(css):
+def test_the_chosen_mode_stands_out(css):
     table = dict(rules(css))
-    assert table[".chip.chip-quiet.engine-claude"] != table[".chip.chip-quiet.engine-codex"]
+    assert table[".mode.on"] != table[".mode"]
+
+
+def test_caret_colours_are_colours_of_the_palette():
+    assert all(re.fullmatch(r"#[0-9A-Fa-f]{6}", one) for one in theme.caret_colours())
 
 
 def test_text_on_the_accent_uses_on_accent():

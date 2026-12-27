@@ -127,11 +127,23 @@ blackwall-clip --wipe     # clear everything
 
 | Keys | Does |
 |---|---|
-| `SUPER+R` | app grid, full screen |
-| `SUPER+F` | file browser, centred list |
+| `SUPER+R` | app grid, full screen; type to search, the most used come first |
+| `SUPER+F` | the same as a list, with tabs for apps, files and windows |
 | `SUPER+U` | wallpaper picker — 3×3 previews, applies and re-themes the rice |
 
-All of them share one generated theme (`rofi/shared/blackwall.rasi`); the
+These two, the clipboard, emoji and every small list are windows of the rice
+(`settings/blackwall_settings/launcher.py`), drawn by a process that stays ready:
+the wheel scrolls smoothly, the search is a real text field (Ctrl+A, copy, paste).
+Tab changes the tab, Ctrl+J/K or the arrows move, Backspace in an empty search goes
+one folder up. rofi still opens when that process does not answer; `BW_MENU=rofi` in
+front of a command asks for it.
+
+```
+blackwall-launch grid            # or list
+seq 3 | blackwall-launch compact -dmenu -p number
+```
+
+The rofi menus share one generated theme (`rofi/shared/blackwall.rasi`); the
 layouts in `rofi/blackwall/` hold nothing but geometry. Since 2026-09-12 that
 shell is glass: the frosted fill, a 1px rim that follows the corner, the
 spacing scale, and 13px Inter like every other panel. hyprglass frosts it (see
@@ -374,8 +386,8 @@ it. What is new is which engine answers.
 
 ### Claude, Codex or opencode
 
-The first chip in the header names the engine — **claude** in the accent
-colour, **codex** in link blue, or **opencode**. Click it, press
+Under the line you type in, the first word after Ask and Act names the engine:
+Claude, Codex or OpenCode. Click it, press
 `ctrl+alt+tab`, or type `:engine codex` / `:engine opencode` / `:engine claude`.
 
 The chat stays where it is. The engine you switch to is handed a short replay
@@ -932,6 +944,18 @@ hold everything.
 | speaker | audio devices and per-app volume |
 | arch | control centre |
 
+The control centre from top to bottom: connections (the round button switches, the
+words open the details) and the three switches used most; what is playing, only while
+something is; brightness, sound and microphone, where the sign mutes and the button
+beside it chooses the device; things to do; how the machine is doing; notifications.
+
+### Notifications always have a picture
+
+`scripts/notify-send` is linked as `~/.local/bin/notify-send`, so every script finds it
+first. It adds a picture that fits the app or the title when the caller named none, and
+then runs the real one. The rules are `TOPICS` in `scripts/blackwall_glyphs.py`, the
+pictures `settings/icons`, drawn by `settings/icons/build.py`.
+
 ### Face instead of the password
 
 ```sh
@@ -1184,7 +1208,7 @@ kernel is not part of a snapshot, so that needs the boot menu.
 |---|---|
 | `SUPER+E` | emoji, copied and pasted |
 | `SUPER+C` | colour of a point on the screen, copied as #rrggbb |
-| `SUPER+T` | reminder: `20m tea`, `15:30 call`, `fri 10:00 dentist`; survives a restart |
+| `SUPER+T` | the Reminders window. Type `20m tea`, `15:30 call`, `fri 10:00 dentist`; survives a restart |
 | `SUPER+O` | text from the screen, or what a QR code says |
 
 ```

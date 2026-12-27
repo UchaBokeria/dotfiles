@@ -20,6 +20,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -139,18 +140,23 @@ def when(text: str, now: datetime) -> tuple[datetime, str]:
 
 
 def remind(text: str) -> None:
+    """From a terminal, or without words the window."""
     if not text:
-        text = run(LAUNCH, "compact", "-dmenu", "-p", "remind me", "-theme-str",
-                   'entry { placeholder: "20m tea,  15:30 call,  tomorrow 9:00 bank"; }', input="").stdout.strip()
-        if not text:
-            return
+        subprocess.Popen([Path(__file__).resolve().parent / "blackwall-reminders"], start_new_session=True)
+        return
     try:
-        at, about = when(text, datetime.now())
+        at, about = set_reminder(text)
     except ValueError as why:
         tell("No reminder set", str(why))
         sys.exit(f"no reminder set: {why}")
+    tell("Reminder set", f"{at:%a %d %b, %H:%M}  {about}", "-i", "blackwall-reminders")
+    print(f"{at:%Y-%m-%d %H:%M}  {about}")
+
+
+def set_reminder(text: str) -> tuple[datetime, str]:
+    at, about = when(text, datetime.now())
     about = about or "Time is up"
-    name = f"blackwall-remind-{at:%Y%m%d%H%M}-{os.getpid()}"
+    name = f"blackwall-remind-{at:%Y%m%d%H%M}-{os.getpid()}{time.time_ns() % 1000000}"
     UNITS.mkdir(parents=True, exist_ok=True)
     # Files, not a transient timer: a reminder has to survive a restart, and
     # Persistent shows one that was due while the machine was off.
@@ -166,9 +172,8 @@ def remind(text: str) -> None:
     done = run("systemctl", "--user", "enable", "--now", f"{name}.timer")
     if done.returncode:
         drop(name)
-        sys.exit(done.stderr)
-    tell("Reminder set", f"{at:%a %d %b, %H:%M}  {about}")
-    print(f"{at:%Y-%m-%d %H:%M}  {about}")
+        raise ValueError(done.stderr.strip())
+    return at, about
 
 
 def drop(name: str) -> None:

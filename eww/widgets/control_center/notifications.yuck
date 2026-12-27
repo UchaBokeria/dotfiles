@@ -137,8 +137,8 @@
         ;; from as well, so the app name no longer has to be the first thing
         ;; you read on every row. Urgency stays, as the badge's colour.
         (box :orientation "h" :space-evenly false :spacing 11
-          (box :class "notif-badge ${entry.urgency}" :valign "start"
-            (label :class "notif-badge-icon" :text {entry.glyph}))
+          (box :class "notif-picture ${entry.urgency}" :valign "start"
+               :style "background-image: url('${replace(entry.image, "'", "%27")}');")
 
           (box :orientation "v" :space-evenly false :spacing 2 :hexpand true
 
@@ -177,7 +177,7 @@
 
 (defwidget control_center_notifications []
   (box :orientation "v" :space-evenly false :spacing 6
-       :class "bar-widget-section"
+       :class "cc-notes cc-gap"
 
     (box :visible {notif_view == "settings"} (notif_settings))
 
@@ -187,31 +187,26 @@
     (box :orientation "h" :space-evenly false :spacing 6
       (label :class "section-title" :xalign 0 :text "Notifications" :hexpand true)
 
-      ;; Do not disturb, and the full per-application picker.
-      (eventbox :cursor "hand2"
-        (button :class "notif-tool ${notif_dnd == "true" ? "on" : ""}"
-                :tooltip "do not disturb"
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet dnd toggle"
-          {notif_dnd == "true" ? "󰂛" : "󰂚"}))
+      ;; Per application. Do not disturb is a switch at the top of the panel.
       (eventbox :cursor "hand2"
         (button :class "notif-tool"
-                :tooltip "notification settings"
+                :tooltip "Notification settings"
                 :onclick "eww update notif_view=settings"
           "󰒓"))
       (eventbox :cursor "hand2"
         (button :class "notif-clear"
                 :visible {arraylength(notif_history) > 0}
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-notify clear && eww update notif_history='[]' notif_open=''"
-          "clear")))
+          "Clear")))
 
-    (label :class "cal-empty" :text "nothing yet" :xalign 0
+    (label :class "cal-empty" :text "Nothing new" :xalign 0
            :visible {arraylength(notif_history) == 0})
 
     ;; A scroll rather than an expand/collapse: the list has no natural length,
     ;; and a control centre that grows to 40 rows tall stops being a panel.
     ;; It takes what the other sections leave free, so the panel has no empty
     ;; tail on a tall screen and still works on a short one.
-    (scroll :height {screen_height > 1030 ? round(screen_height * 0.9 - 700, 0) : 220}
+    (scroll :height {screen_height > 1030 ? round(screen_height * 0.9 - 660, 0) : 260}
             :vscroll true
             :hscroll false
             :visible {arraylength(notif_history) > 0}

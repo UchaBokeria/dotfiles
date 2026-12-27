@@ -15,7 +15,7 @@ from pathlib import Path
 
 # The glyph table is shared with blackwall-quiet; see blackwall_glyphs.py.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from blackwall_glyphs import glyph_for  # noqa: E402
+from blackwall_glyphs import glyph_for, icon_for  # noqa: E402
 
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "blackwall"
 LOG = DATA / "notifications.jsonl"
@@ -76,6 +76,7 @@ def main() -> int:
             "urgency": e.get("urgency", "normal"),
             "ago": ago(e.get("ts", "")),
             "glyph": glyph_for(e.get("app", "")),
+            "image": icon_for(e.get("app", ""), e.get("summary", ""), e.get("icon", "")),
         } for i, e in enumerate(items)]))
     elif cmd == "count":
         print(len(entries()))

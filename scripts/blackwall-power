@@ -544,6 +544,11 @@ def saver(percent: int, plugged: bool) -> None:
             keyboard(keys)
 
 
+NICE = {"chrome": "Google Chrome", "code": "VS Code", "hyprland": "Hyprland", "node": "Node", "python3": "Python scripts",
+        "python": "Python scripts", "eww": "Panels", "claude": "Claude Code", "kitty": "Terminal", "nvim": "Neovim", "x": "XWayland",
+        "whatsapp-linux": "WhatsApp", "whatsapp-linux-": "WhatsApp", "tailscaled": "Tailscale", "steamwebhelper": "Steam", "waybar": "Bar", "awww-daemon": "Wallpaper", "soffice.bin": "LibreOffice"}
+
+
 def users(wait: float = 0.8) -> list[dict]:
     """The busiest programs over a moment. Processor time stands in for power."""
     def sample() -> dict:
@@ -562,9 +567,20 @@ def users(wait: float = 0.8) -> list[dict]:
     for pid, (name, ticks) in sample().items():
         if pid in first and first[pid][0] == name and ticks > first[pid][1]:
             total[name] = total.get(name, 0) + ticks - first[pid][1]
-    per = os.sysconf("SC_CLK_TCK") * wait
-    top = sorted(total.items(), key=lambda one: -one[1])[:8]
-    return [{"name": name, "cpu": round(100 * ticks / per, 1)} for name, ticks in top]
+    # Of the whole processor, not of one core: 100 is a machine with nothing left.
+    per = os.sysconf("SC_CLK_TCK") * wait * (os.cpu_count() or 1)
+    sys.path.insert(0, str(REPO / "scripts"))
+    from blackwall_glyphs import OWN, process_icon
+    shown: dict[str, list] = {}
+    for name, ticks in total.items():
+        kernel = bool(re.match(r"(kworker|ksoftirqd|irq/|rcu|kswapd|migration|napi|btrfs)", name))
+        title = "Linux itself" if kernel else NICE.get(name.lower(), name[:1].upper() + name[1:])
+        one = shown.setdefault(title, [0, "" if kernel else process_icon(name)])
+        one[0] += ticks
+    top = sorted(shown.items(), key=lambda one: -one[1][0])[:8]
+    most = max([ticks for _, (ticks, _) in top] + [per * 0.1])
+    return [{"name": title, "cpu": round(100 * ticks / per, 1), "bar": round(100 * ticks / most),
+             "icon": icon or str(OWN / "blackwall-processor.svg")} for title, (ticks, icon) in top]
 
 
 def csv(path: Path) -> list[list[str]]:
@@ -625,7 +641,7 @@ def history() -> dict:
         sleeps.append({"when": time.strftime("%a %d %b, %H:%M", time.localtime(int(when))),
                        "text": f"{long:.1f} hours, {before}% to {after}%",
                        "rate": f"{lost / long:.1f}%/h" if long >= 0.5 and lost > 0 else ""})
-    return {"chart": str(picture), "sleeps": sleeps, "users": users()[:3]}
+    return {"chart": str(picture), "sleeps": sleeps, "users": users()[:4]}
 
 
 # ---- idle -----------------------------------------------------------------

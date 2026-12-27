@@ -1,63 +1,43 @@
-;; Quick actions.
-;;
-;; These were bare glyphs on a transparent row with no stylesheet at all - five
-;; symbols floating in a box, with nothing to say they were buttons or what
-;; they did. Each is a labelled tile now: the glyph reads at a glance and the
-;; word underneath removes the guessing.
+;; Things to do. A coloured sign and a word: the sign is the one the app menu and
+;; the notifications use for the same thing, so it has to be learned only once.
 
 (defvar nightmode false)
 
-(defwidget shortcut [icon label onclick ?active ?tip]
+(defwidget shortcut [icon label onclick ?active ?tip ?picture]
   (eventbox :cursor "hand2" :hexpand true
     (button :class "shortcut ${(active ?: false) ? "on" : ""}"
             :onclick onclick
             :tooltip {tip ?: ""}
             :hexpand true
-      (box :orientation "v" :space-evenly false :spacing 5 :halign "center"
-        (label :class "shortcut-icon" :text icon)
+      (box :orientation "v" :space-evenly false :spacing 6 :halign "center"
+        (box :class "shortcut-picture" :halign "center" :visible {(picture ?: "") != ""}
+             :style "background-image: url('../settings/icons/hicolor/scalable/apps/blackwall-${picture ?: "bell"}.svg');")
+        (label :class "shortcut-icon" :text icon :visible {(picture ?: "") == ""})
         (label :class "shortcut-label" :text label)))))
 
 (defwidget control_center_shortcuts []
-  (box :orientation "v" :space-evenly false :spacing 6
-       :class "bar-widget-section"
-
-    (label :class "section-title" :xalign 0 :text "Quick actions" :hexpand true)
-
-    (box :orientation "h" :space-evenly true :spacing 6
-      (shortcut :icon {nightmode ? "󰖙" : "󰖔"}
-                :label {nightmode ? "day" : "night"}
-                :active nightmode
-                :tip "Warmer colours for the evening"
-                :onclick "~/.config/eww/scripts/nightmode")
-      (shortcut :icon "󰅌" :label "clipboard"
-                :tip "Everything copied before, pick one to copy again"
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-clip")
-      (shortcut :icon "󰄀" :label "capture"
+  (box :class "cc-card cc-gap" :orientation "v" :space-evenly false :spacing 4
+    (box :orientation "h" :space-evenly true :spacing 4
+      (shortcut :icon "" :picture "screenshot" :label "Screenshot"
                 :tip "Select part of the screen, then draw on it"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-shot region --edit &")
-      (shortcut :icon "󰻃" :label "record"
+      (shortcut :icon "" :picture "record" :label "Record"
                 :tip "Record the screen; press again to stop"
                 :onclick "~/.config/eww/scripts/screen_recording &")
-      (shortcut :icon "󰐥" :label "power"
-                :tip "Lock, log out, sleep, restart, shut down"
-                :onclick "~/.config/wlogout/launch &"))
-
-    ;; Files to and from devices nearby, and how windows are placed. What these
-    ;; change in detail is in the Settings app, behind the last tile.
-    (box :orientation "h" :space-evenly true :spacing 6
-      (shortcut :icon "󰒊" :label "send"
+      (shortcut :icon "" :picture "clipboard" :label "Clipboard"
+                :tip "Everything copied before, pick one to copy again"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-clip &")
+      (shortcut :icon "" :picture "share" :label "Send file"
                 :tip "LocalSend: pick files and a phone or computer nearby"
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share send &")
-      (shortcut :icon "󰇚" :label {share.localsend.on ? "visible" : "hidden"}
-                :active {share.localsend.on}
-                :tip "LocalSend: let devices nearby send files here"
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share receive toggle &")
-      (shortcut :icon "󰚰" :label "system"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share send &"))
+    (box :orientation "h" :space-evenly true :spacing 4
+      (shortcut :icon "" :picture "reminders" :label "Reminders" :tip "SUPER+T"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-reminders &")
+      (shortcut :icon "" :picture "system" :label "System"
                 :tip "Updates, programs, restore, health and tools. SUPER+M"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-menu &")
-      (shortcut :icon {power.windows == "scroll" ? "󰯌" : "󰖲"} :label {power.windows == "scroll" ? "scroll" : "float"}
-                :tip "How windows are placed: side by side in a row, or each one free. SUPER+Y"
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power windows toggle &")
-      (shortcut :icon "󰒓" :label "settings"
-                :tip "Everything else"
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings &"))))
+      (shortcut :icon "" :picture "settings" :label "Settings" :tip "Everything else"
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings &")
+      (shortcut :icon "" :picture "power" :label "Power"
+                :tip "Lock, log out, sleep, restart, shut down"
+                :onclick "~/.config/wlogout/launch &"))))

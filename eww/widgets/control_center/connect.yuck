@@ -1,0 +1,88 @@
+;; Connections on the left, the two or three switches used every day on the right.
+;;
+;; The round button switches, the words beside it open the panel with the details.
+;; Two targets, so choosing a network never turns the radio off by accident.
+
+(defpoll cc_net
+  :initial '{"wifi":{"on":false,"ssid":"","signal":0},"eth":{"on":false,"name":""},"vpn":{"on":false,"name":"","ip":"","peers":0},"bt":{"on":false,"connected":""}}'
+  :interval "3s"
+  :run-while is_control_center_open
+  `~/.config/.dotfiles/blackwall/scripts/blackwall-net status`)
+
+(defpoll media
+  :initial '{"on":false,"playing":false,"player":"","title":"","artist":"","art":""}'
+  :interval "2s"
+  :run-while is_control_center_open
+  `~/.config/.dotfiles/blackwall/scripts/blackwall-media status`)
+
+(defwidget cc_line [icon name about on ?toggle open ?tip]
+  (box :class "cc-line" :orientation "h" :space-evenly false :spacing 10
+    (eventbox :cursor "hand2"
+      (button :class "cc-round ${on ? "on" : ""}" :onclick {toggle ?: open} :tooltip {tip ?: ""} icon))
+    (eventbox :cursor "hand2" :hexpand true
+      (button :class "cc-words" :onclick open
+        (box :orientation "v" :space-evenly false :valign "center"
+          (label :class "cc-name" :xalign 0 :text name)
+          (label :class "cc-about" :xalign 0 :limit-width 17 :text about))))))
+
+(defwidget cc_switch [icon name about on onclick ?tip]
+  (eventbox :cursor "hand2" :hexpand true
+    (button :class "cc-card cc-switch ${on ? "on" : ""}" :onclick onclick :tooltip {tip ?: ""}
+      (box :orientation "h" :space-evenly false :spacing 11
+        (label :class "cc-sign" :text icon)
+        (box :orientation "v" :space-evenly false :valign "center" :hexpand true
+          (label :class "cc-name" :xalign 0 :text name)
+          (label :class "cc-about" :xalign 0 :limit-width 15 :text about))))))
+
+(defwidget cc_connect []
+  (box :orientation "h" :space-evenly true :spacing 12
+    (box :class "cc-card" :orientation "v" :space-evenly true :spacing 2
+      (cc_line :icon {cc_net.eth.on ? "󰈀" : cc_net.wifi.on ? "󰖩" : "󰖪"}
+               :name {cc_net.eth.on ? "Cable" : "Wi-Fi"}
+               :about {cc_net.wifi.on ? (cc_net.wifi.ssid != "" ? cc_net.wifi.ssid : "Not connected") : "Off"}
+               :on {cc_net.wifi.on || cc_net.eth.on}
+               :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-toggle &"
+               :open "~/.config/eww/scripts/toggle network &")
+      (cc_line :icon {cc_net.bt.on ? "󰂯" : "󰂲"} :name "Bluetooth"
+               :about {cc_net.bt.on ? (cc_net.bt.connected != "" ? cc_net.bt.connected : "On") : "Off"}
+               :on {cc_net.bt.on}
+               :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-net bt-toggle &"
+               :open "~/.config/eww/scripts/toggle network &")
+      (cc_line :icon {cc_net.vpn.on ? "󰦝" : "󰦞"} :name "VPN"
+               :about {cc_net.vpn.on ? cc_net.vpn.name : "Off"}
+               :on {cc_net.vpn.on}
+               :open "~/.config/eww/scripts/toggle network &")
+      (cc_line :icon "󰒊" :name "Receive files"
+               :about {share.localsend.on ? "Visible nearby" : "Hidden"}
+               :on {share.localsend.on}
+               :tip "LocalSend: let devices nearby send files here"
+               :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-share receive toggle &"
+               :open "~/.config/.dotfiles/blackwall/scripts/blackwall-share send &"))
+    (box :orientation "v" :space-evenly true :spacing 12
+      (cc_switch :icon {notif_dnd == "true" ? "󰂛" : "󰂚"} :name "Do not disturb"
+                 :about {notif_dnd == "true" ? "Silent" : "Off"} :on {notif_dnd == "true"}
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet dnd toggle &")
+      (cc_switch :icon "󰖔" :name "Night light" :about {nightmode ? "Warm colours" : "Off"} :on nightmode
+                 :onclick "~/.config/eww/scripts/nightmode &")
+      (cc_switch :icon {power.windows == "scroll" ? "󰕭" : "󰖲"} :name "Windows"
+                 :about {power.windows == "scroll" ? "Side by side" : "Free"} :on {power.windows == "scroll"}
+                 :tip "How windows are placed: in a row that scrolls, or each one free. SUPER+Y"
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power windows toggle &"))))
+
+;; Only there while something plays. The cover is a background, which GTK draws
+;; from the full picture; an (image) is scaled first and gets soft on this screen.
+(defwidget cc_media []
+  (revealer :transition "slidedown" :duration "260ms" :reveal {media.on}
+    (box :class "cc-card cc-media cc-gap" :orientation "h" :space-evenly false :spacing 13
+      (box :class "cc-art" :valign "center" :style "background-image: url('${replace(media.art, "'", "%27")}');")
+      (eventbox :cursor "hand2" :hexpand true
+        (button :class "cc-words" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-media-focus &"
+          (box :orientation "v" :space-evenly false :valign "center" :spacing 2
+            (label :class "cc-name" :xalign 0 :limit-width 22 :text {media.title})
+            (label :class "cc-about" :xalign 0 :limit-width 26 :text {media.artist}))))
+      (box :class "cc-bars ${media.playing ? "live" : ""}" :orientation "h" :space-evenly false :spacing 3 :valign "center"
+        (box :class "cc-bar one" :valign "center") (box :class "cc-bar two" :valign "center") (box :class "cc-bar three" :valign "center"))
+      (box :orientation "h" :space-evenly false :spacing 2 :valign "center"
+        (eventbox :cursor "hand2" (button :class "cc-play" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-media previous &" "󰒮"))
+        (eventbox :cursor "hand2" (button :class "cc-play big" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-media toggle &" {media.playing ? "󰏤" : "󰐊"}))
+        (eventbox :cursor "hand2" (button :class "cc-play" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-media next &" "󰒭"))))))

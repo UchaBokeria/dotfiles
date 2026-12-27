@@ -1,78 +1,26 @@
-;; System load, as four small gauges.
-;;
-;; These were `circular-progress` widgets with no size and no stylesheet, so
-;; they expanded to fill a 300px box and rendered as enormous broken arcs. A
-;; gauge only works when it is small enough to read at a glance beside its
-;; number - at 300px it stops being a gauge and becomes abstract art.
-;;
-;; No glyphs on the gauges - deliberately, not because they cannot render.
-;; They could not, for a while: `* { font-family: $font_ui }` in eww.scss sets
-;; the family directly on every label, which beats inheriting it from a styled
-;; parent, so an icon class on a container never reached the text. That is
-;; fixed (see .vol-icon in eww.scss, and $font_icon).
-;;
-;; They are still absent because a gauge with the word "cpu" under it does not
-;; also need a picture of a cpu. The label is the clearer of the two.
+;; How the machine is doing, in one line of rings. A press opens the page that
+;; says more. A ring needs a box around it: eww's circular-progress has no size
+;; of its own and ignores one set in the style.
 
-(defwidget stat_gauge [label value ?class]
-  (box :orientation "v"
-       :space-evenly false
-       :spacing 6
-       :class "stat"
-       :halign "center"
-
-    ;; circular-progress reports no natural size, so it has to be given one by
-    ;; a box around it - CSS min-width on the widget itself is ignored.
-    (box :class "gauge-slot" :width 50 :height 50 :halign "center"
-      (circular-progress
-        :class "gauge ${class ?: ""}"
-        :value {value > 100 ? 100 : (value < 0 ? 0 : value)}
-        :thickness 5
-        :start-at 75))
-
-    (label :class "gauge-value" :text "${round(value, 0)}%")
-    (label :class "stat-label" :text label)))
+(defwidget stat_ring [label value ?warn]
+  (box :orientation "h" :space-evenly false :spacing 9 :halign "center"
+    (box :class "gauge-slot" :width 34 :height 34 :valign "center"
+      (circular-progress :class "gauge ${(warn ?: false) ? "warn" : ""}"
+        :value {value > 100 ? 100 : value < 0 ? 0 : value} :thickness 5 :start-at 75))
+    (box :orientation "v" :space-evenly false :valign "center"
+      (label :class "gauge-value" :xalign 0 :text "${round(value, 0)}%")
+      (label :class "stat-label" :xalign 0 :text label))))
 
 (defwidget control_center_sys [?cpu ?ram ?storage ?net]
-  (box :orientation "v"
-       :space-evenly false
-       :spacing 8
-       :class "bar-widget-section"
-
-    (label :class "section-title" :xalign 0 :text "System" :hexpand true)
-
-    ;; Three rings, then the network on its own line.
-    ;;
-    ;; It used to be a fourth cell in this row: a bare number in a 54px gauge
-    ;; slot with "KB/s" under it. That was wrong twice over. A rate has no
-    ;; percentage, so it had a ring's worth of space and nothing to draw in it;
-    ;; and the number was rx only while the label just said "network", so an
-    ;; upload showed as zero. A rate wants a shape over time, and that does not
-    ;; fit in a square meant for a dial.
-    (box :orientation "h" :space-evenly true :spacing 8
-      (stat_gauge :label "cpu"  :value cpu)
-      (stat_gauge :label "ram"  :value ram)
-      (stat_gauge :label "disk" :value storage
-                  :class {storage > 85 ? "warn" : ""}))
-
-    (box :class "net-strip" :orientation "v" :space-evenly false :spacing 6
-      (box :orientation "h" :space-evenly false :spacing 8
-        (label :class "stat-label" :text {net.iface != "" ? net.iface : "network"}
-               :xalign 0 :hexpand true)
-        (label :class "net-down" :text "↓ ${net.down}")
-        (label :class "net-up"   :text "↑ ${net.up}")
-        (label :class "net-unit" :text "KB/s"))
-
-      ;; eww's own graph, rather than the block characters this used to be.
-      ;; Those were sized for a gauge slot, and drew their colours by grepping
-      ;; colors.scss on a relative path - which resolved against whatever
-      ;; directory eww happened to be in, so the spans came out with an empty
-      ;; foreground and the bars were whatever colour the label already was.
-      (graph :class "net-graph"
-             :value {net.down + net.up}
-             :time-range "90s"
-             :thickness 2
-             :line-style "round"
-             :dynamic true
-             :height 44
-             :hexpand true))))
+  (eventbox :cursor "hand2"
+    (button :class "cc-card cc-gap cc-sys" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-menu &"
+      (box :orientation "v" :space-evenly false :spacing 10
+        (box :orientation "h" :space-evenly true
+          (stat_ring :label "Processor" :value cpu :warn {cpu > 90})
+          (stat_ring :label "Memory" :value ram :warn {ram > 90})
+          (stat_ring :label "Disk" :value storage :warn {storage > 90}))
+        (box :orientation "h" :space-evenly false :spacing 10
+          (graph :class "net-graph" :value {net.down + net.up} :time-range "90s" :thickness 2 :line-style "round"
+                 :dynamic true :height 26 :hexpand true)
+          (label :class "net-down" :text "↓ ${net.down}")
+          (label :class "net-up" :text "↑ ${net.up} KB/s"))))))

@@ -33,4 +33,19 @@ fi
 # A menu over an open panel is two things asking for attention.
 "$(dirname "$(readlink -f "$0")")/../../scripts/blackwall-panels" close </dev/null >/dev/null 2>&1 &
 
+# The rice's own menus: they scroll smoothly and the text can be selected, which
+# rofi cannot do. It takes over only when they do not answer.
+menus="$(dirname "$(readlink -f "$0")")/../../scripts/blackwall-launch"
+if [[ "${BW_MENU:-}" != rofi && -x "$menus" ]]; then
+    if [[ " $* " == *" -dmenu "* ]]; then
+        lines="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/menu.XXXXXX")" && cat > "$lines"
+        "$menus" "$layout" "$@" < "$lines" && code=0 || code=$?
+        ((code == 3)) || { rm -f "$lines"; exit "$code"; }
+        exec < "$lines"; rm -f "$lines"
+    else
+        "$menus" "$layout" "$@" </dev/null && code=0 || code=$?
+        ((code == 3)) || exit "$code"
+    fi
+fi
+
 exec rofi "$@" -theme "$theme"

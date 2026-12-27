@@ -47,7 +47,7 @@ hl.bind(SUPER .. " + Z", run(bw .. "/scripts/blackwall-voice up"), { release = t
 hl.bind(SUPER .. " + M", run(bw .. "/scripts/blackwall-menu"))
 hl.bind(SUPER .. " + E", run(bw .. "/scripts/blackwall-tools emoji"))
 hl.bind(SUPER .. " + C", run(bw .. "/scripts/blackwall-tools colour"))
-hl.bind(SUPER .. " + T", run(bw .. "/scripts/blackwall-tools remind"))
+hl.bind(SUPER .. " + T", run(bw .. "/scripts/blackwall-reminders"))
 hl.bind("CTRL + ALT + K", run("hyprctl switchxkblayout current next"))
 
 -- ---- windows -------------------------------------------------------------

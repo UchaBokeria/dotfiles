@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""notify-send, but never without a picture.
+
+Linked as ~/.local/bin/notify-send, so it is found before the real one. Adds an
+icon that fits the app or the title when the caller named none, then becomes the
+real program: every option and its answer stay as they are.
+"""
+import os
+import sys
+from pathlib import Path
+
+REAL = "/usr/bin/notify-send"
+TAKES = {"-u", "--urgency", "-t", "--expire-time", "-a", "--app-name", "-i", "--icon", "-n", "--app-icon", "-c", "--category",
+         "-h", "--hint", "-r", "--replace-id", "-A", "--action", "--id-fd", "--selected-action-fd", "--activation-token-fd"}
+
+
+def missing(argv: list[str]) -> str:
+    """The picture to add, or nothing when there is one already."""
+    app, words, rest = "", [], iter(argv)
+    for word in rest:
+        name, has, value = word.partition("=")
+        if word == "--":
+            words += rest
+        elif word in TAKES or (has and name in TAKES):
+            value = value if has else next(rest, "")
+            if name in ("-i", "--icon", "-n", "--app-icon") or (name in ("-h", "--hint") and "image" in value):
+                return ""
+            if name in ("-a", "--app-name"):
+                app = value
+        elif word[:2] in ("-i", "-n", "-a") and len(word) > 2 and word[1] != "-":
+            if word[1] != "a":
+                return ""
+            app = word[2:]
+        elif not word.startswith("-"):
+            words.append(word)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from blackwall_glyphs import icon_for
+    return icon_for(app, words[0] if words else "")
+
+
+argv = sys.argv[1:]
+try:
+    picture = missing(argv) if argv else ""
+except Exception:  # noqa: BLE001 - a message without a picture beats no message
+    picture = ""
+os.execv(REAL, [REAL, *(["-i", picture] if picture else []), *argv])

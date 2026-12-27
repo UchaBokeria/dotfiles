@@ -27,6 +27,8 @@ CHEATSHEET = ROOT / "docs" / "cheatsheet.md"
 # Backends, daemons and privileged helpers. eww, waybar and hypr invoke these
 # by full path; a link would add a second name for the same file.
 NOT_ON_PATH = {
+    "blackwall-media",          # the music card of the control center
+    "notify-send",              # linked into ~/.local/bin by the installer
     "blackwall-osd",            # volume and brightness keys
     "blackwall-night",          # the night button and its timer
     "blackwall-voice",          # the dictation key

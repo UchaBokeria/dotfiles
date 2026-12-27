@@ -210,8 +210,7 @@ def build(laptop: bool) -> list[Page]:
                 tool("Shared folder", "One folder on all machines", S / "blackwall-share", "open", words="sync"),
             ]),
             ("Reminders", [
-                tool("Remind me", "20m tea, 15:30 call, tomorrow 9:00 bank", T, "remind", words="timer alarm"),
-                tool("Reminders to come", "", T, "reminders"),
+                tool("Reminders", "Set one, change one, see what is to come", S / "blackwall-reminders", words="timer alarm remind"),
             ]),
             ("Websites", [
                 tool("Website as an app", "In its own window, in the launcher", T, "webapp"),

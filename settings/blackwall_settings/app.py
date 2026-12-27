@@ -22,6 +22,7 @@ from blackwall_theme.palette import load as palette  # noqa: E402
 from blackwall_theme.tokens import build as tokens  # noqa: E402
 
 from . import pages as P  # noqa: E402
+from .kit import glide  # noqa: E402
 from . import store  # noqa: E402
 
 APP = "dev.blackwall.settings"
@@ -274,6 +275,7 @@ class Window(Gtk.ApplicationWindow):
             page.append(card)
         self.loading = False
         scroll = Gtk.ScrolledWindow(child=page, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        glide(scroll)
         scroll.key = key
         self.stack.add_child(scroll)
         if at or getattr(old, "key", None) == key:

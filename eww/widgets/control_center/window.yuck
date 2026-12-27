@@ -1,5 +1,9 @@
+;; The control center. Read from top to bottom: what the machine is connected to,
+;; what plays, how loud and how bright, what can be done, how it is doing, and
+;; what happened. Everything set once and left alone is in the Settings app.
 (include "widgets/control_center/ios.yuck")
 (include "widgets/control_center/sys.yuck")
+(include "widgets/control_center/connect.yuck")
 (include "widgets/control_center/shortcuts.yuck")
 (include "widgets/control_center/notifications.yuck")
 (include "state/sys.yuck")
@@ -9,45 +13,24 @@
     :stacking "fg"
     :windowtype "dialog"
     :namespace "eww_ios"
+    ;; 90%, not 94%. The layer is placed below waybar's exclusive zone, so its top
+    ;; edge is at 81px, and 94% of 1080 from there runs past the bottom.
+    :geometry (geometry :x "20px" :y "20px" :width "420px" :height "90%" :anchor "top right")
+  (control_center_v1))
 
-    :geometry (
-      geometry 
-        :class "bar-window"
-        :x "20px"
-        :y "20px"
-        :width "489px"
-                ;; 90%, not 94%. The layer is placed below waybar's exclusive zone,
-        ;; so its top edge is at 81px - and 94% of 1080 from there runs 16px
-        ;; past the bottom of the screen. 90% leaves the same margin at the
-        ;; bottom as the 22px at the top.
-        :height "90%"
-        :orientation "vertical"
-        :anchor "top right")
-  (control_center_v1)
-)
-
-(defwidget control_center_v1 [?]
-  ;; The whole panel scrolls, rather than each section being trimmed to make
-  ;; the total fit. Sections get added over time and the screen does not grow;
-  ;; capping the window and scrolling inside it is the only arrangement that
-  ;; survives the next section being added.
-  (scroll :vscroll true :hscroll false :vexpand true
-  (box
-        :class "bar-widget"
-        :orientation "vertical"
-        :spacing 0
-        :space-evenly false
-
-    (control_center_ios :title "General")
-
-    (control_center_sys
-        :cpu { EWW_CPU.avg ?: 0 }
-        :ram { EWW_RAM.used_mem_perc ?: 0 }
-        :storage { EWW_DISK["/"].used_perc ?: 0 }
-        :net net_rate
-    )
-
-    (control_center_shortcuts)
-    (control_center_notifications)
-  ))
-)
+(defwidget control_center_v1 []
+  ;; The whole panel scrolls, rather than each section being trimmed to make the
+  ;; total fit: sections get added over time and the screen does not grow.
+  (box :class "cc" :orientation "v" :space-evenly false
+    (scroll :vscroll true :hscroll false :vexpand true
+      (box :class "cc-all" :orientation "v" :space-evenly false
+        (cc_connect)
+        (cc_media)
+        (control_center_ios)
+        (control_center_shortcuts)
+        (control_center_sys
+          :cpu { EWW_CPU.avg ?: 0 }
+          :ram { EWW_RAM.used_mem_perc ?: 0 }
+          :storage { EWW_DISK["/"].used_perc ?: 0 }
+          :net net_rate)
+        (control_center_notifications)))))

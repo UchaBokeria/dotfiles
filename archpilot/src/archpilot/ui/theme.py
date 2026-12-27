@@ -77,7 +77,7 @@ window.archpilot {{
 }}
 
 /* #15: more air, and a tighter type scale. */
-.ap-root {{ padding: 20px 22px 16px 22px; }}
+.ap-root {{ padding: 14px; }}
 
 /* Nothing in this window is keyboard-focusable except the password field, so
    the focus ring is never information - it was drawing a blue box around the
@@ -87,81 +87,78 @@ window.archpilot {{
   outline: none; box-shadow: none; border-color: transparent;
 }}
 
-/* ---- chips ---------------------------------------------------------- */
-.chip {{
+/* ---- composer --------------------------------------------------------
+   One raised pane holds what you type and how it is answered. Everything in
+   its second row is quiet text until the pointer is on it. */
+.composer {{
   background: linear-gradient(180deg, {chip_hi}, {chip_lo});
-  color: {muted};
+  border-radius: {r_lg};
+  box-shadow: inset 0 0 0 1px {edge}, inset 0 1px 0 {rim_top}, {lift};
+  padding: 14px 12px 10px 16px;
+}}
+.send {{
+  background: linear-gradient(180deg, {accent}, {accent_deep});
+  color: {on_accent};
   border: none;
-  box-shadow: inset 0 0 0 1px {edge};
+  box-shadow: inset 0 1px 0 {rim_top}, {lift_soft};
   border-radius: 999px;
-  padding: 5px 14px;
-  font-size: 11px;
-  font-weight: 700;
-  min-height: 0;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  font-family: {font_icon};
+  font-size: 15px;
+  transition: opacity 150ms ease;
 }}
-.chip:hover {{ background: linear-gradient(180deg, {accent_hi}, {accent_lo});
-               color: {fg}; box-shadow: inset 0 0 0 1px {accent_edge}; }}
+.send:hover {{ opacity: 0.86; }}
+.send.stop {{ font-size: 11px; }}
 
-/* ---- header hierarchy ------------------------------------------------
-   The mode chip is the one control with consequences, so it carries weight.
-   Engine, model and effort are preferences: joined into one segmented control
-   and toned down, so identical pills stop competing for attention. The mode
-   states come after the primary rule so they win it. */
-.chip.chip-primary {{
-  font-size: 13px;
-  font-weight: 800;
-  padding: 7px 16px;
-  box-shadow: inset 0 0 0 1px {edge}, {lift_soft};
-}}
-.chip.mode-ask    {{ background: linear-gradient(180deg, {accent_hi}, {accent_lo});
-                     color: {fg};
-                     box-shadow: inset 0 0 0 1px {accent_edge}, {lift_soft}; }}
-.chip.mode-action {{ background: linear-gradient(180deg, {warn_hi}, {warn_lo});
-                     color: {warn};
-                     box-shadow: inset 0 0 0 1px {warn_edge}, {lift_soft}; }}
-.engine-group {{
+.modes {{
   background: {sunken};
-  border: none;
-  box-shadow: inset 0 0 0 1px {edge};
   border-radius: 999px;
   padding: 3px;
+  box-shadow: inset 0 0 0 1px {edge};
 }}
-.chip.chip-quiet {{
+.mode {{
   background: transparent;
-  box-shadow: none;
   color: {muted};
-  font-size: 10px;
+  border: none;
+  box-shadow: none;
+  border-radius: 999px;
+  padding: 4px 15px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 4px 11px;
+  min-height: 0;
+  transition: background-color 180ms ease, color 180ms ease;
 }}
-.chip.chip-quiet:hover {{ background: {chip_hi}; color: {fg}; }}
+.mode:hover {{ color: {fg}; }}
+.mode.on {{ background: {accent}; color: {on_accent}; }}
 
-/* Which CLI is answering, readable at a glance without a fourth pill: the
-   engine chip leads the group in its own colour and a faint tint of it - the
-   accent for Claude, the cooler link colour for Codex. */
-.chip.chip-quiet.chip-engine {{ font-weight: 800; }}
-.chip.chip-quiet.engine-claude {{ color: {accent}; background: {accent_lo}; }}
-.chip.chip-quiet.engine-codex  {{ color: {link}; background: {link_lo}; }}
-.chip.chip-quiet.engine-opencode {{ color: {warn}; background: {warn_lo}; }}
-.chip.chip-quiet.chip-engine:hover {{ background: {chip_hi}; color: {fg}; }}
+.chip {{
+  background: transparent;
+  color: {muted};
+  border: none;
+  box-shadow: none;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  min-height: 0;
+  transition: background-color 150ms ease, color 150ms ease;
+}}
+.chip:hover {{ background: {chip_hi}; color: {fg}; }}
+.chip.chip-engine {{ color: {fg}; font-weight: 600; }}
 
 .vim {{
   border-radius: {r_sm};
-  padding: 5px 10px;
+  padding: 3px 8px;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   font-family: {font_mono};
-  background: linear-gradient(180deg, {chip_hi}, {chip_lo});
-  border: none;
-  box-shadow: inset 0 0 0 1px {edge};
+  background: {chip_hi};
   color: {muted};
 }}
-.vim.insert {{ background: linear-gradient(180deg, {accent}, {accent_deep});
-               color: {on_accent}; box-shadow: inset 0 0 0 1px {accent}; }}
-.vim.visual {{ background: linear-gradient(180deg, {warn}, {warn_deep});
-               color: {bg}; box-shadow: inset 0 0 0 1px {warn}; }}
-.vim.find   {{ background: linear-gradient(180deg, {chip_hi}, {chip_lo});
-               color: {accent}; box-shadow: inset 0 0 0 1px {accent_edge}; }}
+.vim.visual {{ background: {warn_lo}; color: {warn}; }}
+.vim.find   {{ background: {accent_lo}; color: {accent}; }}
 
 /* ---- tabs ------------------------------------------------------------ */
 /* Hidden until there are two, so a single conversation shows no chrome. */
@@ -182,18 +179,12 @@ window.archpilot {{
 }}
 
 /* ---- meters --------------------------------------------------------- */
-.meter {{
-  background: {sunken};
-  border: none;
-  box-shadow: inset 0 0 0 1px {edge};
-  border-radius: {r_md};
-  padding: 4px 12px;
-}}
+.meter {{ padding: 4px 8px; border-radius: 999px; }}
 .meter-icon  {{ font-family: {font_icon};
                 font-size: 11px; color: {faint}; }}
 .meter-value {{ font-size: 11px; font-weight: 700; color: {fg}; }}
 .meter-note  {{ font-size: 10px; color: {faint}; }}
-.meter.warn  {{ background: {warn_lo}; box-shadow: inset 0 0 0 1px {warn_edge}; }}
+.meter.warn  {{ background: {warn_lo}; }}
 .meter.warn .meter-value, .meter.warn .meter-note, .meter.warn .meter-icon {{ color: {warn}; }}
 
 progressbar.meter-bar trough {{
@@ -226,22 +217,22 @@ progressbar.meter-bar progress {{
 /* ---- chat ----------------------------------------------------------- */
 .chat {{ background: transparent; }}
 
-/* Each answer is its own pane of glass, lit from the top-left. */
+/* What you said is a bubble on the right. The answer is the page itself: it
+   is what the window is for, and a frame around it only narrows the text. */
 .bubble {{
-  background: linear-gradient(160deg, {bubble_hi}, {bubble_lo});
+  background: transparent;
   border: none;
   border-radius: {r_lg};
-  padding: 15px 17px;
-  box-shadow: inset 0 0 0 1px {edge}, {lift_soft};
+  padding: 4px 8px;
   transition: box-shadow 180ms ease;
 }}
-.bubble.streaming {{ box-shadow: inset 0 0 0 1px {accent_edge}, {lift_soft}; }}
-
 .asked {{
-  font-size: 11px;
-  color: {faint};
-  font-family: {font_mono};
-  padding-left: 3px;
+  font-size: 13px;
+  color: {fg};
+  background: linear-gradient(180deg, {accent_hi}, {accent_lo});
+  box-shadow: inset 0 0 0 1px {accent_edge};
+  border-radius: {r_lg};
+  padding: 9px 15px;
 }}
 .answer {{ font-size: 13px; color: {fg}; }}
 /* Links look like links, and stay legible on glass. */
@@ -275,7 +266,7 @@ selection, *:selected {{ background-color: {accent_lo}; color: {fg}; }}
   background: linear-gradient(160deg, {chosen_hi}, {chosen_lo});
   box-shadow: inset 0 0 0 1.5px {accent}, inset 0 1px 0 {chosen_sheen};
 }}
-.message.chosen .asked {{ color: {accent}; }}
+.message.chosen .bubble {{ padding: 10px 14px; }}
 /* A selected message that is also streaming keeps the selection ring: which
    message the keys will act on matters more than which one is still typing. */
 .message.chosen .bubble.streaming {{
@@ -300,32 +291,19 @@ selection, *:selected {{ background-color: {accent_lo}; color: {fg}; }}
   box-shadow: inset 0 0 0 1px {accent_edge};
   border-radius: {r_md};
   padding: 11px 15px;
-  font-family: {font_mono};
   font-size: 13px;
 }}
 
-.icon-btn.done {{ color: {accent}; box-shadow: inset 0 0 0 1px {accent_edge}; }}
+.icon-btn.done {{ color: {accent}; }}
 
 /* ---- prompt --------------------------------------------------------- */
-/* Inset: the one surface you type into reads as a well in the glass rather
-   than another floating card. Same size as the answers it produces. */
+/* No surface of its own: the composer around it is the field. */
 .prompt {{
-  background: {sunken};
+  background: transparent;
   border: none;
-  border-radius: {r_lg};
-  /* Tight when empty: an idle prompt should read as one line, not a panel. */
-  padding: 10px 14px;
+  padding: 6px 0;
   min-height: 0;
-  font-family: {font_mono};
-  font-size: 13px;
-  box-shadow: inset 0 0 0 1px {edge}, {lift};
-  transition: box-shadow 200ms ease, background-color 200ms ease;
-}}
-/* Typing lifts it further still, so the thing you are acting on is plainly
-   the thing in front. */
-.prompt.insert {{
-  background: {sunken_deep};
-  box-shadow: inset 0 0 0 1px {accent_edge}, {lift_high};
+  font-size: 15px;
 }}
 
 .status {{ font-size: 11px; color: {muted}; }}
@@ -348,18 +326,18 @@ selection, *:selected {{ background-color: {accent_lo}; color: {fg}; }}
 /* Every icon button carries a Nerd Font glyph, so it takes the icon face -
    any other family draws a different symbol at the same codepoint. */
 .icon-btn {{
-  background: linear-gradient(180deg, {chip_hi}, {chip_lo});
+  background: transparent;
   border: none;
-  box-shadow: inset 0 0 0 1px {edge};
-  border-radius: {r_md};
-  padding: 7px 11px;
+  box-shadow: none;
+  border-radius: 999px;
+  min-width: 30px;
+  padding: 6px 0;
   font-family: {font_icon};
   font-size: 13px;
   color: {muted};
   min-height: 0;
 }}
-.icon-btn:hover {{ background: linear-gradient(180deg, {accent_hi}, {accent_lo});
-                   color: {fg}; box-shadow: inset 0 0 0 1px {accent_edge}; }}
+.icon-btn:hover {{ background: {chip_hi}; color: {fg}; }}
 
 /* ---- panels --------------------------------------------------------- */
 .panel {{
@@ -660,6 +638,18 @@ def _shared_tokens():
         return build(load())
     except Exception:
         return None
+
+
+def caret_colours() -> tuple[str, str, str]:
+    """Caret, the letter under a block caret, and selected text: Pango markup
+    cannot read the stylesheet, so it is told."""
+    shared = _shared_tokens()
+    if shared is not None:
+        bg, accent = shared.bg.hex6, shared.accent.hex6
+    else:
+        colours = rofi_theme._read_colors()
+        bg, accent = colours["bg"], colours["accent"]
+    return accent, bg, rofi_theme._mix(accent, bg, 0.6)
 
 
 def css() -> str:

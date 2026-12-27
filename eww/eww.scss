@@ -886,8 +886,8 @@ calendar:indeterminate {
 /* The gauge needs a sized container: eww's circular-progress reports no
    natural size and ignores min-width on itself, so it collapses to a dot. */
 .gauge-slot {
-  min-width: 50px;
-  min-height: 50px;
+  min-width: 34px;
+  min-height: 34px;
 }
 
 .stat-label {
@@ -1350,16 +1350,14 @@ tooltip.background label { color: $fg; font-size: $t_xs; padding: 2px 6px; }
    $rim border, which is why they read as belonging to a different design -
    taller, glossier and lit from a different angle than the cards above them. */
 .shortcut {
-  padding: 10px 4px;
-  border-radius: $r_md;
-  background: $raised_lo;
-  box-shadow: inset 0 0 0 1px $edge;
+  padding: 9px 4px 8px 4px;
+  border-radius: $r_lg;
+  background: transparent;
   transition: background-color $quick $ease, box-shadow $quick $ease;
 }
-.shortcut:hover {
-  background: $raised_hi;
-  box-shadow: inset 0 0 0 1px $rim;
-}
+.shortcut:hover { background: $raised_hi; }
+.shortcut:active { background: $accent_lo; }
+.shortcut-picture { min-width: 44px; min-height: 44px; background-size: contain; background-repeat: no-repeat; background-position: center; }
 .shortcut.on {
   background: $accent_lo;
   box-shadow: inset 0 0 0 1px $accent_edge, inset 0 1px 0 $rim_top;
@@ -1373,7 +1371,7 @@ tooltip.background label { color: $fg; font-size: $t_xs; padding: 2px 6px; }
 .shortcut.on .shortcut-icon { color: $accent; }
 
 .shortcut-label {
-  font-size: $t_xs;
+  font-size: $t_sm;
   color: $muted;
 }
 .shortcut.on .shortcut-label { color: $accent; }
@@ -1630,6 +1628,79 @@ scrollbar slider { background: transparent; }
 .choice:hover label { color: $fg; }
 .choice.on { background: $accent; }
 .choice.on label { color: $on_accent; }
+
+/* ---- control center ------------------------------------------------------- */
+.cc { padding: 16px; border-radius: 22px; background: $glass_fill; box-shadow: $ring; }
+.cc-card {
+  padding: 11px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, $raised_hi, $raised_lo);
+  box-shadow: inset 0 0 0 1px $edge, inset 0 1px 0 $rim_top;
+  transition: background-color $normal $ease;
+}
+.cc-gap { margin-top: 12px; }
+.cc-row { margin-top: 9px; }
+.cc-name { font-size: $t_md; font-weight: 600; color: $fg; }
+.cc-about { font-size: $t_sm; color: $muted; }
+.cc-line { padding: 2px 0; }
+.cc-words { padding: 4px 6px; border-radius: $r_md; transition: background-color $quick $ease; }
+.cc-words:hover { background: $hover; }
+
+.cc-round, .cc-round label { font-family: $font_icon; font-size: 18px; color: $fg; }
+.cc-round {
+  min-width: 38px; min-height: 38px;
+  border-radius: $r_pill;
+  background: $raised_hi;
+  transition: background-color $normal $ease, box-shadow $normal $ease;
+}
+.cc-round:hover { box-shadow: inset 0 0 0 1px $rim; }
+.cc-round.on { background: $accent; }
+.cc-round.on, .cc-round.on label { color: $on_accent; }
+.cc-round.small { min-width: 34px; min-height: 34px; }
+.cc-round.small, .cc-round.small label { font-size: 15px; }
+
+.cc-switch { padding: 0 13px; min-height: 52px; }
+.cc-switch:hover { background: $raised_hi; }
+.cc-sign { font-family: $font_icon; font-size: 21px; color: $fg; }
+.cc-switch.on { background: $accent; box-shadow: inset 0 1px 0 $rim_top; }
+.cc-switch.on label { color: $on_accent; }
+
+/* A slider that is the row. The filled part carries the sign, so the sign turns
+   dark once the fill is under it. */
+.cc-scale { margin: 0; }
+.cc-scale trough { min-height: 38px; margin: 0; border-radius: 12px; background: $sunken_deep; box-shadow: inset 0 0 0 1px $edge; }
+.cc-scale highlight { min-width: 38px; border-radius: 12px; background: linear-gradient(180deg, $fg, mix($fg, $accent, 86%)); }
+.cc-scale slider { min-width: 1px; min-height: 1px; margin: 0; background: transparent; box-shadow: none; }
+.cc-slide.silent .cc-scale highlight { background: $faint; }
+.cc-slide-sign, .cc-slide-sign label { font-family: $font_icon; font-size: 18px; color: $fg; }
+.cc-slide-sign { min-width: 40px; min-height: 38px; }
+.cc-slide-sign.over, .cc-slide-sign.over label { color: $bg; }
+
+.cc-media { padding: 10px; }
+.cc-art { min-width: 54px; min-height: 54px; border-radius: $r_md; background-size: cover; background-position: center; box-shadow: $lift; }
+.cc-play, .cc-play label { font-family: $font_icon; font-size: 19px; color: $fg; }
+.cc-play { min-width: 32px; min-height: 32px; border-radius: $r_pill; transition: background-color $quick $ease; }
+.cc-play:hover { background: $hover; }
+.cc-play.big, .cc-play.big label { font-size: 26px; }
+@keyframes bar { 0% { min-height: 4px; } 50% { min-height: 18px; } 100% { min-height: 4px; } }
+.cc-bar { min-width: 3px; min-height: 4px; border-radius: $r_pill; background: $accent; }
+.cc-bars { min-height: 20px; }
+.cc-bars.live .one { animation: bar 900ms ease-in-out infinite; }
+.cc-bars.live .two { animation: bar 680ms ease-in-out infinite; }
+.cc-bars.live .three { animation: bar 1100ms ease-in-out infinite; }
+
+.cc-sys { padding: 13px 12px 10px 12px; }
+.cc-sys:hover { background: $raised_hi; }
+.cc-notes { padding: 4px 2px 0 2px; }
+.notif-picture { min-width: 36px; min-height: 36px; margin-top: 1px; background-size: contain; background-repeat: no-repeat; background-position: center; }
+
+/* ---- who uses the processor ------------------------------------------------ */
+.user { padding: 3px 0; }
+.user-picture { min-width: 32px; min-height: 32px; background-size: contain; background-repeat: no-repeat; background-position: center; }
+.user-name { font-size: $t_md; font-weight: 600; color: $fg; }
+.user-much { font-size: $t_md; font-weight: 600; color: $fg; font-feature-settings: "tnum"; }
+.user-bar trough { min-height: 6px; border-radius: $r_pill; background: $sunken_deep; }
+.user-bar progress { min-height: 6px; min-width: 6px; border-radius: $r_pill; background: linear-gradient(90deg, $accent_deep, $accent); }
 
 /* ---- something is under way ----------------------------------------------- */
 @keyframes wait-slide {

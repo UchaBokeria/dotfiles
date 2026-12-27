@@ -197,6 +197,7 @@ end
 -- compositor's blur.
 local layers = {
     "rofi",
+    "bw_launcher",
     "notifications",               -- mako
     "swaync-control-center",
     "swaync-notification-window",

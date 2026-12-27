@@ -82,14 +82,18 @@
         (power_choice :value "full" :label "100% once" :current "" :command "charge")))
 
     (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 7
-      (label :class "section-title" :xalign 0 :text "Using the processor now")
+      (label :class "section-title" :xalign 0 :text "Using the processor now, of 100%")
       ;; In a box of its own: eww puts what a `for` makes after its siblings.
       (box :orientation "v" :space-evenly false :spacing 7
-        (label :class "stat-label" :xalign 0 :visible {arraylength(battery_history.users) == 0} :text "nothing much")
+        (label :class "stat-label" :xalign 0 :visible {arraylength(battery_history.users) == 0} :text "Nothing much")
         (for one in {battery_history.users}
-          (box :orientation "h" :space-evenly false :spacing 9
-            (label :class "list-name" :xalign 0 :hexpand true :limit-width 34 :text {one.name})
-            (label :class "stat-label" :text "${round(one.cpu, 0)}%")))))
+          (box :class "user" :orientation "h" :space-evenly false :spacing 12
+            (box :class "user-picture" :valign "center" :style "background-image: url('${one.icon}');")
+            (box :orientation "v" :space-evenly false :spacing 6 :hexpand true :valign "center"
+              (box :orientation "h" :space-evenly false
+                (label :class "user-name" :xalign 0 :hexpand true :limit-width 28 :text {one.name})
+                (label :class "user-much" :text "${one.cpu < 10 ? round(one.cpu, 1) : round(one.cpu, 0)}%"))
+              (progress :class "user-bar" :value {one.bar} :orientation "h" :hexpand true))))))
 
     (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 7
          :visible {arraylength(battery_history.sleeps) > 0}

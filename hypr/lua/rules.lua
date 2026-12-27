@@ -10,6 +10,7 @@
 local panels = {
     { ns = "waybar",                    alpha = 0.2  },
     { ns = "rofi",                      alpha = 0.15 },
+    { ns = "bw_launcher",               alpha = 0.15 },
     { ns = "notifications",             alpha = 0.15 },
     { ns = "eww_ios",                   alpha = 0.15 },
     { ns = "eww_calendar",              alpha = 0.15 },
@@ -27,6 +28,9 @@ for _, p in ipairs(panels) do
         xray = false,
     })
 end
+
+-- Panels slide in from their edge; the menus sit in the middle and grow there.
+hl.layer_rule({ match = { namespace = "bw_launcher" }, animation = "fade" })
 
 -- While the screen is shared or recorded: windows with passwords are a black box,
 -- notifications wait in the list, and a critical one, which ignores that, is a
@@ -169,10 +173,10 @@ end
 -- ArchPilot sizes itself: it opens as a prompt box and grows with the answer,
 -- up to a cap. The blanket rule above was forcing it to 1200x800 at map time,
 -- which is why it came up as a full-height panel with one line of text in it.
--- 900x176 is the widget's own WIDTH x MIN_HEIGHT.
+-- 780x132 is the widget's own WIDTH x MIN_HEIGHT.
 hl.window_rule({
     match = { class = "^(dev\\.archpilot\\.ui)$" },
-    float = true, center = true, size = "900 176",
+    float = true, center = true, size = "780 132",
 })
 
 -- The password window: above everything, and it keeps the keyboard.
@@ -185,6 +189,11 @@ hl.window_rule({
 hl.window_rule({
     match = { class = "^(dev\\.blackwall\\.(settings|system))$" },
     float = true, center = true, size = "1000 700", tag = "+hyprglass_enabled",
+})
+
+hl.window_rule({
+    match = { class = "^(dev\\.blackwall\\.reminders)$" },
+    float = true, center = true, size = "480 620", tag = "+hyprglass_enabled",
 })
 
 -- flameshot's selection overlay has to BE the screen. The blanket rule above
