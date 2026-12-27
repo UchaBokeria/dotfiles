@@ -75,6 +75,7 @@ pub enum Profile {
     #[default]
     Desktop,
     Server,
+    Laptop,
 }
 
 impl Profile {
@@ -82,6 +83,7 @@ impl Profile {
         match self {
             Profile::Desktop => "desktop",
             Profile::Server => "server",
+            Profile::Laptop => "laptop",
         }
     }
 
@@ -89,8 +91,9 @@ impl Profile {
         match s {
             "desktop" => Ok(Profile::Desktop),
             "server" => Ok(Profile::Server),
+            "laptop" => Ok(Profile::Laptop),
             other => Err(format!(
-                "unknown profile {other:?}; expected \"desktop\" or \"server\""
+                "unknown profile {other:?}; expected \"desktop\", \"server\" or \"laptop\""
             )),
         }
     }
@@ -139,6 +142,25 @@ pub fn server_groups() -> &'static [&'static str] {
     ]
 }
 
+/// Optional groups for the laptop: a daily machine that lives on battery and
+/// dual-boots Windows. No games or virtual machines, and not `system`, which
+/// carries GRUB and extra kernels - this machine boots its own unified image.
+pub fn laptop_groups() -> &'static [&'static str] {
+    &[
+        "hypr-extras",
+        "shell-tools",
+        "editors",
+        "dev",
+        "browsers",
+        "media",
+        "messaging",
+        "network",
+        "security",
+        "office",
+        "ai",
+    ]
+}
+
 fn profile_allows(step_profiles: &[String], profile: Profile) -> bool {
     step_profiles.is_empty() || step_profiles.iter().any(|p| p == profile.name())
 }
@@ -162,7 +184,13 @@ pub fn build(cat: &Catalogue, sel: &Selections, sys: &System, repo: &Path) -> Ve
         if !wanted || group.packages.is_empty() {
             continue;
         }
-        let missing = probe::missing(&group.packages);
+        let packages: Vec<_> = group
+            .packages
+            .iter()
+            .filter(|p| !p.not_on.iter().any(|n| n == sel.profile.name()))
+            .cloned()
+            .collect();
+        let missing = probe::missing(&packages);
         let (aur, repo_pkgs): (Vec<_>, Vec<_>) = missing.into_iter().partition(|p| p.is_aur());
 
         if !repo_pkgs.is_empty() {
@@ -207,10 +235,10 @@ pub fn build(cat: &Catalogue, sel: &Selections, sys: &System, repo: &Path) -> Ve
                 required: group.required,
             });
         }
-        if group.packages.iter().all(|p| probe::pkg_installed(&p.name)) {
+        if packages.iter().all(|p| probe::pkg_installed(&p.name)) {
             items.push(Item {
                 title: format!("{} packages", group.name),
-                detail: format!("{} already installed", group.packages.len()),
+                detail: format!("{} already installed", packages.len()),
                 action: Action::Packages {
                     group: group.name.clone(),
                     packages: vec![],
@@ -578,6 +606,7 @@ mod tests {
                 name: format!("{name}-pkg"),
                 source: "repo".into(),
                 why: String::new(),
+                not_on: vec![],
             }],
         }
     }
@@ -872,6 +901,33 @@ mod tests {
     fn profile_parses_only_known_names() {
         assert_eq!(Profile::parse("server"), Ok(Profile::Server));
         assert_eq!(Profile::parse("desktop"), Ok(Profile::Desktop));
-        assert!(Profile::parse("laptop").is_err());
+        assert_eq!(Profile::parse("laptop"), Ok(Profile::Laptop));
+        assert!(Profile::parse("phone").is_err());
+    }
+
+    #[test]
+    fn laptop_leaves_the_boot_packages_and_refused_apps_alone() {
+        assert!(!laptop_groups().contains(&"system"));
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let cat = Catalogue::load(repo).expect("catalogue");
+        let left_out = |name: &str| {
+            cat.packages
+                .groups
+                .iter()
+                .flat_map(|g| &g.packages)
+                .filter(|p| p.name == name)
+                .all(|p| p.not_on.iter().any(|n| n == "laptop"))
+        };
+        for name in [
+            "proton-vpn-gtk-app",
+            "windscribe-v2-bin",
+            "forticlient-vpn",
+            "zen-browser-bin",
+            "figma-linux-bin",
+            "intel-media-driver",
+        ] {
+            assert!(left_out(name), "{name} must stay off the laptop");
+        }
+        assert!(!left_out("openfortivpn"));
     }
 }

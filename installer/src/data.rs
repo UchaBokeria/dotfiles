@@ -33,6 +33,10 @@ pub struct Package {
     pub source: String,
     #[serde(default)]
     pub why: String,
+    /// Install profiles that leave this package out although its group is
+    /// selected, e.g. `["laptop"]`.
+    #[serde(default)]
+    pub not_on: Vec<String>,
 }
 
 fn default_source() -> String {

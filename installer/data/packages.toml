@@ -363,8 +363,8 @@ packages = [
   { name = "android-udev", source = "repo", why = "udev rules so adb sees the device without root" },
   { name = "android-studio", source = "aur", why = "Android IDE" },
   { name = "scrcpy", source = "repo", why = "mirror an Android device" },
-  { name = "figma-linux-bin", source = "aur", why = "Figma desktop client" },
-  { name = "figma-agent-linux-bin", source = "aur", why = "exposes local fonts to Figma; pairs with figma-linux-bin" },
+  { name = "figma-linux-bin", source = "aur", why = "Figma desktop client", not_on = ["laptop"] },
+  { name = "figma-agent-linux-bin", source = "aur", why = "exposes local fonts to Figma; pairs with figma-linux-bin", not_on = ["laptop"] },
 ]
 
 [[group]]
@@ -397,7 +397,7 @@ required = false
 description = "Web browsers. hypr/lua/glass.lua and the window rules assume at least one is present."
 packages = [
   { name = "brave-bin", source = "aur", why = "Brave; referenced by name in scripts/ and the window rules" },
-  { name = "zen-browser-bin", source = "aur", why = "Zen (Firefox-based)" },
+  { name = "zen-browser-bin", source = "aur", why = "Zen (Firefox-based)", not_on = ["laptop"] },
   { name = "google-chrome", source = "aur", why = "Chrome" },
 ]
 
@@ -414,10 +414,10 @@ packages = [
   { name = "spotify", source = "aur", why = "the player scripts/blackwall-media-focus and the eww player widget target" },
   { name = "spicetify-cli", source = "aur", why = "themes the Spotify client; blackwall-theme writes ~/.config/spicetify, per installer/data/links.toml" },
   { name = "pamixer", source = "repo", why = "CLI mixer. Not referenced by the rice - blackwall-audio uses wpctl and pw-dump instead" },
-  { name = "intel-media-driver", source = "repo", why = "VAAPI on this NUC's iGPU; hypr/configs/env.conf sets LIBVA_DRIVER_NAME=iHD" },
-  { name = "libva-intel-driver", source = "repo", why = "VAAPI for the older Intel path" },
+  { name = "intel-media-driver", source = "repo", why = "VAAPI on this NUC's iGPU; hypr/configs/env.conf sets LIBVA_DRIVER_NAME=iHD", not_on = ["laptop"] },
+  { name = "libva-intel-driver", source = "repo", why = "VAAPI for the older Intel path", not_on = ["laptop"] },
   { name = "libva-utils", source = "repo", why = "vainfo, to check the above actually works" },
-  { name = "v4l2loopback-dkms", source = "repo", why = "virtual camera, for feeding a capture into a call" },
+  { name = "v4l2loopback-dkms", source = "repo", why = "virtual camera, for feeding a capture into a call", not_on = ["laptop"] },
 ]
 
 # ----------------------------------------------------------------- messaging --
@@ -443,16 +443,16 @@ packages = [
   { name = "sshpass", source = "repo", why = "non-interactive password for the VPN/ssh path in scripts/blackwall-vpn" },
   { name = "wayvnc", source = "repo", why = "remote desktop into the live Hyprland session: scripts/blackwall-autostart starts it on a 0700 unix socket in $XDG_RUNTIME_DIR when installed; reach it through an SSH tunnel (docs/cheatsheet.md, Remote desktop)" },
   { name = "tailscale", source = "repo", why = "mesh VPN; scripts/blackwall-vpn guards on `have tailscale` and shows it as a panel row" },
-  { name = "forticlient-vpn", source = "aur", why = "the vendor GUI alternative to openfortivpn" },
-  { name = "windscribe-v2-bin", source = "aur", why = "commercial VPN GUI" },
-  { name = "proton-vpn-gtk-app", source = "repo", why = "commercial VPN GUI" },
+  { name = "forticlient-vpn", source = "aur", why = "the vendor GUI alternative to openfortivpn", not_on = ["laptop"] },
+  { name = "windscribe-v2-bin", source = "aur", why = "commercial VPN GUI", not_on = ["laptop"] },
+  { name = "proton-vpn-gtk-app", source = "repo", why = "commercial VPN GUI", not_on = ["laptop"] },
   { name = "openssh", source = "repo", why = "ssh. Was listed for scripts/c2a, which is no longer in this repo (plaintext passwords; it lives in ~/.local/bin on the one machine that uses it) - but ssh is wanted on any machine this rice is on" },
   { name = "anydesk-bin", source = "aur", why = "remote desktop" },
   { name = "remmina", source = "repo", why = "remote desktop client" },
-  { name = "immersed", source = "aur", why = "VR desktop agent; pairs with the Quest 3 the LIBVA_DRIVER_NAME comment in env.conf mentions" },
+  { name = "immersed", source = "aur", why = "VR desktop agent; pairs with the Quest 3 the LIBVA_DRIVER_NAME comment in env.conf mentions", not_on = ["laptop"] },
   { name = "bind", source = "repo", why = "dig/host; `host` appears in scripts/ for connectivity checks" },
   { name = "dnsmasq", source = "repo", why = "local DNS/DHCP, for the VM and hotspot setups" },
-  { name = "iwd", source = "repo", why = "alternative wireless daemon; NetworkManager is what the panels drive" },
+  { name = "iwd", source = "repo", why = "alternative wireless daemon; NetworkManager is what the panels drive", not_on = ["laptop"] },
   { name = "ethtool", source = "repo", why = "wired link diagnostics" },
   { name = "iperf3", source = "repo", why = "throughput testing" },
   { name = "mtr", source = "repo", why = "traceroute+ping" },
@@ -475,7 +475,7 @@ packages = [
   { name = "aircrack-ng", source = "repo", why = "802.11 WEP/WPA cracking" },
   { name = "hcxdumptool", source = "repo", why = "capture WLAN frames" },
   { name = "hcxtools", source = "repo", why = "convert captures for hashcat/john" },
-  { name = "hostapd", source = "repo", why = "run an AP, for rogue-AP testing" },
+  { name = "hostapd", source = "repo", why = "run an AP, for rogue-AP testing", not_on = ["laptop"] },
   { name = "macchanger", source = "repo", why = "change the NIC MAC" },
   { name = "kismet", source = "repo", why = "wireless sniffer and IDS" },
   { name = "bettercap", source = "repo", why = "network attack framework" },

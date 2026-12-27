@@ -44,7 +44,7 @@ binding in hypr/lua/keybinds.lua is built from it.
 id = "libva"
 title = "Which VA-API driver does this machine's GPU want?"
 env = "BLACKWALL_LIBVA"
-detect = "gpu=$(lspci 2>/dev/null | grep -iE 'vga compatible|3d controller|display controller'); if echo \"$gpu\" | grep -qi nvidia; then echo nvidia; elif echo \"$gpu\" | grep -qiE 'advanced micro devices|radeon|ati technologies'; then echo radeonsi; elif echo \"$gpu\" | grep -qi 'intel corporation'; then echo iHD; else echo none; fi"
+detect = "gpu=$(lspci 2>/dev/null | grep -iE 'vga compatible|3d controller|display controller'); if echo \"$gpu\" | grep -qi nvidia && ! echo \"$gpu\" | grep -qiE 'advanced micro devices|radeon|ati technologies|intel corporation'; then echo nvidia; elif echo \"$gpu\" | grep -qiE 'advanced micro devices|radeon|ati technologies'; then echo radeonsi; elif echo \"$gpu\" | grep -qi 'intel corporation'; then echo iHD; else echo none; fi"
 default = "iHD"
 note = """
 hypr/lua/env.lua used to hard-code LIBVA_DRIVER_NAME=iHD, which is right for

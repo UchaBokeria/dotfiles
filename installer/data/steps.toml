@@ -1096,7 +1096,7 @@ needs_session = false
 optional = true
 slow = false
 after = []
-profiles = ["desktop"]
+profiles = ["desktop", "laptop"]
 note = """
 Desktop only: a headless server has no bluetooth hardware, so the server
 profile never selects this step (bluez/blueman stay installed via required
@@ -1145,8 +1145,8 @@ needs_session = false
 optional = false
 slow = false
 after = ["sddm-theme", "service-sddm"]
-profiles = ["server"]
-note = "Server only. A headless KVM box has no console to type a greeter password into: SDDM logs the user straight into the Blackwall session so Hyprland + wayvnc come up on boot. The step runs under sudo, so a bare $(id -un) would resolve to root and machine.py refuses it; ${SUDO_USER:-$(id -un)} resolves back to the account running the installer (override: BLACKWALL_USER). Writes only /etc/sddm.conf.d/10-autologin.conf; the existing sddm-theme note stands - desktop never autologs in."
+profiles = ["server", "laptop"]
+note = "Laptop: the disk password is asked first, so the greeter would be a second one. Server: a headless KVM box has no console to type a greeter password into: SDDM logs the user straight into the Blackwall session so Hyprland + wayvnc come up on boot. The step runs under sudo, so a bare $(id -un) would resolve to root and machine.py refuses it; ${SUDO_USER:-$(id -un)} resolves back to the account running the installer (override: BLACKWALL_USER). Writes only /etc/sddm.conf.d/10-autologin.conf; the existing sddm-theme note stands - desktop never autologs in."
 
 [[step]]
 id = "theme-tests"
@@ -1333,7 +1333,7 @@ root = true
 needs_session = false
 optional = false
 after = []
-profiles = ["desktop"]
+profiles = ["desktop", "laptop"]
 note = "Desktop only: the server profile keeps the cloud image's own network stack (systemd-networkd) and has no Wi-Fi; this step would refuse to replace it and fail the install. Refuses to replace an active/enabled competing network manager. No Wi-Fi credentials or connections are copied."
 
 [[step]]

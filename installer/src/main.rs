@@ -523,7 +523,7 @@ fn main() -> Result<()> {
              --snapshot S   print one screen as text (welcome|groups|questions|wallpaper|plan)\n  \
              --apply        run the plan without the TUI, for a tty-less shell\n  \
                             (repeat --group NAME to add optional groups)\n  \
-             --profile P    install profile: desktop (default) or server\n  \
+             --profile P    install profile: desktop (default), server or laptop\n  \
                             (server = desktop minus gaming/virt/dev-unity, SDDM autologin,\n  \
                             headless virtual monitor, no bluetooth/i2c/NM steps)\n  \
              --yes          non-interactive: defaults/detection/--answers, no TUI,\n  \
@@ -575,7 +575,7 @@ fn main() -> Result<()> {
     if let Some(at) = args.iter().position(|a| *a == "--profile") {
         let name = args
             .get(at + 1)
-            .ok_or_else(|| anyhow::anyhow!("--profile needs a value: desktop or server"))?;
+            .ok_or_else(|| anyhow::anyhow!("--profile needs a value: desktop, server or laptop"))?;
         app.profile = Profile::parse(name)
             .map_err(|e| anyhow::anyhow!("{e}"))
             .with_context(|| {
@@ -588,13 +588,16 @@ fn main() -> Result<()> {
             app.profile = Profile::parse(&env_profile).map_err(|e| anyhow::anyhow!("{e}"))?;
         }
     }
-    // Server profile installs its group set on top of the required groups.
+    // Server and laptop install their group set on top of the required groups.
     // Explicit --group flags still add more; nothing is ever removed.
-    if app.profile == Profile::Server {
-        for group in plan::server_groups() {
-            if !app.selected.iter().any(|g| g == group) {
-                app.selected.push(group.to_string());
-            }
+    let profile_groups = match app.profile {
+        Profile::Desktop => &[][..],
+        Profile::Server => plan::server_groups(),
+        Profile::Laptop => plan::laptop_groups(),
+    };
+    for group in profile_groups {
+        if !app.selected.iter().any(|g| g == group) {
+            app.selected.push(group.to_string());
         }
     }
     // --answers file.toml: flat string table, env name -> value.
@@ -623,7 +626,7 @@ fn main() -> Result<()> {
     // preview in. Desktop --dry-run alone still opens the TUI as before.
     let snapshotting = args.iter().any(|a| a == "--snapshot");
     let headless = args.iter().any(|a| a == "--apply" || a == "--yes")
-        || (app.profile == Profile::Server && dry_run && !snapshotting);
+        || (app.profile != Profile::Desktop && dry_run && !snapshotting);
     if headless {
         let groups: Vec<String> = args
             .windows(2)

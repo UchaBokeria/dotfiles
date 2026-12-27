@@ -186,7 +186,7 @@ detect = 'printf detect >> "$SIDE_EFFECT_LOG"; printf detected'
     assert!(String::from_utf8_lossy(&output.stderr).contains("answers file"));
     // An unknown profile is rejected too.
     let output = Command::new(env!("CARGO_BIN_EXE_blackwall-install"))
-        .args(["--profile", "laptop", "--dry-run", "--apply"])
+        .args(["--profile", "phone", "--dry-run", "--apply"])
         .current_dir(root)
         .env("BLACKWALL_ROOT", root)
         .env("HOME", &home)
