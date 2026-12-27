@@ -291,10 +291,11 @@ def codex_argv(
 
     argv = [binary, "exec"]
     if thread_id:
-        # `exec resume` accepts neither --sandbox nor -C (codex-cli 0.154), so
-        # the sandbox travels as a config override and the directory is the
-        # process's own cwd.
-        argv += ["resume", "-c", f'sandbox_mode="{sandbox}"']
+        # `resume` itself takes neither --sandbox nor -C, so the directory is
+        # the process's own cwd. The sandbox is given twice: as `exec`'s own
+        # flag, and as the override 0.177 marks deprecated. Losing it would
+        # leave the thread on the config's default, which may be full access.
+        argv += ["--sandbox", sandbox, "resume", "-c", f'sandbox_mode="{sandbox}"']
     else:
         argv += ["--sandbox", sandbox, "-C", str(cwd)]
     argv += ["--json", "--skip-git-repo-check"]

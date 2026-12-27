@@ -60,11 +60,12 @@ def test_events_stream_as_json_and_the_prompt_comes_from_stdin():
     assert argv[-1] == "-"
 
 
-def test_resume_carries_the_sandbox_as_a_config_override():
-    """`codex exec resume` rejects --sandbox and -C, so neither may appear."""
+def test_resume_carries_the_sandbox_both_ways():
+    """`resume` rejects --sandbox and -C, so the flag goes before it, and the
+    (deprecated) config override stays: either one alone holds the sandbox."""
     argv = modes.codex_argv(mode=modes.ASK, cwd=CWD, thread_id="t-1")
-    assert argv[:3] == ["codex", "exec", "resume"]
-    assert "--sandbox" not in argv and "-C" not in argv
+    assert argv[:5] == ["codex", "exec", "--sandbox", "read-only", "resume"]
+    assert "-C" not in argv and "--sandbox" not in argv[5:]
     assert 'sandbox_mode="read-only"' in argv
     assert argv[-2:] == ["t-1", "-"]
 
@@ -425,7 +426,7 @@ def test_the_second_turn_resumes_the_thread_without_the_preamble(fake, home):
 
     first, second = calls()
     assert first["argv"][:1] == ["exec"] and "resume" not in first["argv"]
-    assert second["argv"][:2] == ["exec", "resume"]
+    assert second["argv"][:4] == ["exec", "--sandbox", "workspace-write", "resume"]
     assert second["argv"][-2:] == ["thread-1", "-"]
     assert 'sandbox_mode="workspace-write"' in second["argv"]
     assert 'model_reasoning_effort="xhigh"' in second["argv"], "gpt-b stops at xhigh"
