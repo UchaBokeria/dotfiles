@@ -19,5 +19,9 @@ value="${value%%.*}"
 
 # ddcutil talks over i2c and takes a few hundred milliseconds; the display is
 # the slow part, not us.
-ddcutil --brief setvcp 10 "$value" >/dev/null 2>&1
+if grep -qs Battery /sys/class/power_supply/BAT*/type; then
+    "$(dirname "$(readlink -f "$0")")/blackwall-power" brightness "$value" >/dev/null
+else
+    ddcutil --brief setvcp 10 "$value" >/dev/null 2>&1
+fi
 eww update get_dim="$value" >/dev/null 2>&1 || true
