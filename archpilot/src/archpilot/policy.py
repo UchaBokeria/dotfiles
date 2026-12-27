@@ -21,7 +21,7 @@ import shlex
 from enum import Enum
 from pathlib import Path
 
-from .safe_options import unknown_option
+from .safe_options import after_program, has_options, unknown_option
 from .paths import DOTFILES
 
 
@@ -465,6 +465,11 @@ def _pacman_is_reversible(tokens: list[str]) -> bool:
     return not (seen & {"R", "D"}) and bool(seen & {"S", "Q", "F", "U"})
 
 
+def _unquoted(segment: str) -> str:
+    """The text with every quoted or escaped part replaced by one NUL."""
+    return re.sub(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", "\0", segment, flags=re.S)
+
+
 def _hidden_words(segment: str) -> str:
     """Why the shell could make words of this that no check has seen, or "".
 
@@ -527,12 +532,18 @@ def _segment_is_reversible(segment: str) -> tuple[bool, str]:
         except IndexError:
             target = ""
         if target == "/dev/null":
-            return True, "sort -o /dev/null discards its output"
+            at = tokens.index("-o")
+            tokens = tokens[:at] + tokens[at + 2:]  # writes nowhere; the rest is still checked
     if (flag := _has_trap_flag(verb, tokens)) is not None:
         return False, f"{verb} {flag} mutates the filesystem"
 
     if (option := unknown_option(verb, tokens)) is not None:
         return False, f"{verb} {option} is not an option known to be harmless"
+    # A pattern can match a file named like an option; behind `src/` it cannot.
+    if has_options(verb) and re.search(r"(?<!\S)\0*(?:[*?\[]|-\S*[*?\[])", _unquoted(segment)):
+        return False, f"a pattern here can turn into an option of {verb}"
+    if verb == "env" and len(tokens) > 1:
+        return False, "env starts another program"
     if verb == "uniq" and any(re.search(r"[*?\[]", word) for word in words):
         return False, "uniq writes to its second file, and this can match two"
 
@@ -567,7 +578,7 @@ def _segment_is_reversible(segment: str) -> tuple[bool, str]:
         if not allowed:
             return True, f"{verb} only changes runtime state"
         for candidate in allowed:
-            if tuple(words[: len(candidate)]) == candidate:
+            if tuple(after_program(verb, tokens)[: len(candidate)]) == candidate:
                 return True, f"{verb} {' '.join(candidate)} is reversible"
         subcommand = words[0] if words else "(none)"
         return False, f"{verb} {subcommand} is not a reversible subcommand"

@@ -42,7 +42,7 @@ _OPTIONS: dict[str, tuple[str, str, str]] = {
     "file": ("biLzsr0kNh", "F", "brief mime mime-type mime-encoding dereference extension raw no-pad"),
     "wl-paste": ("nlp", "t", "no-newline list-types primary type"),
     "eww": ("", "", "toggle"),
-    "git": ("abilpqrstuvwz0123456789P", "nUSGL",
+    "git": ("abilnopqrstuvwzU0123456789P", "SGL",
             "no-pager no-optional-locks stat numstat shortstat name-only name-status summary patch no-patch cached "
             "staged oneline graph decorate no-decorate all branches tags remotes format pretty abbrev-commit abbrev "
             "since until after before author committer grep max-count skip reverse follow first-parent merges "
@@ -55,8 +55,28 @@ _OPTIONS: dict[str, tuple[str, str, str]] = {
             "no-renames root signoff allow-empty minimal patience histogram submodule cc show-signature get-url "
             "track no-track annotate"),
 }
+_OPTIONS["systemctl"] = ("alqr", "ptno", "user system no-pager all type state property value lines output full failed "
+                         "no-legend quiet plain")
 _SHORT = {name: (set(plain), set(valued)) for name, (plain, valued, _long) in _OPTIONS.items()}
 _LONG = {name: set(long.split()) for name, (_plain, _valued, long) in _OPTIONS.items()}
+
+#: Options that may stand before the subcommand. None takes a value, or its value
+#: would be read as the subcommand: `systemctl -p status stop x` stops x.
+_BEFORE = {"git": {"--no-pager", "-P", "--no-optional-locks"},
+           "systemctl": {"--user", "--system", "--no-pager", "-q", "--quiet"}}
+
+
+def after_program(verb: str, tokens: list[str]) -> list[str]:
+    """The words from the subcommand on."""
+    rest = tokens[1:]
+    while rest and rest[0] in _BEFORE.get(verb, ()):
+        rest = rest[1:]
+    return rest
+
+
+def has_options(verb: str) -> bool:
+    return verb in _OPTIONS or verb in ("find", "printf")
+
 
 #: find spells its tests with one dash, so letters cannot be read one by one.
 _FIND = set("""name iname path ipath wholename iwholename lname ilname regex iregex regextype type xtype maxdepth
@@ -82,13 +102,15 @@ def unknown_option(verb: str, tokens: list[str]) -> str | None:
         if verb in ("less", "more") and word.startswith("+"):
             return word                             # +!cmd runs it
         if word == "--":
-            return None
+            continue                                # it may be the value of the option before it
         if word.startswith("--"):
             if word[2:].split("=", 1)[0] not in _LONG[verb]:
                 return word
         elif word.startswith("-"):
             for letter in word[1:]:
                 if letter in valued:
+                    if verb == "tree" and not word.endswith(letter):
+                        return word                 # tree reads on: -Po FILE is -P and -o
                     break                           # the rest is its value
                 if letter not in plain:
                     return word
