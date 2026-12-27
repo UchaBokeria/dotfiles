@@ -13,15 +13,20 @@ module instead: the same pill, the same CSS, and an on-click we control.
     blackwall-bar-workspaces focus N    switch to workspace N
     blackwall-bar-workspaces listen     refresh the bar when anything changes
 
-`listen` keeps a small state file so that ten `render` calls per event do not
-become twenty hyprctl round trips; render falls back to asking Hyprland
-directly when the file is missing or stale.
+`listen` writes one small file per pill and the bar only prints it. waybar
+drops a refresh that arrives while the last one still runs, and closing the
+last window of a workspace sends two in a row: "window closed", then
+"workspace gone". With ten Python starts per refresh the second was often lost
+and an empty workspace stayed in the bar. So the files are quick to read, and
+one more refresh follows when things have been quiet for a moment. `render` is
+for a bar that starts before the files exist.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import select
 import socket
 import subprocess
 import sys
@@ -34,10 +39,9 @@ SIGNAL = 9
 WORKSPACES = range(1, 11)
 
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
-STATE = RUN / "workspaces.json"
-#: Older than this and the cache is not trusted - a listener that died would
-#: otherwise freeze the bar on a stale set of workspaces.
-STATE_MAX_AGE = 30.0
+PILLS = RUN / "workspaces"
+#: Quiet time after which the bar is refreshed once more.
+SETTLE = 0.35
 
 
 def signature() -> str:
@@ -78,50 +82,29 @@ def read_live() -> dict:
     }
 
 
-def read_state() -> dict:
-    try:
-        age = time.time() - STATE.stat().st_mtime
-        if age <= STATE_MAX_AGE:
-            return json.loads(STATE.read_text())
-    except (OSError, ValueError):
-        pass
-    return read_live()
-
-
-def write_state(state: dict) -> None:
-    RUN.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state))
-    tmp.replace(STATE)
-
-
-def cmd_render(number: int) -> None:
-    state = read_state()
+def pill(number: int, state: dict) -> str:
+    """The JSON waybar wants for one workspace."""
     active = state.get("active")
-    open_ids = set(state.get("open", []))
-    windows = state.get("windows", {})
-
-    if number not in open_ids and number != active:
+    if number not in state.get("open", []) and number != active:
         # An empty module renders nothing, which is how waybar's own module
         # hides workspaces that do not exist.
-        print(json.dumps({"text": ""}))
-        return
+        return json.dumps({"text": ""})
 
     # "ws" on every pill, so the stylesheet can address all ten at once - GTK
     # CSS has no prefix matching for #custom-ws1 ... #custom-ws10.
     classes = ["ws"]
     if number == active:
         classes.append("active")
-    if windows.get(str(number), 0) > 0:
-        classes.append("occupied")
-    else:
-        classes.append("empty")
+    classes.append("occupied" if state.get("windows", {}).get(str(number), 0) > 0 else "empty")
+    return json.dumps({"text": str(number), "class": classes, "tooltip": f"workspace {number}"})
 
-    print(json.dumps({
-        "text": str(number),
-        "class": classes,
-        "tooltip": f"workspace {number}",
-    }))
+
+def write_pills(state: dict) -> None:
+    PILLS.mkdir(parents=True, exist_ok=True)
+    for number in WORKSPACES:
+        tmp = PILLS / f"{number}.tmp"
+        tmp.write_text(pill(number, state) + "\n")
+        tmp.replace(PILLS / str(number))
 
 
 def cmd_focus(number: int) -> None:
@@ -133,7 +116,7 @@ def cmd_focus(number: int) -> None:
 
 
 def refresh() -> None:
-    write_state(read_live())
+    write_pills(read_live())
     # -x: an exact name match. A -f pattern would match this script too.
     subprocess.run(["pkill", f"-RTMIN+{SIGNAL}", "-x", "waybar"], capture_output=True)
 
@@ -158,9 +141,13 @@ def cmd_listen() -> None:
             time.sleep(2)
             continue
         refresh()
-        buf = b""
+        buf, unsettled = b"", False
         try:
             while True:
+                if not select.select([sock], [], [], SETTLE if unsettled else None)[0]:
+                    refresh()
+                    unsettled = False
+                    continue
                 chunk = sock.recv(8192)
                 if not chunk:
                     break
@@ -168,6 +155,7 @@ def cmd_listen() -> None:
                 *lines, buf = buf.split(b"\n")
                 if any(line.startswith(INTERESTING) for line in lines):
                     refresh()
+                    unsettled = True
         except OSError:
             pass
         finally:
@@ -190,7 +178,10 @@ def main() -> int:
             print(f"{mode}: expected a workspace number", file=sys.stderr)
             return 2
         number = int(args[1])
-        (cmd_render if mode == "render" else cmd_focus)(number)
+        if mode == "render":
+            print(pill(number, read_live()))
+        else:
+            cmd_focus(number)
         return 0
     print(f"unknown mode: {mode}", file=sys.stderr)
     return 2
