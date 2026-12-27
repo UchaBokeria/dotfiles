@@ -1,4 +1,4 @@
-"""blackwall-session against a made-up Hyprland: nothing is started or moved."""
+"""blackwall-reopen against a made-up Hyprland: nothing is started or moved."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "blackwall-session"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "blackwall-reopen"
 
 
 class Desktop:
@@ -82,8 +82,8 @@ class Silent:
 @pytest.fixture
 def session(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.dont_write_bytecode", True)
-    loader = importlib.machinery.SourceFileLoader("blackwall_session", str(SCRIPT))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("blackwall_session", loader))
+    loader = importlib.machinery.SourceFileLoader("blackwall_reopen", str(SCRIPT))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("blackwall_reopen", loader))
     loader.exec_module(module)
     state = tmp_path / "state"
     for name, value in {"STATE": state, "SETTINGS": state / "session.json",

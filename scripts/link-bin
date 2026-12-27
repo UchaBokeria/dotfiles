@@ -33,7 +33,7 @@ SCRIPTS=(
     blackwall-shot blackwall-shots
     blackwall-net blackwall-audio blackwall-cal blackwall-notify
     blackwall-quiet blackwall-vpn blackwall-dim blackwall-power blackwall-paste blackwall-share
-    blackwall-session
+    blackwall-reopen
     blackwall-selftest blackwall-glass blackwall-autostart blackwall-undo
     blackwall-clone
     blackwall-restore
@@ -59,6 +59,13 @@ mkdir -p "$TARGET"
 for source in "${SCRIPTS[@]/#/$HERE/}" "${EXTRA[@]}"; do
     [[ -f "$source" ]] || { echo "missing: $source" >&2; continue; }
     name="$(basename "$source")"
+    # Only ever replace a link of this repo: /usr/local/bin/blackwall-session,
+    # for one, is the login launcher the installer writes.
+    if [[ -e "$TARGET/$name" || -L "$TARGET/$name" ]] &&
+        ! [[ -L "$TARGET/$name" && "$(readlink "$TARGET/$name")" == */blackwall/* ]]; then
+        echo "left alone, not a link of this repo: $TARGET/$name" >&2
+        continue
+    fi
     ln -sfn "$source" "$TARGET/$name"
     printf '  %-20s -> %s\n' "$TARGET/$name" "$source"
 done

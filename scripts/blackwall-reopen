@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Bring open apps and workspaces back after a restart, when switched on.
 
-    blackwall-session on|off|toggle    the setting, off until you turn it on
-    blackwall-session status           one line of JSON for the control center
-    blackwall-session save             write the snapshot now
-    blackwall-session watch            the daemon that keeps the snapshot current
-    blackwall-session restore          once per boot, from blackwall-autostart
-    blackwall-session restore --dry-run    what would be started, nothing starts
+    blackwall-reopen on|off|toggle    the setting, off until you turn it on
+    blackwall-reopen status           one line of JSON for the control center
+    blackwall-reopen save             write the snapshot now
+    blackwall-reopen watch            the daemon that keeps the snapshot current
+    blackwall-reopen restore          once per boot, from blackwall-autostart
+    blackwall-reopen restore --dry-run    what would be started, nothing starts
 
 Only window class, place, size, kitty's folder and tmux session name are kept,
 plus titles of other apps to tell their windows apart. Command lines are never
@@ -63,7 +63,7 @@ DEBOUNCE = 5         # save this long after the last window event...
 DEBOUNCE_MAX = 15    # ...but not later than this after the first
 PERIOD = 60          # and this often with no events at all
 WAIT = 20            # for a started app to open its window
-RULE = "blackwall-session"
+RULE = "blackwall-reopen"
 
 EVENTS = ("openwindow", "closewindow", "movewindow", "workspace", "moveworkspace",
           "changefloatingmode", "fullscreen", "focusedmon", "monitoradded", "monitorremoved")
@@ -389,7 +389,7 @@ def watch() -> int:
             return 0
         events = event_socket()
         if events is None:
-            print("blackwall-session: no Hyprland event socket", file=sys.stderr)
+            print("blackwall-reopen: no Hyprland event socket", file=sys.stderr)
             return 1
         last = time.monotonic()
         buffer, first, due = b"", None, last + DEBOUNCE
@@ -414,7 +414,7 @@ def watch() -> int:
                 try:
                     auto_save()
                 except Exception as error:         # one bad answer must not end the daemon
-                    print(f"blackwall-session: save failed: {error!r}", file=sys.stderr)
+                    print(f"blackwall-reopen: save failed: {error!r}", file=sys.stderr)
 
 
 # ---- desktop entries ------------------------------------------------------
@@ -573,7 +573,7 @@ def lua(text: str) -> str:
 def dispatch(expression: str) -> bool:
     answer = hyprctl("dispatch", expression).strip()
     if answer != "ok":
-        print(f"blackwall-session: {expression}: {answer or 'no answer'}", file=sys.stderr)
+        print(f"blackwall-reopen: {expression}: {answer or 'no answer'}", file=sys.stderr)
     return answer == "ok"
 
 
@@ -761,12 +761,12 @@ def restore() -> int:
         reason = why_not()
         monitors = query("monitors")
         if reason == "Hyprland does not answer" or not monitors:
-            print("blackwall-session: Hyprland is not ready", file=sys.stderr)
+            print("blackwall-reopen: Hyprland is not ready", file=sys.stderr)
             return 1
         if not claimed():
             claim()                            # once per boot, whatever follows
         if reason:
-            print(f"blackwall-session: nothing restored: {reason}")
+            print(f"blackwall-reopen: nothing restored: {reason}")
             return 0
 
         saved, entries = usable_snapshot(), desktop_entries()
@@ -801,7 +801,7 @@ def restore() -> int:
         finish_focus(saved, placed, start, moved)
         count = sum(len(done) for _, done in placed)
         problems = sorted({s["class"] for s in skipped})
-        print(f"blackwall-session: restored {count} windows; skipped {problems}; failed {failed}")
+        print(f"blackwall-reopen: restored {count} windows; skipped {problems}; failed {failed}")
         if problems or failed:
             lines = ([f"No desktop entry: {', '.join(problems)}"] if problems else []) + (
                 [f"No window appeared: {', '.join(sorted(set(failed)))}"] if failed else [])
@@ -857,14 +857,14 @@ def main(argv: list[str]) -> int:
         print(json.dumps(status(), separators=(",", ":")))
     elif what == "save" and not rest:
         if not save():
-            print("blackwall-session: nothing to save", file=sys.stderr)
+            print("blackwall-reopen: nothing to save", file=sys.stderr)
             return 1
     elif what == "watch" and not rest:
         return watch()
     elif what == "restore" and rest in ([], ["--dry-run"]):
         return dry_run() if rest else restore()
     else:
-        print(f"blackwall-session: cannot do {' '.join(argv)!r}", file=sys.stderr)
+        print(f"blackwall-reopen: cannot do {' '.join(argv)!r}", file=sys.stderr)
         return 2
     return 0
 

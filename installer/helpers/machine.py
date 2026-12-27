@@ -81,6 +81,8 @@ def sddm(root, repo, check=False):
     metadata.write_text('\n'.join('ConfigFile=Themes/japanese_aesthetic.conf' if line.startswith('ConfigFile=') else line for line in metadata.read_text().splitlines()) + '\n')
     for path, text in [(config, fragment), (session, desktop), (launcher, launch)]:
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink():
+            path.unlink()  # never write as root through a link into a home folder
         path.write_text(text)
     launcher.chmod(0o755)
     for font in (source / 'Fonts').rglob('*'):

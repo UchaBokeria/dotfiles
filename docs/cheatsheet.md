@@ -1255,10 +1255,10 @@ Off until you switch it on. Suspend and lock keep everything anyway; this is
 for a real restart.
 
 ```
-blackwall-session on        # and `off`, `toggle`
-blackwall-session status    # one line of JSON: on, saved_at, windows, apps
-blackwall-session save      # write the snapshot now
-blackwall-session restore --dry-run   # what would be started, starts nothing
+blackwall-reopen on        # and `off`, `toggle`
+blackwall-reopen status    # one line of JSON: on, saved_at, windows, apps
+blackwall-reopen save      # write the snapshot now
+blackwall-reopen restore --dry-run   # what would be started, starts nothing
 ```
 
 While it is on, a daemon keeps a snapshot current, and the first login after a
