@@ -402,6 +402,11 @@ SLASH = ("Static", "Bounce", "Slash", "Loading", "BitStream", "Transmission", "F
          "Interfacing", "Ramp", "GameOver", "Start", "Buzzer")
 
 
+def every_key(window):
+    from .keyboard import Keys
+    return Keys(window)
+
+
 def shortcut_groups() -> list[tuple[str, list["Row"]]]:
     groups: dict[str, list[Row]] = {}
     for group, key, name in store.shortcuts():
@@ -542,7 +547,7 @@ def build(laptop: bool) -> list[Page]:
             ("Your own", [
                 Row("items", "", options=own_shortcuts),
                 Row("newkey", "Add a shortcut", words="custom bind"),
-            ])] + shortcut_groups()),
+            ])] + shortcut_groups(), whole=every_key),
         Page("net", "\U000f05a9", "Network", [
             ("Wi-Fi", [
                 Row("switch", "Wi-Fi", get=lambda f: f["net"].get("wifi", {}).get("on"),

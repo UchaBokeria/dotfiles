@@ -43,6 +43,11 @@ hl.bind("XF86Launch4", run(power .. " mode next"), locked)                      
 hl.bind("XF86Launch1", run("~/.config/eww/scripts/toggle control_center"))      -- ROG key
 hl.bind("XF86Launch3", run(power .. " keyboard toggle"), locked)                -- Fn+F4
 hl.bind("XF86KbdLightOnOff", run(power .. " keyboard toggle"), locked)
+hl.bind("XF86KbdBrightnessUp", run(power .. " keyboard up"), locked)            -- Fn+F3
+hl.bind("XF86KbdBrightnessDown", run(power .. " keyboard down"), locked)        -- Fn+F2
+hl.bind("XF86TouchpadToggle", run(power .. " touchpad"))                        -- Fn+F10
+hl.bind("XF86Display", run("~/.config/.dotfiles/blackwall/scripts/blackwall-settings display"))             -- Fn+F9
+hl.bind("XF86SelectiveScreenshot", run("~/.config/.dotfiles/blackwall/scripts/blackwall-shot region"))      -- Fn+F6
 
 -- logind sleeps on lid close and hypridle locks first, unless the System window
 -- (Power) says otherwise; blackwall-power knows. With "keep awake" on, the lid

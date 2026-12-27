@@ -11,16 +11,15 @@ import os
 import pwd
 import re
 import sys
-import xml.etree.ElementTree as ET
-from pathlib import Path
 
-ACTIONS = Path("/usr/share/polkit-1/actions")          # written by packages, as root
 RULES = "/etc/polkit-1/rules.d/45-blackwall.rules"
 SAYS = {"ask": "AUTH_ADMIN", "never": "NO", "free": "YES"}
-# Free use of these is the same as being the administrator without a password.
-NEVER_FREE = ("org.freedesktop.policykit.", "org.freedesktop.systemd1.", "org.freedesktop.accounts.", "org.freedesktop.packagekit.",
-              "org.freedesktop.udisks2.", "org.freedesktop.machine1.", "org.freedesktop.portable1.", "org.freedesktop.sysext1.",
-              "org.freedesktop.login1.set-", "org.libvirt.", "org.archlinux.", "com.docker.")
+# The only ones that may be free: nothing here changes a file, a user or a program.
+MAY_BE_FREE = re.compile(r"org\.freedesktop\.("
+                         r"login1\.(reboot|power-off|halt|suspend|hibernate)(-multiple-sessions|-ignore-inhibit)?"
+                         r"|NetworkManager\.(network-control|wifi\.scan|enable-disable-(network|wifi|wwan|wimax|connectivity-check))"
+                         r"|timedate1\.set-timezone"
+                         r"|udisks2\.(filesystem-mount|eject-media|power-off-drive))")
 
 
 def read(text: str) -> dict[str, dict[str, str]]:
@@ -40,24 +39,11 @@ def named(action: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", action))
 
 
-def harmless(action: str) -> bool:
-    """Known, and neither starting a program as root nor opening the way to other actions."""
-    for file in ACTIONS.glob("*.policy"):
-        try:
-            for one in ET.parse(file).getroot().iter("action"):
-                if one.get("id") == action:
-                    return not any(note.get("key", "").startswith(("org.freedesktop.policykit.exec", "org.freedesktop.policykit.imply"))
-                                   for note in one.iter("annotate"))
-        except (OSError, ET.ParseError):
-            continue
-    return False
-
-
 def refused(action: str, how: str) -> str:
     if not named(action) or how not in (*SAYS, "usual"):
         return "That is not a right"
-    if how == "free" and (action.lower().startswith(NEVER_FREE) or not harmless(action)):
-        return "Without a password this would hand over the whole computer"
+    if how == "free" and not MAY_BE_FREE.fullmatch(action):
+        return "This one always needs the password: without it a program could change the computer"
     return ""
 
 
@@ -84,7 +70,11 @@ def main() -> int:
     user = pwd.getpwuid(int(os.environ["PKEXEC_UID"])).pw_name
     try:
         with open(RULES) as file:
-            table = read(file.read())
+            text = file.read()
+        table = read(text)
+        if text.strip() and "var blackwall = {" not in text:
+            print(f"{RULES} was written by something else; left alone", file=sys.stderr)
+            return 3
     except FileNotFoundError:
         table = {}
     mine = table.setdefault(user, {})

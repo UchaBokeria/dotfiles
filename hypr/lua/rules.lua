@@ -161,7 +161,7 @@ hl.window_rule({
 
 -- Portal dialogs are dialogs; they float wherever they are asked to appear.
 hl.window_rule({ match = { tag = "portal-dialogs" }, float = true, center = true, size = "50 60" })
-for _, c in ipairs({ "xdg-desktop-portal-gtk", "xdg-desktop-portal-kde" }) do
+for _, c in ipairs({ "xdg-desktop-portal-gtk", "xdg-desktop-portal-kde", "org\\.freedesktop\\.impl\\.portal\\..*" }) do
     hl.window_rule({ match = { class = "^(" .. c .. ")$" }, float = true, center = true, size = "1000 750" })
 end
 hl.window_rule({ match = { class = "^(xdg-desktop-portal-hyprland)$" }, float = true, center = true })

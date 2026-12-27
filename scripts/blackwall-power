@@ -332,6 +332,20 @@ def keyboard(level: str | None = None) -> str:
     return now
 
 
+def toggle_touchpad() -> None:
+    """Off until pressed again, or until Hyprland reads its files again: nobody gets stuck without a pointer."""
+    off = RUN / "touchpad-off"
+    try:
+        pads = [m["name"] for m in json.loads(run("hyprctl", "devices", "-j"))["mice"] if "touchpad" in m["name"]]
+    except (ValueError, KeyError):
+        return
+    on = off.exists()
+    for name in pads:
+        run("hyprctl", "eval", f"hl.device({{ name = {json.dumps(name)}, enabled = {str(on).lower()} }})")
+    off.unlink(missing_ok=True) if on else write(off, "1")
+    notify("Touchpad", "On" if on else "Off")
+
+
 AURA = ("xyz.ljones.Asusd", "/xyz/ljones/aura", "xyz.ljones.Aura")
 
 
@@ -1102,6 +1116,8 @@ def main(argv: list[str]) -> int:
         elif what == "keyboard":
             if arg == "level" and len(argv) > 2 and argv[2].isdigit():
                 keyboard(argv[2])
+            elif arg in ("up", "down"):
+                keyboard(str(max(0, min(3, int(keyboard() or 0) + (1 if arg == "up" else -1)))))
             elif arg and arg.startswith("#") and not re.fullmatch(r"#[0-9a-fA-F]{6}", arg):
                 print("a colour looks like #ff8800", file=sys.stderr)
                 return 2
@@ -1112,6 +1128,8 @@ def main(argv: list[str]) -> int:
                 keyboard_colour(None if arg == "colour" else arg)
             else:
                 keyboard("0" if keyboard() not in ("", "0") else "2")
+        elif what == "touchpad":
+            toggle_touchpad()
         elif what == "autologin":
             toggle_autologin()
         elif what == "autopull":

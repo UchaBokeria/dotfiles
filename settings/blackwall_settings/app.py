@@ -41,6 +41,7 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
 .aside {{ background: {t.sunken.css}; box-shadow: inset -1px 0 0 {t.edge.css}; }}
 .narrow .side {{ min-width: 0; padding: 18px 8px; }}
 .narrow .page, .narrow .programs {{ padding: 20px 16px; }}
+.search.wide {{ padding: 6px 16px; margin-bottom: 0; font-size: {t.size(15)}; }}
 .narrow scale {{ min-width: 110px; }}
 .brand {{ font-size: {t.size(16)}; font-weight: 700; margin: 2px 10px 12px 10px; }}
 .search {{ background: {t.sunken_deep.css}; border: none; border-radius: 999px; padding: 4px 12px; min-height: 28px;
@@ -79,6 +80,7 @@ scale slider {{ background: {t.fg.css}; border: none; border-radius: 999px; min-
 .pills {{ background: {t.sunken_deep.css}; border-radius: 999px; padding: 3px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .pill {{ background: transparent; border: none; box-shadow: none; border-radius: 999px; padding: 4px 14px; min-height: 22px;
          color: {t.muted.css}; font-weight: 500; transition: background 200ms {move}, color 200ms; }}
+.pill.tight {{ padding: 4px 8px; font-size: {t.size(12)}; }}
 .pill:hover {{ color: {t.fg.css}; }}
 .pill.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
 .push, dropdown > button {{ background: {t.raised_hi.css}; color: {t.fg.css}; border: none; border-radius: 999px; padding: 4px 16px;

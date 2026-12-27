@@ -49,6 +49,9 @@ def places(window: dict, app: dict) -> list[str]:
     if how in ("float", "row"):
         out.append(f'hl.dsp.window.float({{ action = "{"enable" if how == "float" else "disable"}", {who} }})')
     if how == "float":
+        wide, high = window.get("size") or (0, 0)
+        if wide > 1300 or high > 860:       # it opened side by side, as wide as the screen
+            out.append(f"hl.dsp.window.resize({{ x = {min(wide, 1200)}, y = {min(high, 800)}, relative = false, {who} }})")
         out.append(f"hl.dsp.window.center({{ {who} }})")
     if how in ("full", "max"):
         out.append(f'hl.dsp.window.fullscreen({{ mode = "{"fullscreen" if how == "full" else "maximized"}", action = "set", {who} }})')
