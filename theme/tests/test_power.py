@@ -72,18 +72,29 @@ def test_idle_steps_follow_the_charger(power, online, step, acts):
     assert bool(power.calls) is acts
 
 
-def test_keep_awake_stops_sleep_but_not_the_lock(power):
+@pytest.mark.parametrize("online", [0, 1])
+@pytest.mark.parametrize("step", ["dim", "lock-battery", "lock-charger", "off-battery", "off-charger", "sleep"])
+def test_keep_awake_means_no_step_at_all(power, online, step):
+    laptop(power, online=online)
+    power.save(awake=True)
+    power.idle(step)
+    assert power.calls == []
+
+
+def test_keep_awake_still_lets_the_screen_come_back(power):
     laptop(power)
     power.save(awake=True)
-    power.idle("sleep")
-    assert power.calls == []
-    power.idle("lock-battery")
-    assert power.calls == [("loginctl", "lock-session")]
+    power.idle("on")
+    assert power.calls
+
+
+def test_asking_for_awake_does_not_switch_it(power):
+    power.main(["awake"])
+    assert power.settings()["awake"] is False
 
 
 def test_unplugged_between_the_two_locks_still_locks(power):
     laptop(power, online=1)
-    power.save(awake=True)
     power.idle("lock-battery")
     assert power.calls == []
     laptop(power, online=0)

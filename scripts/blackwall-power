@@ -388,17 +388,19 @@ def tmux() -> str:
         name, _, val = line.partition(" ")
         look[name] = val.strip('"')
     value, raised = look.get(colour, "default"), look.get("@bw_raised", "default")
-    muted, on = look.get("@bw_muted", "default"), look.get("@bw_on_accent", "default")
-    # A filled round badge with the icon, then the number, in one pill like the
-    # clock beside it. On battery the badge stays quiet; it takes a colour only
-    # when there is something to say.
-    quiet = bat["state"] == "battery"
-    # The charging glyphs shrink to a dot in one cell; a bolt and a plug do not.
-    icon = {"charging": "\U000f140b", "plugged": "\U000f06a5"}.get(bat["state"], bat["icon"])
-    badge, ink = (look.get("@bw_edge", raised), look.get("@bw_fg", muted)) if quiet else (value, on)
-    return (f"#[fg={badge},bg=default]\ue0b6#[fg={ink},bg={badge}]{icon}"
-            f"#[fg={badge},bg={raised}]\ue0b4#[fg={muted},bg={raised}] {bat['percent']}%"
-            f"#[fg={raised},bg=default]\ue0b4 ")
+    on = look.get("@bw_on_accent", "default")
+    # The battery drawn as the pill itself, like on a phone: the filled part is
+    # what is left, the number sits on it. Plain light on battery; a colour only
+    # when it charges or runs low.
+    full, empty, ink = value, raised, on
+    mark = {"charging": "\U000f140b", "plugged": "\U000f06a5"}.get(bat["state"], "")
+    mark += " " if mark else ""
+    text = f"{mark}{bat['percent']}%".center(7)
+    # Seven cells and the two round ends; the ends belong to 0% and 100%.
+    filled = max(1, min(7, round(bat["percent"] * 7 / 100)))
+    right = full if bat["percent"] >= 97 else empty
+    return (f"#[fg={full},bg=default]\ue0b6#[fg={ink},bg={full},bold]{text[:filled]}"
+            f"#[fg={value},bg={empty}]{text[filled:]}#[nobold,fg={right},bg=default]\ue0b4 ")
 
 
 def ai() -> dict:
@@ -570,12 +572,12 @@ def history() -> dict:
     picture = RUN / f"battery-{int(now)}.svg"
     write(picture, chart(points, now))
     sleeps = []
-    for when, hours, before, after in csv(SLEEP_LOG)[-4:][::-1]:
+    for when, hours, before, after in csv(SLEEP_LOG)[-2:][::-1]:
         long, lost = float(hours), int(before) - int(after)
         sleeps.append({"when": time.strftime("%a %d %b, %H:%M", time.localtime(int(when))),
                        "text": f"{long:.1f} hours, {before}% to {after}%",
                        "rate": f"{lost / long:.1f}%/h" if long >= 0.5 and lost > 0 else ""})
-    return {"chart": str(picture), "sleeps": sleeps, "users": users()[:5]}
+    return {"chart": str(picture), "sleeps": sleeps, "users": users()[:3]}
 
 
 # ---- idle -----------------------------------------------------------------
@@ -584,6 +586,10 @@ def idle(step: str) -> None:
     """One hypridle config for both power states; the difference is decided here."""
     on_battery = battery() is not None and not supply_online()
     saved, light = RUN / "brightness", RUN / "keyboard"
+    # Hypridle's timers know nothing of "keep awake". It means all of it: a
+    # screen that goes black looks the same as a laptop that fell asleep.
+    if settings()["awake"] and step in ("dim", "lock-battery", "lock-charger", "off-battery", "off-charger", "sleep"):
+        return
     if step == "keyboard-off" and on_battery:
         if (now := keyboard()) not in ("", "0"):
             write(light, now)
@@ -618,7 +624,7 @@ def idle(step: str) -> None:
         if not on_battery:
             return
         # nvidia-uvm is open only in a program computing on the card: a local AI job.
-        if not settings()["awake"] and not holders("-uvm"):
+        if not holders("-uvm"):
             run("systemctl", "suspend")
 
 
@@ -803,7 +809,7 @@ def main(argv: list[str]) -> int:
             apply_screen()
         elif what == "charge" and arg in ("80", "100"):
             run("asusctl", "battery", *(["limit", "80"] if arg == "80" else ["oneshot"]))
-        elif what == "awake":
+        elif what == "awake" and arg == "toggle":
             save(awake=not settings()["awake"])
             try:
                 os.kill(int(read(WATCH_PID)), signal.SIGUSR1)

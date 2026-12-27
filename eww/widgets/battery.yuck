@@ -6,15 +6,27 @@
 ;; `eww update`, and eww deadlocks on an update from a handler it is waiting for.
 
 (defwidget power_choice [value label current command]
-  (eventbox :cursor "hand2"
-    (button :class "seg-btn ${value == current ? "on" : ""}"
+  (eventbox :cursor "hand2" :hexpand true
+    (button :class "choice ${value == current ? "on" : ""}"
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
       label)))
 
+;; The one that matters most, so it is the size of a button, not of a word.
+(defwidget power_mode [value icon label about]
+  (eventbox :cursor "hand2" :hexpand true
+    (button :class "mode ${value == power.mode ? "on" : ""}"
+            :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power mode ${value} &"
+      (box :orientation "v" :space-evenly false :spacing 3
+        (label :class "mode-icon" :text icon)
+        (label :class "mode-name" :text label)
+        (label :class "mode-about" :text about)))))
+
 (defwidget power_row [label ?tip]
-  (box :tooltip {tip ?: ""} :class "power-row" :orientation "h" :space-evenly false :spacing 9
-    (label :class "list-name" :text label :xalign 0 :hexpand true)
-    (box :class "seg" :orientation "h" :space-evenly false :valign "center"
+  (box :tooltip {tip ?: ""} :orientation "v" :space-evenly false :spacing 6
+    (box :orientation "h" :space-evenly false :spacing 8
+      (label :class "list-name" :text label :xalign 0)
+      (label :class "stat-label" :text {tip ?: ""} :xalign 1 :hexpand true :limit-width 44))
+    (box :class "choices" :orientation "h" :space-evenly true
       (children))))
 
 (defwindow battery
@@ -49,23 +61,21 @@
              :image-width 350 :image-height 122))
 
     (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 8
-      (power_row :label "Mode"
-                 :tip "Silent: quiet and cool. Turbo: full speed, loud. Fn+F5 cycles"
-        (power_choice :value "quiet"    :label "silent"   :current {power.mode} :command "mode")
-        (power_choice :value "balanced" :label "balanced" :current {power.mode} :command "mode")
-        (power_choice :value "turbo"    :label "turbo"    :current {power.mode} :command "mode"))
-      (power_row :label "Refresh rate"
-                 :tip "Auto: 120 Hz on the charger, 60 Hz on battery"
-        (power_choice :value "auto" :label "auto"   :current {power.refresh} :command "refresh")
+      (box :orientation "h" :space-evenly true :spacing 8
+        (power_mode :value "quiet"    :icon "󰌪" :label "Silent"   :about "cool, long battery")
+        (power_mode :value "balanced" :icon "󰾅" :label "Balanced" :about "everyday")
+        (power_mode :value "turbo"    :icon "󰓅" :label "Turbo"    :about "fast and loud")))
+
+    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 12
+      (power_row :label "Refresh rate" :tip "auto: 120 on the charger"
+        (power_choice :value "auto" :label "Auto"   :current {power.refresh} :command "refresh")
         (power_choice :value "60"   :label "60 Hz"  :current {power.refresh} :command "refresh")
         (power_choice :value "120"  :label "120 Hz" :current {power.refresh} :command "refresh"))
-      (power_row :label "Effects"
-                 :tip "Auto: rich glass and motion on the charger, lighter ones on battery"
-        (power_choice :value "auto" :label "auto" :current {power.effects} :command "effects")
-        (power_choice :value "rich" :label "rich" :current {power.effects} :command "effects")
-        (power_choice :value "calm" :label "calm" :current {power.effects} :command "effects"))
-      (power_row :label "Charge to"
-                 :tip "80% keeps the battery healthy; 100% once is for a day out, then back to 80%"
+      (power_row :label "Effects" :tip "auto: calm on battery"
+        (power_choice :value "auto" :label "Auto" :current {power.effects} :command "effects")
+        (power_choice :value "rich" :label "Rich" :current {power.effects} :command "effects")
+        (power_choice :value "calm" :label "Calm" :current {power.effects} :command "effects"))
+      (power_row :label "Charge to" :tip "80% keeps the battery healthy"
         (power_choice :value "80"  :label "80%"       :current {power.battery.limit} :command "charge")
         (power_choice :value "100" :label "100% once" :current {power.battery.limit} :command "charge")))
 
@@ -97,5 +107,5 @@
       (box :visible {power.ai.running}
         (shortcut :icon "󰚩" :label "stop AI" :tip "Local AI is running and keeps the RTX awake" :active true
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ai stop &"))
-      (shortcut :icon "󰒓" :label "more" :tip "Limits, idle times, keyboard light and the rest"
+      (shortcut :icon "󰒓" :label "all settings" :tip "Limits, idle times, keyboard light and the rest"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings power &"))))

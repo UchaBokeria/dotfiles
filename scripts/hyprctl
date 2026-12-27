@@ -1,0 +1,18 @@
+#!/bin/sh
+# hyprctl that also works where Hyprland's address is missing from the
+# environment: a shell opened over ssh, a tmux pane older than the session, a
+# service. It finds the running Hyprland of this user and hands over.
+if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] ||
+    [ ! -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ]; then
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    for sock in $(command ls -t "$XDG_RUNTIME_DIR"/hypr/*/.socket.sock 2>/dev/null); do
+        [ -S "$sock" ] || continue
+        dir="${sock%/.socket.sock}"
+        # A crashed one leaves its folder behind; the lock file names the process.
+        pid="$(head -n1 "$dir/hyprland.lock" 2>/dev/null)"
+        [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null || continue
+        export HYPRLAND_INSTANCE_SIGNATURE="${dir##*/}"
+        break
+    done
+fi
+exec /usr/bin/hyprctl "$@"

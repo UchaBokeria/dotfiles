@@ -92,11 +92,9 @@ def main() -> int:
 
     pw = load_password_window()
     Gdk, GLib, Gtk = pw.Gdk, pw.GLib, pw.Gtk
-    from blackwall_theme.palette import load
-    from blackwall_theme.tokens import build
+    from blackwall_theme.live import follow
 
-    t = build(load())
-    more = f"""
+    more = lambda t: f"""
 .label {{ color: {t.muted.css}; font-size: 12px; }}
 .wrong {{ color: {t.bad.css}; font-size: 12px; }}
 .key {{ font-family: {t.font_mono}; font-size: 11px; color: {t.muted.css}; }}
@@ -104,10 +102,7 @@ def main() -> int:
 """
 
     def build_window(app):
-        provider = Gtk.CssProvider()
-        provider.load_from_string(pw.css(t) + more)
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
-                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        app.colours = follow(lambda t: pw.css(t) + more(t))
         config = read(kind, name)
         title = "Fortinet VPN" if kind == "forti" else f"WireGuard: {name}"
         window = Gtk.ApplicationWindow(application=app, title=title, resizable=False, decorated=False,

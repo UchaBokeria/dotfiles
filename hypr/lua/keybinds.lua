@@ -169,7 +169,7 @@ hl.bind(SUPER .. " + CTRL + SHIFT + F10",
 -- ---- audio, notifications, brightness ------------------------------------
 hl.bind(SUPER .. " + A",         run(audio .. " pick-sink"))
 hl.bind(SUPER .. " + SHIFT + A", run(audio .. " pick-source"))
-hl.bind(SUPER .. " + D",         run("swaync-client -t -sw"))
+hl.bind(SUPER .. " + D",         run(bw .. "/scripts/blackwall-panels notifications"))
 
 -- Media keys do it and show it. A shell script, not blackwall-audio: a volume
 -- key should not pay for a python start-up.

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 os.environ.setdefault("GSK_RENDERER", "gl")     # Vulkan would wake a sleeping NVIDIA card
 
@@ -14,6 +16,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
+from blackwall_theme.live import follow  # noqa: E402
 from blackwall_theme.palette import load as palette  # noqa: E402
 from blackwall_theme.tokens import build as tokens  # noqa: E402
 
@@ -21,6 +24,7 @@ from . import pages as P  # noqa: E402
 from . import store  # noqa: E402
 
 APP = "dev.blackwall.settings"
+PANELS = Path(__file__).resolve().parents[2] / "scripts/blackwall-panels"
 WAIT = 140          # ms a slider rests before its value is applied
 
 
@@ -611,6 +615,12 @@ class Window(Gtk.ApplicationWindow):
         area.set_draw_func(draw)
         return area
 
+    def recolour(self, now) -> None:
+        """The style follows by itself; what is drawn by hand does not."""
+        self.tokens = now
+        if self.facts:
+            self.search.get_text() or self.open(self.now)
+
     def make_info(self, _row, value):
         return Gtk.Label(label="" if value is None else str(value), css_classes=["value"])
 
@@ -620,16 +630,25 @@ def main() -> int:
     if first in ("-h", "--help"):
         print("blackwall-settings [PAGE]    the Settings app; PAGE is look, windows, input, power, all ...")
         return 0
-    app = Gtk.Application(application_id=APP, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+    app = Gtk.Application(application_id=APP, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+    # A panel stays above every window, so Settings would open behind it.
+    subprocess.Popen([str(PANELS), "close"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    def start(app):
-        if window := app.get_active_window():
+    def start(app, line):
+        # This runs in the program that is already open, if there is one.
+        first = (line.get_arguments() + ["", ""])[1]
+        if windows := app.get_windows():
+            window = windows[-1]
+            if first in window.tabs:
+                window.open(first)
+            # Shown again, it comes to the workspace in view. Presenting alone
+            # left it where it was, and the click seemed to do nothing.
+            if not window.is_active():
+                window.set_visible(False)
             window.present()
-            return
-        provider = Gtk.CssProvider()
-        provider.load_from_string(css(tokens(palette())))
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
-                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER)
-        Window(app, first).present()
-    app.connect("activate", start)
-    return app.run([])
+            return 0
+        window = Window(app, first)
+        window.colours = follow(css, window.recolour)
+        window.present()
+    app.connect("command-line", start)
+    return app.run(sys.argv)

@@ -139,13 +139,34 @@
       ;; nothing was surfacing it, so a signed-out machine looked simply
       ;; broken.
       (box :class "vpn-notice" :orientation "v" :space-evenly false :spacing 8
-           :visible {vpn_status.ts.logged_out}
+           :visible {vpn_status.ts.logged_out && ts_add == ""}
         (label :class "net-sub" :xalign 0 :hexpand true :wrap true :show-truncated false
                :text "this machine is signed out of tailscale")
         (eventbox :cursor "hand2"
           (button :class "cal-foot-btn"
-                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-login"
+                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-login >/dev/null 2>&1 &"
             "sign in with a browser")))
+
+      ;; A sign-in takes as long as the person needs in the browser, and the
+      ;; present account is away meanwhile. So it says where it stands and
+      ;; offers the way back.
+      (box :class "vpn-notice waiting" :orientation "v" :space-evenly false :spacing 10
+           :visible {ts_add != ""}
+        (box :orientation "h" :space-evenly false :spacing 11
+          (label :class "wait-icon" :text "󰑐")
+          (box :orientation "v" :space-evenly false :hexpand true
+            (label :class "list-name" :xalign 0
+                   :text {ts_add == "open" ? "Opening the sign-in page"
+                          : ts_add == "back" ? "Going back to your account" : "Waiting for you in the browser"})
+            (label :class "net-sub" :xalign 0 :wrap true :show-truncated false
+                   :text {ts_add == "wait" ? "Finish signing in there. This panel may be closed."
+                          : "A few seconds"})))
+        (box :class "wait-bar")
+        (box :orientation "h" :space-evenly true :spacing 8 :visible {ts_add == "wait"}
+          (eventbox :cursor "hand2"
+            (button :class "cal-foot-btn" :onclick "xdg-open '${vpn_status.ts.login_url}' &" "open the page again"))
+          (eventbox :cursor "hand2"
+            (button :class "cal-foot-btn" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-cancel >/dev/null 2>&1 &" "cancel"))))
 
       ;; Three, not four. "exit node" was the odd one out - a setting you can
       ;; change, sitting among numbers you cannot - and at this width the four
@@ -192,7 +213,7 @@
           (for entry in {vpn_status.ts.profiles} (vpn_profile :entry entry)))
         (eventbox :cursor "hand2"
           (button :class "list-row" :tooltip "Opens the sign-in page in the browser"
-                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-add &"
+                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-add >/dev/null 2>&1 &"
             (box :orientation "h" :space-evenly false :spacing 11
               (box :class "ts-badge" :valign "center" (label :class "ts-badge-text" :text "+"))
               (label :class "list-name" :xalign 0 :hexpand true :text "add an account"))))))

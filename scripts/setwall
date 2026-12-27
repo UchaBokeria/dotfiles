@@ -114,6 +114,13 @@ if ! hyprctl clients -j 2>/dev/null | grep -qi '"class": "xdg-desktop-portal-gtk
     systemctl --user stop xdg-desktop-portal-gtk.service >/dev/null 2>&1 &
 fi
 makoctl reload >/dev/null 2>&1 &
+swaync-client -rs -sw >/dev/null 2>&1 &
+
+# Thunar's glass is in the user's own GTK file, which is read once per process.
+# Without a window open its daemon can go; the next window starts it afresh.
+if ! hyprctl clients -j 2>/dev/null | grep -qi '"class": "thunar"'; then
+    pgrep -x -i thunar >/dev/null && thunar -q >/dev/null 2>&1 &
+fi
 
 # Every live kitty. kitty appends its pid to the `listen_on` in kitty.conf, so
 # the sockets are @mykitty-<pid>, one per process - read them from the kernel.
