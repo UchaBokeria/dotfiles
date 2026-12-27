@@ -42,28 +42,22 @@
         (box :orientation "v" :space-evenly false :hexpand true :valign "center"
           (label :class "cc-name" :text {entry.name} :xalign 0 :limit-width 20)
           (label :class "cc-about" :xalign 0
-                 :text {bt_arm == entry.mac ? "Remove this device?"
-                        : net_busy == "bt:${entry.mac}" ? "One moment"
+                 :text {net_busy == "bt:${entry.mac}" ? "One moment"
                         : entry.connected ? (entry.battery != "" ? "Connected · battery ${entry.battery}%" : "Connected")
                         : entry.paired ? "Not connected" : "New, click to pair"}))))
-    ;; Removing asks once more in the same place: it forgets the pairing.
+    ;; Removing asks once more: it forgets the pairing.
     ;; One list of actions per state; hiding single buttons left them squeezed.
     (box :orientation "h" :space-evenly false :spacing 6
-      (for act in {bt_arm == entry.mac
-                   ? [{"icon": "󰄬", "tip": "Yes, remove it", "do": "forget", "danger": true},
-                      {"icon": "󰅖", "tip": "Keep it", "do": "", "danger": false}]
-                   : entry.connected
+      (for act in {entry.connected
                    ? [{"icon": "󰑐", "tip": "Reconnect: disconnects, then connects again", "do": "reconnect", "danger": false},
                       {"icon": "󰌙", "tip": "Disconnect", "do": "disconnect", "danger": false},
-                      {"icon": "󰆴", "tip": "Remove this device", "do": "ask", "danger": true}]
+                      {"icon": "󰆴", "tip": "Remove this device", "do": "forget", "danger": true}]
                    : entry.paired
                    ? [{"icon": "󰌘", "tip": "Connect", "do": "connect", "danger": false},
-                      {"icon": "󰆴", "tip": "Remove this device", "do": "ask", "danger": true}]
+                      {"icon": "󰆴", "tip": "Remove this device", "do": "forget", "danger": true}]
                    : [{"icon": "󰌘", "tip": "Pair and connect", "do": "connect", "danger": false}]}
         (row_act :icon {act.icon} :tip {act.tip} :danger {act.danger}
-                 :onclick {act.do == "ask" ? "eww update bt_arm=${entry.mac}"
-                           : act.do == "" ? "eww update bt_arm=''"
-                           : "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-${act.do} ${entry.mac}"})))))
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-${act.do} ${entry.mac}")))))
 
 (defwidget control_center_net []
   (box :orientation "v" :space-evenly false

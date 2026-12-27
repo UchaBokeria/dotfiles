@@ -22,7 +22,7 @@ from blackwall_theme.palette import load as palette  # noqa: E402
 from blackwall_theme.tokens import build as tokens  # noqa: E402
 
 from . import pages as P  # noqa: E402
-from .kit import glide  # noqa: E402
+from .kit import confirm, glide, menu_css  # noqa: E402
 from . import programs, store  # noqa: E402
 
 APP = "dev.blackwall.settings"
@@ -119,6 +119,7 @@ progressbar progress {{ min-width: 2px; background: {t.accent.css}; border: none
 .tile.good progress {{ background: {t.good.css}; }}
 .tile.warn progress {{ background: {t.warn.css}; }}
 .tile.bad progress {{ background: {t.bad.css}; }}
+{menu_css(t)}
 scrollbar {{ background: transparent; border: none; }}
 scrollbar slider {{ background: {t.edge.css}; border: none; border-radius: 999px; min-width: 5px; }}
 tooltip {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: {t.r_md}; }}
@@ -521,8 +522,11 @@ class Window(Gtk.ApplicationWindow):
             else:
                 for text, work in end:
                     button = Gtk.Button(label=text, css_classes=["push"], valign=Gtk.Align.CENTER)
-                    button.connect("clicked", lambda _b, w=work: self.program(*w[1:]) if isinstance(w, tuple)
-                                   else self.open(w.page) if hasattr(w, "page") else self.do(w))
+                    if text in ("Remove", "Forget"):
+                        button.connect("clicked", lambda b, w=work, t=text, n=name: confirm(b, f"{t} {n}?", t, lambda: self.do(w)))
+                    else:
+                        button.connect("clicked", lambda _b, w=work: self.program(*w[1:]) if isinstance(w, tuple)
+                                       else self.open(w.page) if hasattr(w, "page") else self.do(w))
                     line.append(button)
             out.append(line)
         return out

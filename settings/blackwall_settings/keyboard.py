@@ -4,7 +4,7 @@ from __future__ import annotations
 from gi.repository import GLib, Gtk, Pango
 
 from . import store
-from .kit import glide
+from .kit import confirm, glide
 from .keymap import TABS, combos, told
 
 SHOW = [("", "All"), ("set", "Set"), ("free", "Empty")]
@@ -132,8 +132,10 @@ class Keys(Gtk.Box):
             if e["key"]:
                 small("\U000f0156", "Switch this shortcut off", lambda: self.change(lambda: store.move_key(old, False)))
         elif kind == "own":
-            small("\U000f0156", "Remove", lambda: self.change(lambda: store.own_keys(
-                [o for o in store.load().get("own", {}).get("list", []) if store.plain(o["key"]) != store.plain(e["key"])])))
+            def gone():
+                self.change(lambda: store.own_keys(
+                    [o for o in store.load().get("own", {}).get("list", []) if store.plain(o["key"]) != store.plain(e["key"])]))
+            small("\U000f0156", "Remove", lambda: confirm(cap, f"Remove {e['name']}?", "Remove", gone))
         elif kind == "fixed":
             cap.set_sensitive(False)
         else:

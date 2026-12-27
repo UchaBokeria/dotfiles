@@ -46,7 +46,7 @@ def keys() -> list[str]:
 def main(ssh, alias: str) -> int:
     pw = password_window()
     Gdk, GLib, Gtk = pw.Gdk, pw.GLib, pw.Gtk
-    from .kit import menu_css, pick
+    from .kit import confirm, menu_css, pick
 
     def more(t) -> str:
         return menu_css(t) + f"""
@@ -154,22 +154,10 @@ button.no {{ border-radius: 12px; }}
             wrong.set_visible(bool(text))
 
         def sure(over) -> None:
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            box.append(Gtk.Label(label=f"Delete {old['title'] or alias}?", css_classes=["sure"], xalign=0))
-            answers = Gtk.Box(homogeneous=True, spacing=6, margin_start=4, margin_end=4, margin_bottom=4)
-            pop = Gtk.Popover(child=box, has_arrow=False, position=Gtk.PositionType.TOP)
-            pop.set_parent(over)
-
-            def remove(*_):
+            def remove():
                 problem = ssh.delete(alias)
-                pop.popdown()
                 say(problem) if problem else app.quit()
-            for name, style, act in (("Cancel", "no", lambda *_: pop.popdown()), ("Delete", "yes", remove)):
-                button = Gtk.Button(label=name, css_classes=[style])
-                button.connect("clicked", act)
-                answers.append(button)
-            box.append(answers)
-            pop.popup()
+            confirm(over, f"Delete {old['title'] or alias}?", "Delete", remove)
 
         def save() -> None:
             new = {key: text.get_text().strip() for key, text in entries.items() if key != "password"}

@@ -1,11 +1,14 @@
-"""Two small things over everything else, drawn by the process of the menus.
+"""Small things over everything else, drawn by the process of the menus.
 
 spot: a short menu where the click was.   {"title", "items": [{"glyph", "name", "value", "danger", "sure"}]}
+sure: one question there; ends with 0 for yes. {"title", "about", "yes"}
+form: fields in the middle; gives them as JSON.  {"title", "about", "yes", "fields": [{"key", "name", "hint", "value", "must"}]}
 card: a picture or a secret in the middle.  {"title", "about", "picture" (PNG, base64), "secret"}
 """
 from __future__ import annotations
 
 import base64
+import json
 
 import gi
 
@@ -15,9 +18,9 @@ gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 
-from .kit import glyph, pick  # noqa: E402
+from .kit import answers, glyph, pick  # noqa: E402
 
-KINDS = ("spot", "card")
+KINDS = ("spot", "sure", "form", "card")
 
 
 def css(t) -> str:
@@ -31,6 +34,13 @@ def css(t) -> str:
 .spot.big .name {{ font-size: {t.size(19)}; font-weight: 700; }}
 .spot.big .sub {{ color: {t.muted.css}; }}
 .spot .paper {{ background: #ffffff; border-radius: 18px; padding: 14px; }}
+.spot .label {{ font-size: {t.size(13)}; font-weight: 600; color: {t.muted.css}; margin: 0 4px 5px 4px; }}
+.spot .entry {{ background: {t.sunken_deep.css}; color: {t.fg.css}; border-radius: 12px; padding: 7px 14px; min-height: 24px; min-width: 330px;
+                box-shadow: inset 0 0 0 1px {t.edge.css}; transition: box-shadow 200ms; }}
+.spot .entry:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.spot .entry.wrong {{ box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
+.spot .entry placeholder {{ color: {t.faint.css}; }}
+.spot .yes.good {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
 .spot .secret {{ background: {t.sunken_deep.css}; border-radius: 999px; padding: 5px 6px 5px 18px; box-shadow: inset 0 0 0 1px {t.edge.css};
                  font-family: {t.font_mono}; font-size: {t.size(15)}; }}
 """
@@ -52,11 +62,11 @@ class Spot(Gtk.Window):
         whole = Gtk.Box()
         whole.append(self.box)
         self.set_child(whole)
-        if asked["layout"] == "card":
-            self.card()
+        if asked["layout"] in ("card", "form"):
+            self.card() if asked["layout"] == "card" else self.form()
             self.box.set_hexpand(True)
         else:
-            self.lines()
+            self.lines() if asked["layout"] == "spot" else self.question(asked["title"], asked.get("about", ""), asked.get("yes", "Yes"), "yes")
             self.place()
         away = Gtk.GestureClick(button=0)
         away.connect("released", self.outside)
@@ -101,22 +111,55 @@ class Spot(Gtk.Window):
             return
         while child := self.box.get_first_child():
             self.box.remove(child)
-        self.box.append(Gtk.Label(label=one["sure"], css_classes=["sure"], wrap=True, max_width_chars=26, xalign=0))
-        answers = Gtk.Box(homogeneous=True, spacing=6, margin_top=8, margin_start=4, margin_end=4, margin_bottom=4)
-        for title, name, act in (("Cancel", "no", lambda: self.answer(1)), (one.get("yes", one["name"]), "yes", lambda: self.answer(0, one["value"]))):
-            button = Gtk.Button(label=title, css_classes=[name])
-            button.connect("clicked", lambda _b, a=act: a())
-            answers.append(button)
-        self.box.append(answers)
-        answers.get_first_child().grab_focus()
+        self.question(one["sure"], "", one.get("yes", one["name"]), one["value"])
 
-    # ---- a card ----------------------------------------------------------------
-    def card(self) -> None:
+    def question(self, words: str, about: str, yes: str, value: str) -> None:
+        self.box.append(Gtk.Label(label=words, css_classes=["sure"], wrap=True, max_width_chars=26, xalign=0))
+        if about:
+            self.box.append(Gtk.Label(label=about, css_classes=["top"], wrap=True, max_width_chars=34, xalign=0))
+        buttons = answers(yes, lambda: self.answer(0, value), lambda: self.answer(1))
+        self.box.append(buttons)
+        buttons.get_first_child().grab_focus()
+
+    # ---- a form ----------------------------------------------------------------
+    def form(self) -> None:
+        self.head()
+        fields = []
+
+        def done(*_) -> None:
+            missing = [text for one, text in fields if one.get("must") and not text.get_text().strip()]
+            for _one, text in fields:
+                (text.add_css_class if text in missing else text.remove_css_class)("wrong")
+            if missing:
+                missing[0].grab_focus()
+            else:
+                self.answer(0, json.dumps({one["key"]: text.get_text().strip() for one, text in fields}))
+        for one in self.asked.get("fields", []):
+            part = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            part.append(Gtk.Label(label=one["name"], css_classes=["label"], xalign=0))
+            text = Gtk.Text(css_classes=["entry"], text=one.get("value", ""), placeholder_text=one.get("hint", ""))
+            text.connect("activate", done)
+            part.append(text)
+            self.box.append(part)
+            fields.append((one, text))
+        buttons = answers(self.asked.get("yes", "Save"), done, lambda: self.answer(1))
+        buttons.get_last_child().add_css_class("good")
+        self.box.append(buttons)
+        if fields:
+            fields[0][1].grab_focus()
+
+    def head(self) -> None:
         self.box.add_css_class("big")
         self.box.set_spacing(14)
         self.box.set_halign(Gtk.Align.CENTER)
         self.box.set_valign(Gtk.Align.CENTER)
         self.box.append(Gtk.Label(label=self.asked.get("title", ""), css_classes=["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=30))
+        if self.asked["layout"] == "form" and self.asked.get("about"):
+            self.box.append(Gtk.Label(label=self.asked["about"], css_classes=["sub"], justify=Gtk.Justification.CENTER, wrap=True, max_width_chars=44))
+
+    # ---- a card ----------------------------------------------------------------
+    def card(self) -> None:
+        self.head()
         if self.asked.get("picture"):
             texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(base64.b64decode(self.asked["picture"])))
             picture = Gtk.Picture(paintable=texture, content_fit=Gtk.ContentFit.CONTAIN)
@@ -151,7 +194,7 @@ class Spot(Gtk.Window):
         if key == Gdk.KEY_Escape:
             self.answer(1)
             return True
-        if key in (Gdk.KEY_Down, Gdk.KEY_Up, Gdk.KEY_j, Gdk.KEY_k):
+        if self.asked["layout"] != "form" and key in (Gdk.KEY_Down, Gdk.KEY_Up, Gdk.KEY_j, Gdk.KEY_k):
             self.child_focus(Gtk.DirectionType.TAB_FORWARD if key in (Gdk.KEY_Down, Gdk.KEY_j) else Gtk.DirectionType.TAB_BACKWARD)
             return True
         return False

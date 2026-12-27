@@ -3,7 +3,7 @@
 
     blackwall-launch grid                        every app, full screen (SUPER+R)
     blackwall-launch list -show filebrowser [-filebrowser-directory DIR]   (SUPER+F)
-    JSON | blackwall-launch spot|card            a small menu at the pointer, or a card (settings/blackwall_settings/spot.py)
+    JSON | blackwall-launch spot|sure|form|card  a small menu, a question, a form, a card (settings/blackwall_settings/spot.py)
     ... | blackwall-launch compact -dmenu -p "pick"      as a dmenu
     blackwall-launch --serve                     the process that draws them
 
@@ -79,9 +79,9 @@ def main() -> int:
     argv = sys.argv[1:]
     if argv == ["--serve"]:
         return serve()
-    if argv[:1] in (["spot"], ["card"]):
+    if argv[:1] in (["spot"], ["card"], ["sure"], ["form"]):
         asked = json.loads(sys.stdin.read()) | {"layout": argv[0]}
-        if argv[0] == "spot":
+        if argv[0] in ("spot", "sure"):
             asked["at"] = pointer()
         said = call(asked)
         if said and said["text"]:

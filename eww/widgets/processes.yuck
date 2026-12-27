@@ -3,7 +3,6 @@
 (defvar proc_sort "cpu")
 (defvar proc_down true)
 ;; The program whose ending waits for a second click.
-(defvar proc_arm "")
 
 (defpoll processes
   :initial `{"ready":false,"cpu":0,"cores":[],"heat":0,"mem":0,"used":"","total":"","many":0,"list":[]}`
@@ -24,17 +23,15 @@
     (box :class "user-picture" :valign "center" :style "background-image: url('${one.icon}');")
     (box :orientation "v" :space-evenly false :spacing 1 :width 172 :valign "center"
       (label :class "cc-name" :xalign 0 :limit-width 24 :text {one.name})
-      (label :class "cc-about" :xalign 0 :text {proc_arm == one.name ? "End it now?" : one.about}))
+      (label :class "cc-about" :xalign 0 :text {one.about}))
     (box :hexpand true :valign "center"
       (progress :class "user-bar" :value {one.bar} :orientation "h" :hexpand true :valign "center"))
     (label :class "proc-number num" :width 58 :xalign 1 :text "${one.cpu < 10 ? one.cpu : round(one.cpu, 0)}%")
     (label :class "proc-number num ${one.mem > 2000 ? "much" : ""}" :width 66 :xalign 1 :text {one.mem >= 1000 ? "${round(one.mem / 1000, 1)} GB" : "${one.mem} MB"})
-    (box :orientation "h" :space-evenly false :spacing 5 :width 72 :halign "end" :valign "center"
-      (for act in {!one.mine ? [] : proc_arm == one.name
-                   ? [{"icon": "󰄬", "tip": "Yes, end it", "do": "~/.config/.dotfiles/blackwall/scripts/blackwall-power end ${one.arg} & eww update proc_arm='' &", "danger": true},
-                      {"icon": "󰅖", "tip": "Leave it running", "do": "eww update proc_arm=''", "danger": false}]
-                   : [{"icon": "󰅖", "tip": "End this program", "do": "eww update proc_arm=${one.arg}", "danger": false}]}
-        (round_btn :small true :icon {act.icon} :tip {act.tip} :danger {act.danger} :onclick {act.do})))))
+    (box :orientation "h" :space-evenly false :spacing 5 :width 34 :halign "end" :valign "center"
+      (for _ in {one.mine ? [1] : []}
+        (round_btn :small true :icon "󰅖" :tip "End this program"
+                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power end-ask ${one.arg} &")))))
 
 (defwidget processes_page [back]
   (box :class "wide-page" :orientation "v" :space-evenly false :spacing 12

@@ -79,7 +79,10 @@ case "$action" in
         refresh bt; clear_busy
         ;;
     bt-forget)
-        busy "bt:$1"; "$EWW" update bt_arm="" >/dev/null 2>&1
+        name="$(timeout 5 bluetoothctl info "$1" 2>/dev/null | sed -n 's/^\tName: //p')"
+        jq -n --arg n "${name:-this device}" '{title: "Remove \($n)?", about: "It has to be paired again to be used", yes: "Remove"}' |
+            "$(dirname "$NET")/blackwall-launch" sure >/dev/null || exit 0
+        busy "bt:$1"
         if timeout 10 bluetoothctl remove "$1" >/dev/null 2>&1; then
             notify-send -a blackwall "bluetooth" "removed"
         else

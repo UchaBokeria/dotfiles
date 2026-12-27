@@ -5,7 +5,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 EASE = "cubic-bezier(0.32, 0.72, 0, 1)"
 
@@ -69,6 +69,29 @@ popover > arrow {{ background: transparent; border: none; }}
 .no {{ background: {t.raised_hi.css}; color: {t.fg.css}; }}
 .yes {{ background: {t.bad.css}; color: #fff; }}
 """
+
+
+def answers(yes: str, sure, cancel) -> Gtk.Box:
+    """Cancel and the deed, always in this order; Cancel has the focus."""
+    box = Gtk.Box(homogeneous=True, spacing=6, margin_top=8, margin_start=4, margin_end=4, margin_bottom=4)
+    for title, style, act in (("Cancel", "no", cancel), (yes, "yes", sure)):
+        button = Gtk.Button(label=title, css_classes=[style])
+        button.connect("clicked", lambda _b, a=act: a())
+        box.append(button)
+    return box
+
+
+def confirm(beside: Gtk.Widget, question: str, yes: str, act) -> None:
+    """Asks once more, right at the button that was pressed."""
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    box.append(Gtk.Label(label=question, css_classes=["sure"], xalign=0, wrap=True, max_width_chars=32))
+    pop = Gtk.Popover(child=box, has_arrow=False, position=Gtk.PositionType.TOP)
+    pop.set_parent(beside)
+    pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+    buttons = answers(yes, lambda: (pop.popdown(), act()), pop.popdown)
+    box.append(buttons)
+    pop.popup()
+    buttons.get_first_child().grab_focus()
 
 
 def glyph(sign: str) -> Gtk.Label:

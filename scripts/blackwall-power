@@ -679,6 +679,12 @@ def end(title: str) -> bool:
     return True
 
 
+def end_asked(title: str) -> bool:
+    asked = {"title": f"End {title}?", "about": "What is not saved in it is lost", "yes": "End it"}
+    said = subprocess.run([str(BW / "scripts/blackwall-launch"), "sure"], input=json.dumps(asked), text=True, capture_output=True)
+    return said.returncode == 0 and end(title)
+
+
 def csv(path: Path) -> list[list[str]]:
     try:
         rows = [line.split(",") for line in path.read_text().splitlines()]
@@ -1057,6 +1063,8 @@ def main(argv: list[str]) -> int:
         print(json.dumps(shown_users(users())))
     elif what == "processes":
         print(json.dumps(processes()))
+    elif what == "end-ask" and arg:
+        return 0 if end_asked(" ".join(argv[1:])) else 1
     elif what == "end" and arg:
         return 0 if end(" ".join(argv[1:])) else 1
     else:

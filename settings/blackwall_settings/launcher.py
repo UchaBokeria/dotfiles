@@ -1153,9 +1153,9 @@ class Server(Gtk.Application):
             old = self.menu.asked
             self.menu.answer(1)
             # The same key again closes the menu.
-            if not asked.get("dmenu") and old.get("layout") == asked.get("layout") and old.get("show") == asked.get("show"):
+            if not asked.get("dmenu") and old.get("layout") == asked.get("layout") and (old.get("show"), old.get("title")) == (asked.get("show"), asked.get("title")):
                 return reply(1, "")
-        menu = self.menu = (Spot if asked.get("layout") in ("spot", "card") else Menu)(self, asked, reply)
+        menu = self.menu = (Spot if asked.get("layout") in spot.KINDS else Menu)(self, asked, reply)
         menu.present()
         # Nobody left to answer: a menu does not outlive the program that asked.
         GLib.timeout_add(500, lambda: self.orphan(menu, line))

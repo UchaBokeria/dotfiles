@@ -341,10 +341,15 @@ def app_id(url: str) -> str:
 
 
 def webapp(url: str, name: str = "") -> None:
+    named = False
     if not url:
-        url = run(LAUNCH, "compact", "-dmenu", "-p", "address of the website", input="").stdout.strip()
-        if not url:
+        asked = {"title": "Website as an app", "about": "It gets a window and a place among the programs", "yes": "Add",
+                 "fields": [{"key": "url", "name": "Address", "hint": "example.com", "must": True}, {"key": "name", "name": "Name", "hint": "Its own, when left empty"}]}
+        said = run(Path(__file__).resolve().parent / "blackwall-launch", "form", input=json.dumps(asked)).stdout.strip()
+        if not said:
             return
+        url, name = json.loads(said)["url"], json.loads(said)["name"]
+        named = True
     url = url if "://" in url else "https://" + url
     part = urllib.parse.urlsplit(url)
     if part.scheme not in ("http", "https") or not part.hostname or re.search(r"[\s\"'`$\\%<>]", url):
@@ -356,7 +361,7 @@ def webapp(url: str, name: str = "") -> None:
         pass
     if not name:
         short = re.split(r"\s[|–—-]\s", page.title)[0][:30] or part.hostname.removeprefix("www.").split(".")[0].capitalize()
-        name = pick("name", [short], "-theme-str", "listview { lines: 1; }") if not sys.stdin.isatty() else short
+        name = pick("name", [short], "-theme-str", "listview { lines: 1; }") if not (named or sys.stdin.isatty()) else short
         if not name:
             return
     name = re.sub(r"[^\w .&+-]", "", name).strip() or part.hostname
