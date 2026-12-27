@@ -349,7 +349,9 @@ Recorded so they are not rediscovered the hard way:
   `ok`; the error only shows in `hyprctl configerrors`.
 - A window's own preferred size is bounded by the size the compositor already
   forced on it, so asking it echoes that back and nothing ever grows. Measure
-  the child, and resize with `hyprctl dispatch resizewindowpixel`.
+  the child, and resize with `hyprctl dispatch
+  'hl.dsp.window.resize({...})'` (the Lua config takes Lua, not the old
+  dispatcher names).
 - A `ScrolledWindow` reports almost no natural height unless
   `set_propagate_natural_height(True)` is set, so a window sized from its
   content never grows with the transcript.
