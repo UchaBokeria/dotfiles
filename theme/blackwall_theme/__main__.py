@@ -16,6 +16,7 @@ re-themes the whole rice in one pass.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -24,7 +25,7 @@ from pathlib import Path
 from .emit import (gtk, hypr, hyprlua, plain, plaincolours, qt, rasi, scss,
                    spicetify, swaync, wa)
 from .explain import explain
-from .palette import _from_mapping, load, load_backdrop
+from .palette import HANDOFF, _from_mapping, load, load_backdrop
 from .tokens import build
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -183,6 +184,9 @@ def main(argv: list[str] | None = None) -> int:
                              "(default: the current wallpaper)")
     parser.add_argument("--explain", nargs="?", const="", metavar="IMAGE",
                         help="show contrast before and after repair, and stop")
+    parser.add_argument("--derive", metavar="IMAGE",
+                        help="write the palette of a picture that wallust itself "
+                             "refuses (setwall's last try), and stop")
     parser.add_argument("--out", type=Path, default=None,
                         help="write every target under this directory instead")
     parser.add_argument("-q", "--quiet", action="store_true")
@@ -197,6 +201,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         return check()
+
+    if args.derive:
+        from .wallust import derive
+
+        data = derive(Path(args.derive).expanduser().resolve())
+        if data is None:
+            return 1
+        HANDOFF.parent.mkdir(parents=True, exist_ok=True)
+        HANDOFF.write_text(json.dumps(data, indent=2) + "\n")
+        return 0
 
     if args.explain is not None:
         if args.explain:

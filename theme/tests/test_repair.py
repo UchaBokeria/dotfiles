@@ -366,3 +366,13 @@ class TestCli:
         code = [l for l in body.splitlines() if not l.lstrip().startswith("#")]
         runs = [l for l in code if "wallust run" in l]
         assert runs and all("--skip-sequences" in l for l in runs), runs
+
+
+@pytest.mark.skipif(not (shutil.which("wallust") and shutil.which("magick")), reason="needs wallust and magick")
+@pytest.mark.parametrize("colour", ["#fff6d8", "#7a0010", "#ffffff", "#000000", "#00ff80"])
+def test_a_picture_of_one_colour_still_gets_a_palette(tmp_path, colour):
+    from blackwall_theme.wallust import derive
+
+    image = tmp_path / "flat.png"
+    subprocess.run(["magick", "-size", "640x360", f"xc:{colour}", str(image)], check=True)
+    assert derive(image)
