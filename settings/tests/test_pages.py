@@ -1,4 +1,10 @@
 """What the pages offer, from answers that are given here."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "settings"), str(ROOT / "theme")]
+
 
 def test_the_vpn_page_offers_what_the_panel_does(monkeypatch):
     from blackwall_settings import pages as P

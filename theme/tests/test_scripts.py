@@ -53,6 +53,7 @@ NOT_ON_PATH = {
     "blackwall-bar-workspaces",
     # Imported by blackwall-notify and blackwall-quiet, not run.
     "blackwall_glyphs.py",
+    "blackwall_sensors.py",
 }
 
 
