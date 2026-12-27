@@ -11,6 +11,12 @@
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
       label)))
 
+;; A temperature, or the fans. What is not there says so instead of 0.
+(defwidget heat_cell [label value ?hot]
+  (box :orientation "v" :space-evenly false :spacing 1
+    (label :class "heat-value num ${hot ? "hot" : ""}" :xalign 0 :text value)
+    (label :class "stat-label" :xalign 0 :text label)))
+
 ;; The one that matters most, so it is the size of a button, not of a word.
 (defwidget power_mode [value icon label about tip]
   (eventbox :cursor "hand2" :hexpand true :tooltip tip :onrightclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings perf &"
@@ -84,6 +90,16 @@
         (power_choice :value "80"   :label "80%"  :current {power.battery.limit} :command "charge" :tip "Best for most days")
         (power_choice :value "100"  :label "100%" :current {power.battery.limit} :command "charge" :tip "Always full: the longest day, but the battery ages faster")
         (power_choice :value "full" :label "Full once" :current "" :command "charge" :tip "Fill it completely this one time, then the limit is back")))
+
+    (eventbox :cursor "hand2"
+      (button :class "cc-card press" :tooltip "Every sensor, live" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings sensors &"
+        (box :orientation "h" :space-evenly false :spacing 4
+          (box :orientation "h" :space-evenly true :hexpand true
+            (heat_cell :label "Processor" :value "${power.heat.cpu}°" :hot {power.heat.cpu >= 90})
+            (heat_cell :label "Graphics" :value {power.heat.gpu > 0 ? "${power.heat.gpu}°" : "–"} :hot {power.heat.gpu >= 90})
+            (heat_cell :label "SSD" :value {power.heat.ssd > 0 ? "${power.heat.ssd}°" : "–"} :hot {power.heat.ssd >= 75})
+            (heat_cell :label {power.heat.fan > 0 ? "Fans, rpm" : "Fans"} :value {power.heat.fan > 0 ? power.heat.fan : "Off"}))
+          (label :class "arrow" :valign "center" :text "󰅂"))))
 
     ;; The whole card is a button to the full list.
     (eventbox :cursor "hand2"

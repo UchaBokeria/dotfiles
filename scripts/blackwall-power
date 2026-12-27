@@ -37,6 +37,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -53,6 +54,10 @@ IDLE = RUN / "idle"                      # the furthest idle step reached, until
 AUTOLOGIN = Path("/etc/sddm.conf.d/10-autologin.conf")
 REPO_WATCH = HOME / ".config/repo-watch/config.json"
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+import blackwall_sensors as sensors  # noqa: E402
+from blackwall_sensors import holders  # noqa: E402
+
 SUPPLIES = Path("/sys/class/power_supply")
 
 DEFAULTS = {"scale": 1.5, "refresh": "auto", "awake": False, "effects": "auto", "keys": "wallpaper", "keys_effect": "static"}
@@ -170,21 +175,6 @@ def rtx() -> dict:
     # not, so they are never what woke it.
     return {"present": True, "awake": awake,
             "holders": [h for h in holders() if h not in ("Hyprland", "Xorg", "Xwayland")] if awake else []}
-
-
-def holders(nodes: str = r"\d+|-uvm") -> list[str]:
-    """Programs with the card open. Reads /proc only, which never wakes it."""
-    found = set()
-    for proc in Path("/proc").glob("[0-9]*"):
-        try:
-            for fd in (proc / "fd").iterdir():
-                target = os.readlink(fd)
-                if re.fullmatch(rf"/dev/nvidia({nodes})", target):
-                    found.add(read(proc / "comm"))
-                    break
-        except OSError:
-            continue
-    return sorted(found - {""})
 
 
 # ---- screen ---------------------------------------------------------------
@@ -489,7 +479,7 @@ def status() -> dict:
     return {"rates": sorted(rates(screen)) if screen else [],
             "scales": [f"{s:g}" for s in scales(screen["width"], screen["height"])] if screen else [],
             "light": int(keyboard() or 0) if bat["present"] else 0,
-            "laptop": bat["present"], "battery": bat, "mode": mode(), "rtx": rtx(), "ai": ai(),
+            "laptop": bat["present"], "battery": bat, "heat": sensors.brief(), "mode": mode(), "rtx": rtx(), "ai": ai(),
             "scale": f"{float(conf['scale']):g}", "refresh": str(conf["refresh"]),
             "effects": conf["effects"], "keys_effect": conf["keys_effect"], "windows": windows(), "keys": conf["keys"],
             "awake": bool(conf["awake"]), "autologin": AUTOLOGIN.exists(),
@@ -623,7 +613,6 @@ def users(wait: float = 0.6) -> list[dict]:
 
     The share is of the whole processor, not of one core: 100 is a machine with
     nothing left. Memory leaves out what programs share with each other."""
-    sys.path.insert(0, str(REPO / "scripts"))
     first, began = sample(), time.monotonic()
     time.sleep(wait)
     now, me = sample(), os.getuid()
@@ -850,6 +839,59 @@ def catch_up(on_battery_for: float) -> None:
         idle("sleep")
 
 
+# ---- alarms ---------------------------------------------------------------
+ALARM_EVERY = 10        # seconds between two looks
+ALARM_LASTS = 20        # seconds it has to last: a short peak is what the fans are for
+ALARM_AGAIN = 1800      # seconds until the same thing is said again
+
+
+def biggest() -> str:
+    """The programs with the most memory, for somebody who has to close one."""
+    per: dict[str, int] = {}
+    for pid, (name, _ticks, memory, kernel) in sample().items():
+        title = called(pid, name, kernel)[0]
+        per[title] = per.get(title, 0) + memory
+    return ", ".join(f"{name} {size / 1e9:.1f} GB" for name, size in sorted(per.items(), key=lambda one: -one[1])[:3])
+
+
+class Alarms:
+    """Too hot, or nearly out of memory: said once, and it stays until it is read."""
+
+    def __init__(self):
+        self.since: dict[str, float] = {}
+        self.told: dict[str, float] = {}
+
+    def look(self, now: float, found: list[dict]) -> list[dict]:
+        """What has to be said now. `found` is what sensors.critical() saw."""
+        here = {one["key"] for one in found}
+        self.since = {key: at for key, at in self.since.items() if key in here}
+        out = []
+        for one in found:
+            since = self.since.setdefault(one["key"], now)
+            lasts = 0 if one["key"] == "memory" else ALARM_LASTS
+            if now - since >= lasts and now - self.told.get(one["key"], -ALARM_AGAIN) >= ALARM_AGAIN:
+                self.told[one["key"]] = now
+                out.append(one)
+        return out
+
+
+def alarm(one: dict) -> None:
+    """It stays until it is closed. In Do Not Disturb only the name Alarm gets through, see blackwall-quiet."""
+    body = one["body"] if one["key"] != "memory" else f"Close something before Linux does. The largest: {biggest()}"
+    run("notify-send", "-a", "Alarm", "-u", "critical", "-t", "0", "-h", f"string:x-canonical-private-synchronous:alarm-{one['key']}", one["title"], body)
+
+
+def keep_looking() -> None:
+    alarms = Alarms()
+    while True:
+        try:
+            for one in alarms.look(time.monotonic(), sensors.critical()):
+                alarm(one)
+        except Exception as problem:            # noqa: BLE001 - the next look may work; the daemon must go on
+            print(f"alarms: {problem}", file=sys.stderr)
+        time.sleep(ALARM_EVERY)
+
+
 # ---- daemon ---------------------------------------------------------------
 
 def notify(title: str, body: str, urgent: bool = False) -> None:
@@ -943,15 +985,14 @@ def hold_switches(held: tuple[str, subprocess.Popen | None]) -> tuple[str, subpr
 
 
 def watch_desktop() -> int:
-    """Without a battery only the power button is left to look after."""
+    """Without a battery the power button and the alarms are left to look after."""
     write(WATCH_PID, str(os.getpid()))
     signal.signal(signal.SIGUSR1, lambda *_: None)
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+    threading.Thread(target=keep_looking, daemon=True).start()
     held, events = ("", None), event_socket()
     while events:
         held = hold_switches(held)
-        if not held[0]:
-            return 0
         while not signal.sigtimedwait({signal.SIGUSR1}, 5):
             if select.select([events], [], [], 0)[0] and not events.recv(1 << 20):
                 return 0
@@ -968,6 +1009,7 @@ def watch() -> int:
     signal.signal(signal.SIGUSR1, lambda *_: None)
     keep_awake, switches = None, ("", None)
     run("pkill", "-xf", " ".join(INHIBIT) + " .*")      # left by an earlier version
+    threading.Thread(target=keep_looking, daemon=True).start()
     apply_screen()
     apply_effects()
     monitor = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=power_supply"],

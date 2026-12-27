@@ -994,6 +994,17 @@ with Allow (click it) and Cancel, so no program becomes root just because you si
 The password always works too; over ssh, with the lid closed and for the disk
 after a restart it is the only way.
 
+### Heat, fans and alarms
+
+The battery panel shows the processor, graphics, SSD and fans; a click opens Settings,
+Sensors: everything the machine measures, live, with the lowest and highest since it was
+opened. The RTX shows up only while something uses it.
+
+A message that stays until it is closed, also in Do Not Disturb: processor or Radeon at
+97 °C for 20 seconds (their limit is 100), RTX at 87 °C (it slows down at 89, switches off
+at 92), less than 7% of the memory left. The same one comes again after half an hour at the
+earliest.
+
 ### Network
 
 Every row is a control, not a readout.
@@ -1260,7 +1271,7 @@ A reminder that is due is a card at the bottom right, and stays in the notificat
 Under the text field: **Alarm** rings until it is stopped, also in Do Not Disturb, with
 the bell, a Spotify song (the one playing, or a copied link) or a music file; without it,
 the card stays until it is answered, or goes away by itself. In Do Not Disturb a plain
-reminder is only in the list. The **Pick** chip has a month and two wheels for any day and time (typing the numbers works too). "Choose a song in Spotify" goes there and takes the song you play. The ✕ on a line, or a right click, removes one; Undo or Ctrl+Z brings it back.
+reminder is only in the list. The **Pick** chip has a month and two wheels for any day and time (typing the numbers works too). "Choose from Spotify" opens a page with Spotify's own search and what you played and liked; a click takes the song.
 
 A click on the notification of a screenshot opens it for drawing.
 

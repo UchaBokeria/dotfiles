@@ -78,6 +78,9 @@ DURATIONS = {"15m": 900, "1h": 3600, "1d": 86400, "forever": 0}
 #: like the per-app rules: that namespace is what `silenced` and the settings
 #: panel list, and this is not an application you muted.
 DND_RULE = "blackwall-dnd"
+#: Everything but the alarms of blackwall-power: too hot, out of memory. Those cannot wait.
+#: `.+` because swaync takes an empty match for none.
+DND_MUTES = {"state": "muted", "urgency": ".*", "app-name": "^(?!Alarm$).+"}
 #: Reminders draw their own card; the list keeps them, without a second popup.
 CARD_RULE = "blackwall-reminder"
 
@@ -532,6 +535,8 @@ def dnd_sync(want: bool | None = None) -> bool:
     "disturbed do-not-disturb" happens. A `muted` visibility rule is applied
     when the notification is parsed, before that bypass is consulted, so it
     silences every urgency while still putting the notification in the centre.
+    Only `Alarm` gets through, the name blackwall-power gives to a machine that
+    is too hot or out of memory.
 
     Only ever touches this one key, and only rewrites the file when the value
     is actually changing: `save_config` reloads swaync's whole config, and
@@ -549,7 +554,7 @@ def dnd_sync(want: bool | None = None) -> bool:
         before = dict(rules)
         rules.setdefault(CARD_RULE, {"state": "muted", "app-name": "^reminder$"})
         if dnd_wanted() if want is None else want:
-            rules[DND_RULE] = {"state": "muted", "urgency": ".*"}
+            rules[DND_RULE] = dict(DND_MUTES)
         else:
             rules.pop(DND_RULE, None)
         if rules == before:

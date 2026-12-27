@@ -309,6 +309,10 @@ for class, title in pairs({ ["org\\.pulseaudio\\.pavucontrol"] = ".*", ["blueman
         tag = "+hyprglass_enabled", opacity = "0.88 0.84" })
 end
 
+-- Spotify paints solid too, and with a dark wallpaper its colours alone hardly
+-- show that it belongs here. A little less see-through: it is full of covers.
+hl.window_rule({ match = { class = "^([Ss]potify)$" }, tag = "+hyprglass_enabled", opacity = "0.90 0.86" })
+
 -- Refraction over a playing video is GPU for nothing.
 hl.window_rule({ match = { class = "^(mpv|vlc|io.github.diegopvlk.Cine|org.gnome.gthumb)$" }, tag = "+hyprglass_disabled" })
 

@@ -23,7 +23,7 @@ from blackwall_theme.tokens import build as tokens  # noqa: E402
 
 from . import pages as P  # noqa: E402
 from .kit import confirm, glide, menu_css, strip, tone  # noqa: E402
-from . import programs, store  # noqa: E402
+from . import programs, sensors, store  # noqa: E402
 
 APP = "dev.blackwall.settings"
 PANELS = Path(__file__).resolve().parents[2] / "scripts/blackwall-panels"
@@ -136,7 +136,7 @@ progressbar progress {{ min-width: 2px; background: {t.accent.css}; border: none
 scrollbar {{ background: transparent; border: none; }}
 scrollbar slider {{ background: {t.edge.css}; border: none; border-radius: 999px; min-width: 5px; }}
 tooltip {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: {t.r_md}; }}
-""" + programs.css(t)
+""" + programs.css(t) + sensors.css(t)
 
 
 def label(text: str, *classes, **more) -> Gtk.Label:

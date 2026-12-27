@@ -98,7 +98,7 @@ def test_dnd_sync_adds_a_muted_rule_covering_every_urgency(env):
     r = run(env, "dnd-sync")
     assert r.returncode == 0
     assert live_rules(env)["blackwall-dnd"] == {
-        "state": "muted", "urgency": ".*",
+        "state": "muted", "urgency": ".*", "app-name": "^(?!Alarm$).+",
     }
 
 
@@ -107,7 +107,7 @@ def test_dnd_sync_removes_only_its_own_rule(env):
     (cfg / "swaync").mkdir(parents=True)
     (cfg / "swaync" / "config.json").write_text(json.dumps({
         "notification-visibility": {
-            "blackwall-dnd": {"state": "muted", "urgency": ".*"},
+            "blackwall-dnd": {"state": "muted", "urgency": ".*", "app-name": "^(?!Alarm$).+"},
             "bw-slack": {"state": "muted", "app-name": "slack"},
         }
     }))

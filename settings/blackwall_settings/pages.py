@@ -50,7 +50,7 @@ class Page:
 NEW_TAB = ("/etc/opt/chrome/policies/managed/blackwall-newtab.json", "/etc/brave/policies/managed/blackwall-newtab.json")
 #: The coloured picture of a page, blackwall-NAME; `icon` is the plain sign for those who switch pictures off.
 PICTURES = {"look": "look", "display": "display", "windows": "window", "input": "mouse", "keys": "keyboard", "perf": "speed", "power": "battery",
-            "net": "wifi", "sound": "sound", "voice": "microphone", "notify": "bell", "apps": "apps", "clock": "clock", "start": "login", "all": "services"}
+            "net": "wifi", "sound": "sound", "voice": "microphone", "notify": "bell", "apps": "apps", "clock": "clock", "start": "login", "sensors": "heat", "all": "services"}
 
 
 def pictures() -> bool:
@@ -459,6 +459,18 @@ def every_key(window):
     return Keys(window)
 
 
+def every_sensor(window):
+    from .sensors import Sensors
+    return Sensors(window)
+
+
+def to_sensors() -> None:
+    """Never called: a button whose work has a page opens that page."""
+
+
+to_sensors.page = "sensors"
+
+
 def shortcut_groups() -> list[tuple[str, list["Row"]]]:
     groups: dict[str, list[Row]] = {}
     for group, key, name in store.shortcuts():
@@ -698,6 +710,9 @@ def build(laptop: bool) -> list[Page]:
                     options=[("both", "Both ways"), ("send", "Send"), ("receive", "Receive"), ("off", "Off")]),
             ]),
         ]),
+        Page("sensors", "\U000f050f", "Sensors", [
+            ("", [Row("button", "Temperatures, fans and power", "Every sensor of this machine, live", options="Open", set=to_sensors,
+                      words="heat hot warm temperature cpu gpu ssd rpm watts load memory hwinfo monitor speed")])], whole=every_sensor),
         Page("all", "\U000f0493", "Everything else", []),
     ]
     if laptop:
