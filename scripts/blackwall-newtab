@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""The new tab page of Chrome and Brave, in the colours of the rice.
+
+    blackwall-newtab            draw it again (wallpaper changes and the login do this)
+    blackwall-newtab on|off     use it, or go back to the browsers' own page (asks for the password)
+    blackwall-newtab status
+
+The browsers are told where it is by a policy, the only way without an extension.
+"""
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "theme"))
+from blackwall_theme.emit import newtab  # noqa: E402
+from blackwall_theme.palette import load  # noqa: E402
+from blackwall_theme.tokens import build  # noqa: E402
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
+HERE = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "blackwall/newtab"
+BROWSERS = {     # name: (its profile, where it reads policies)
+    "chrome": (CONFIG / "google-chrome/Default", Path("/etc/opt/chrome/policies/managed/blackwall-newtab.json")),
+    "brave": (CONFIG / "BraveSoftware/Brave-Browser/Default", Path("/etc/brave/policies/managed/blackwall-newtab.json")),
+}
+
+
+def rows(file: Path, ask: str, *what) -> list:
+    """Out of a store the running browser holds locked; never written to."""
+    try:
+        with sqlite3.connect(f"{file.as_uri()}?immutable=1", uri=True) as store:
+            return store.execute(ask, what).fetchall()
+    except sqlite3.Error:
+        return []
+
+
+def short(url: str, title: str) -> str:
+    """The site's name, not that of the page that happened to be open: Claude, not "New session"."""
+    parts = re.sub(r"^www\.", "", urlsplit(url).hostname or "").split(".")
+    if parts[-2:] == ["google", "com"] and len(parts) > 2:
+        return "Gmail" if parts[0] == "mail" else parts[0].capitalize()
+    main = parts[-3] if len(parts) > 2 and len(parts[-2]) <= 3 else parts[-2] if len(parts) > 1 else parts[0]
+    for piece in re.split(r"\s[-|·—–]\s|: ", title):
+        plain = re.sub(r"[^a-z0-9]", "", piece.lower())
+        if plain and len(piece) <= 18 and (plain in main or main in plain):
+            return piece.strip()
+    return main.capitalize()
+
+
+def sites(profile: Path, count: int = 8) -> list[tuple[str, str, bytes]]:
+    try:
+        if json.loads((profile / "Preferences").read_text()).get("ntp", {}).get("shortcust_visible") is False:
+            return []           # switched off in the browser itself
+    except (OSError, ValueError):
+        return []
+    found, seen = [], set()
+    for url, title in rows(profile / "Top Sites", "select url, title from top_sites order by url_rank"):
+        host = urlsplit(url).netloc
+        if not url.startswith(("https://", "http://")) or host in seen:
+            continue
+        seen.add(host)
+        icon = rows(profile / "Favicons", "select b.image_data from icon_mapping m join favicon_bitmaps b on b.icon_id = m.icon_id "
+                    "where m.page_url = ? or m.page_url like ? order by b.width desc limit 1", url, f"{urlsplit(url).scheme}://{host}/%")
+        art = icon[0][0] if icon and icon[0][0] else b""
+        found.append((url, short(url, title), art if art.startswith(b"\x89PNG") else b""))
+    return found[:count]
+
+
+def picture() -> str:
+    try:
+        paper = Path((HOME / ".cache/last_wallpaper").read_text().strip())
+        # The name carries the wallpaper, so an open browser does not show the one before.
+        out = HERE / f"paper-{paper.stat().st_mtime_ns:x}-{abs(hash_of(str(paper))):x}.jpg"
+    except OSError:
+        return ""
+    if not out.exists():
+        done = subprocess.run(["magick", f"{paper}[0]", "-resize", "960x600^", "-gravity", "center", "-extent", "960x600",
+                               "-blur", "0x14", "-quality", "88", f"jpg:{out}"], capture_output=True, timeout=30)
+        if done.returncode or not out.exists():
+            return ""
+        for old in HERE.glob("paper-*.jpg"):
+            if old != out:
+                old.unlink()
+    return out.name
+
+
+def hash_of(text: str) -> int:
+    value = 0
+    for letter in text.encode():
+        value = (value * 131 + letter) & 0xFFFFFFFF
+    return value
+
+
+def draw() -> None:
+    HERE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tokens, behind = build(load()), picture()
+    for name, (profile, _policy) in BROWSERS.items():
+        out, new = HERE / f"{name}.html", HERE / f".{name}.new"
+        new.write_text(newtab.page(tokens, behind, sites(profile)))
+        new.chmod(0o600)
+        new.replace(out)
+
+
+def switch(on: bool) -> int:
+    draw()
+    steps = []
+    for name, (_profile, policy) in BROWSERS.items():
+        if on:
+            text = json.dumps({"NewTabPageLocation": (HERE / f"{name}.html").as_uri()})
+            steps.append(f"install -d -m 755 '{policy.parent}' && printf '%s\\n' '{text}' > '{policy}' && chmod 644 '{policy}'")
+        else:
+            steps.append(f"rm -f '{policy}'")
+    free = subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0
+    return subprocess.run([*(["sudo", "-n"] if free else ["pkexec"]), "sh", "-c", " && ".join(steps)]).returncode
+
+
+def is_on() -> bool:
+    return any(policy.exists() for _profile, policy in BROWSERS.values())
+
+
+if __name__ == "__main__":
+    what = sys.argv[1] if len(sys.argv) > 1 else "draw"
+    if what in ("on", "off"):
+        sys.exit(switch(what == "on"))
+    if what == "status":
+        print("on" if is_on() else "off")
+    elif what == "draw":
+        if is_on():
+            draw()
+    else:
+        print(__doc__.strip())
+        sys.exit(0 if what in ("-h", "--help") else 2)

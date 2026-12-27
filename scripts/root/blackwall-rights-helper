@@ -1,0 +1,81 @@
+#!/usr/bin/python3 -I
+"""One answer polkit gives by itself: rights-helper ACTION ask|never|free|usual
+
+Installed as /usr/local/lib/blackwall/rights-helper, owned by root, and run
+through pkexec, which shows the action and the answer and asks for the password.
+What was chosen before is read from the rules file itself, which only root can
+write: nothing a program can change without a password ever becomes a rule.
+"""
+import json
+import os
+import pwd
+import re
+import sys
+
+RULES = "/etc/polkit-1/rules.d/45-blackwall.rules"
+SAYS = {"ask": "AUTH_ADMIN", "never": "NO", "free": "YES"}
+# Free use of these is the same as being the administrator without a password.
+NEVER_FREE = ("org.freedesktop.policykit.", "org.freedesktop.systemd1.", "org.freedesktop.accounts.", "org.freedesktop.packagekit.",
+              "org.freedesktop.udisks2.", "org.freedesktop.machine1.", "org.freedesktop.portable1.", "org.freedesktop.sysext1.",
+              "org.freedesktop.login1.set-", "org.libvirt.", "org.archlinux.", "com.docker.")
+
+
+def read(text: str) -> dict[str, str]:
+    found = re.search(r"^var blackwall = (\{.*?\});$", text, re.S | re.M)
+    try:
+        kept = json.loads(found[1]) if found else {}
+    except ValueError:
+        kept = {}
+    return {k: v for k, v in kept.items() if named(k) and v in SAYS.values()}
+
+
+def named(action: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", action))
+
+
+def refused(action: str, how: str) -> str:
+    if not named(action) or how not in (*SAYS, "usual"):
+        return "That is not a right"
+    if how == "free" and action.lower().startswith(NEVER_FREE):
+        return "Without a password this would hand over the whole computer"
+    return ""
+
+
+def write(kept: dict[str, str], user: str) -> str:
+    """Names go in as JSON, so nothing in them can become a rule."""
+    return ("// Written by the System window: programs, one program, administrator rights.\n"
+            f"var blackwall = {json.dumps(dict(sorted(kept.items())), indent=1)};\n"
+            "polkit.addRule(function(action, subject) {\n"
+            "    if (!Object.prototype.hasOwnProperty.call(blackwall, action.id)) return;\n"
+            f"    if (subject.user != {json.dumps(user)} || !subject.local || !subject.active) return;\n"
+            "    return polkit.Result[blackwall[action.id]];\n"
+            "});\n")
+
+
+def main() -> int:
+    if len(sys.argv) != 3 or os.geteuid() != 0 or not os.environ.get("PKEXEC_UID", "").isdigit():
+        print("rights-helper ACTION ask|never|free|usual, through pkexec", file=sys.stderr)
+        return 2
+    action, how = sys.argv[1:]
+    if why := refused(action, how):
+        print(why, file=sys.stderr)
+        return 3
+    user = pwd.getpwuid(int(os.environ["PKEXEC_UID"])).pw_name
+    try:
+        with open(RULES) as file:
+            kept = read(file.read())
+    except FileNotFoundError:
+        kept = {}
+    kept.pop(action, None)
+    if how != "usual":
+        kept[action] = SAYS[how]
+    new = RULES + ".new"            # polkit reads only names that end in .rules
+    with open(new, "w") as file:
+        file.write(write(kept, user))
+    os.chmod(new, 0o644)
+    os.replace(new, RULES)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

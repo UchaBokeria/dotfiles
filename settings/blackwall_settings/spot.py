@@ -41,7 +41,8 @@ class Spot(Gtk.Window):
         super().__init__(application=app, css_classes=["menu"], decorated=False)
         self.asked, self.reply, self.answered = asked, reply, False
         Layer.init_for_window(self)
-        Layer.set_namespace(self, "bw_launcher")
+        # A card holds a password: its own name keeps it out of a shared screen (rules.lua).
+        Layer.set_namespace(self, "bw_secret" if asked.get("layout") == "card" else "bw_launcher")
         Layer.set_layer(self, Layer.Layer.OVERLAY)
         Layer.set_exclusive_zone(self, -1)
         Layer.set_keyboard_mode(self, Layer.KeyboardMode.EXCLUSIVE)
@@ -136,7 +137,8 @@ class Spot(Gtk.Window):
                 button.set_child(glyph("󰈉" if hidden else "󰈈"))
 
             def copy(button) -> None:
-                self.get_clipboard().set(secret)
+                hint = Gdk.ContentProvider.new_for_bytes("x-kde-passwordManagerHint", GLib.Bytes.new(b"secret"))
+                self.get_clipboard().set_content(Gdk.ContentProvider.new_union([hint, Gdk.ContentProvider.new_for_value(secret)]))
                 button.set_child(glyph("󰄬"))
             for sign, tip, act in (("󰈈", "Show or hide", look), ("󰆏", "Copy", copy)):
                 button = Gtk.Button(child=glyph(sign), css_classes=["tool"], tooltip_text=tip)

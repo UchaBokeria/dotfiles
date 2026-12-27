@@ -16,9 +16,8 @@ from xml.etree import ElementTree
 from . import defaults, store
 from .pages import Row, answer, notes, notes_set, NOTES
 
-RULES_FILE = "/etc/polkit-1/rules.d/45-blackwall.rules"
+HELPER = Path("/usr/local/lib/blackwall/rights-helper")
 #: What the owner can say about one action, in the words of polkit.
-SAYS = {"ask": "AUTH_ADMIN", "never": "NO", "free": "YES"}
 OPTIONS = [("usual", "As it comes"), ("ask", "Always ask the password"), ("free", "Without password"), ("never", "Never")]
 PLACES = [("", "As usual"), ("float", "Floating"), ("tile", "In the row"), ("max", "Maximized"), ("full", "Full screen")]
 STARTS = [("", "As usual"), ("float", "Floating"), ("row", "In the row"), ("max", "Maximized"), ("full", "Full screen")]
@@ -40,25 +39,14 @@ def usually(level: str) -> str:
     return {"yes": "Needs no password", "no": "Not allowed"}.get(level, "Asks the password" + (" once in a while" if level.endswith("_keep") else ""))
 
 
-def rules_text(chosen: dict[str, str], user: str) -> str:
-    """The rules file. Names go in as JSON, so nothing in them can become a rule."""
-    kept = {k: SAYS[v] for k, v in sorted(chosen.items()) if v in SAYS and re.fullmatch(r"[A-Za-z0-9._-]+", k)}
-    return ("// Written by the System window: programs, one program, administrator rights.\n"
-            f"var blackwall = {json.dumps(kept, indent=1)};\n"
-            "polkit.addRule(function(action, subject) {\n"
-            "    if (!Object.prototype.hasOwnProperty.call(blackwall, action.id)) return;\n"
-            f"    if (subject.user != {json.dumps(user)} || !subject.local || !subject.active) return;\n"
-            "    return polkit.Result[blackwall[action.id]];\n"
-            "});\n")
-
-
 def allow(action: str, how: str) -> tuple[bool, str]:
-    """polkit reads the file by itself; writing it asks for the password."""
-    chosen = {k: v for k, v in (store.load().get("rights") or {}).items() if v in SAYS} | {action: how}
-    done = subprocess.run(["pkexec", "tee", RULES_FILE], input=rules_text(chosen, os.environ.get("USER", "")), text=True, capture_output=True)
+    """The helper belongs to root and changes this one answer; asking for the password shows both."""
+    if not HELPER.exists():
+        return False, "The small root helper is missing: run the installer step net-helper"
+    done = subprocess.run(["pkexec", str(HELPER), action, how], text=True, capture_output=True)
     if done.returncode:
-        return False, "Not changed: the password was not given"
-    store.save("rights", action, None if how == "usual" else how)
+        return False, done.stderr.strip() if done.returncode == 3 else "Not changed: the password was not given"
+    store.save("rights", action, None if how == "usual" else how)       # only to show it; the rule is root's
     return True, ""
 
 

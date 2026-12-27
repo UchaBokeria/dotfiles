@@ -48,6 +48,7 @@ class Page:
     whole: Callable[[Any], Any] | None = None       # a page that draws itself: gets the window, gives a widget
 
 
+NEW_TAB = ("/etc/opt/chrome/policies/managed/blackwall-newtab.json", "/etc/brave/policies/managed/blackwall-newtab.json")
 #: The coloured picture of a page, blackwall-NAME; `icon` is the plain sign for those who switch pictures off.
 PICTURES = {"look": "look", "display": "display", "windows": "window", "input": "mouse", "keys": "keyboard", "perf": "speed", "power": "battery",
             "net": "wifi", "sound": "sound", "voice": "microphone", "notify": "bell", "apps": "apps", "start": "login", "all": "services"}
@@ -424,6 +425,9 @@ def build(laptop: bool) -> list[Page]:
                 Row("switch", "Coloured pictures", "In Settings and System; off brings back the plain signs",
                     get=lambda f: f["kept"].get("ui", {}).get("pictures", True),
                     set=lambda on: store.save("ui", "pictures", None if on else False), words="logo icon"),
+                Row("switch", "New tab in Chrome and Brave", "The wallpaper behind glass, the time and your sites",
+                    get=lambda f: any(Path(p).exists() for p in NEW_TAB),
+                    set=lambda on: store.script("newtab", "on" if on else "off", timeout=120), words="browser google page"),
             ]),
             ("Windows", [
                 Row("slider", "Space between windows", opt="general:gaps_in", hi=30, unit=" px"),

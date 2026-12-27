@@ -63,12 +63,15 @@ def test_programs_at_login_read_old_and_new_lists():
 
 
 def test_administrator_rules_cannot_be_broken_out_of():
-    pytest.importorskip("xml")
-    from blackwall_settings import onepage
-    text = onepage.rules_text({"org.a.run": "ask", 'x"];evil()//': "free", "org.b": "free", "org.c": "root", "org.d": "usual"}, 'me"')
-    table = json.loads(text.split("var blackwall = ")[1].split(";\n")[0])
-    assert table == {"org.a.run": "AUTH_ADMIN", "org.b": "YES"}
-    assert "evil" not in text and json.dumps('me"') in text
+    from importlib.machinery import SourceFileLoader
+    helper = SourceFileLoader("rights_helper", str(ROOT / "scripts/root/blackwall-rights-helper")).load_module()
+    text = helper.write({"org.a.run": "AUTH_ADMIN", "org.b": "YES"}, 'me"')
+    assert helper.read(text) == {"org.a.run": "AUTH_ADMIN", "org.b": "YES"} and json.dumps('me"') in text
+    assert helper.read(helper.write({'x"];evil()//': "YES", "org.c": "ROOT"}, "me")) == {}
+    assert helper.refused('x"];evil()//', "free") and helper.refused("org.a", "root") and not helper.refused("org.a.run", "free")
+    # Without a password these are the whole computer.
+    assert helper.refused("org.freedesktop.policykit.exec", "free") and helper.refused("org.freedesktop.systemd1.manage-units", "free")
+    assert not helper.refused("org.freedesktop.systemd1.manage-units", "never")
 
 
 def test_actions_of_a_polkit_file():

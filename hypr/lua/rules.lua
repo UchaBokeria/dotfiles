@@ -11,6 +11,7 @@ local panels = {
     { ns = "waybar",                    alpha = 0.2  },
     { ns = "rofi",                      alpha = 0.15 },
     { ns = "bw_launcher",               alpha = 0.15 },
+    { ns = "bw_secret",                 alpha = 0.15 },
     { ns = "bw_due",                    alpha = 0.15 },
     { ns = "notifications",             alpha = 0.15 },
     { ns = "eww_ios",                   alpha = 0.15 },
@@ -32,6 +33,7 @@ end
 
 -- Panels slide in from their edge; the menus sit in the middle and grow there.
 hl.layer_rule({ match = { namespace = "bw_launcher" }, animation = "fade" })
+hl.layer_rule({ match = { namespace = "bw_secret" }, animation = "fade", no_screen_share = true })
 
 -- While the screen is shared or recorded: windows with passwords are a black box,
 -- notifications wait in the list, and a critical one, which ignores that, is a

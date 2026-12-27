@@ -514,7 +514,8 @@ def pull() -> int:
         return 1
     title(f"{one['name']}, {one['branch']}")
     git = ["git", "-C", path]
-    print(out(*git, "log", "--oneline", "--no-decorate", "-n", "30", "HEAD..@{u}"))
+    # What others wrote must not steer the terminal.
+    print(re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", out(*git, "log", "--oneline", "--no-decorate", "-n", "30", "HEAD..@{u}")))
     print(out(*git, "diff", "--shortstat", "HEAD...@{u}"))
     if not one["safe"]:
         print(f"  {WARN}Not pulled: {one['why']}.{END}")
