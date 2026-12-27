@@ -126,7 +126,13 @@ class Session:
 
     @property
     def transcript(self) -> Path:
-        return paths.claude_project_dir(self.cwd) / f"{self.id}.jsonl"
+        path = paths.claude_project_dir(self.cwd) / f"{self.id}.jsonl"
+        if not path.exists():
+            # The id is unique; the folder name is the CLI's business (it
+            # shortens long paths), so look for the file itself.
+            found = next(paths.CLAUDE_PROJECTS.glob(f"*/{self.id}.jsonl"), None)
+            path = found or path
+        return path
 
     @property
     def resume_hint(self) -> str:
@@ -679,7 +685,9 @@ class SessionManager:
             await session.engine.start()
             session.restored = False
             return
-        resume = resume or session.restored
+        # The transcript decides, not how we got here: --session-id on an
+        # existing one is refused, and --resume without one fails.
+        resume = resume or session.transcript.exists()
         argv = modes.build_argv(
             mode=session.mode,
             session_id=session.id,

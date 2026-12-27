@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import sys
 import time
 
+import pytest
 
+from archpilot import paths
 from archpilot.engine.claude_code import ClaudeCodeEngine
-from archpilot.session import Session
+from archpilot.session import Session, SessionManager
 
 from test_engine import drain, engine_with, line
 
@@ -112,3 +115,42 @@ def test_a_window_that_rolled_over_is_full_again():
     session = make()
     session.record_limits(_limit("five_hour", used=0.9, ahead=-5))
     assert session.snapshot()["limit_5h_pct"] == 100
+
+
+# -- transcripts and resuming ---------------------------------------------------
+
+def test_project_slug_matches_the_cli(tmp_path):
+    """Seen on disk: every character that is not a letter or digit is "-"."""
+    cwd = tmp_path / "Slug_dir with space.v1+x"
+    assert paths.claude_project_dir(cwd).name == re.sub(
+        r"[^A-Za-z0-9]", "-", str(cwd.resolve()))
+
+
+def test_a_transcript_filed_under_another_slug_is_still_found(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "CLAUDE_PROJECTS", tmp_path)
+    session = make()
+    filed = tmp_path / "-shortened-by-the-cli-abc123" / f"{session.id}.jsonl"
+    filed.parent.mkdir()
+    filed.write_text("{}\n")
+    assert session.transcript == filed
+
+
+@pytest.mark.parametrize("exists,flag", [(True, "--resume"), (False, "--session-id")])
+def test_resume_follows_the_transcript(tmp_path, monkeypatch, exists, flag):
+    """--session-id on an existing transcript exits "already in use", so a
+    crashed child broke every later prompt; --resume without one also fails."""
+    monkeypatch.setattr(paths, "CLAUDE_PROJECTS", tmp_path)
+    seen = []
+
+    async def start(self):
+        seen.append(self._argv)
+
+    monkeypatch.setattr(ClaudeCodeEngine, "start", start)
+    manager = SessionManager({"ask": tmp_path / "ask.json"})
+    session = manager.new(mode="ask", model="haiku")
+    session.restored = not exists       # the flag alone must not decide
+    if exists:
+        session.transcript.parent.mkdir(parents=True)
+        session.transcript.write_text("{}\n")
+    asyncio.run(manager.ensure_started(session))
+    assert flag in seen[0]
