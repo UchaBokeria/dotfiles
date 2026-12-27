@@ -21,6 +21,7 @@ import shlex
 from enum import Enum
 from pathlib import Path
 
+from .safe_options import unknown_option
 from .paths import DOTFILES
 
 
@@ -68,7 +69,10 @@ def is_in_repo(path: str | Path, cwd: str | Path) -> bool:
     Inside the repo means auto-committed and therefore revertable, which is the
     whole basis for treating a write as reversible.
     """
-    candidate = Path(path).expanduser()
+    try:
+        candidate = Path(path).expanduser()
+    except RuntimeError:                            # ~somebody who does not exist
+        return False
     if not candidate.is_absolute():
         candidate = Path(cwd) / candidate
     try:
@@ -177,8 +181,9 @@ def _read_only_verb_with_args(verb: str, tokens: list[str]) -> bool:
 #: judgment calls; tighten here if the model ever abuses them.
 SUBCOMMAND_ALLOW: dict[str, tuple[tuple[str, ...], ...]] = {
     "hyprctl": (),
-    "eww": (),
-    "makoctl": (),
+    "eww": (("update",), ("open",), ("close",), ("get",), ("state",), ("ping",), ("reload",), ("list-windows",),
+            ("active-windows",), ("open-many",), ("close-all",)),
+    "makoctl": (("dismiss",), ("reload",), ("history",), ("list",), ("mode",), ("restore",)),
     "wpctl": (),
     "brightnessctl": (),
     # Reads and additive operations. Reset/clean/rebase are NOT here.
@@ -478,13 +483,13 @@ def _hidden_words(segment: str) -> str:
     bare = re.sub(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", blank, segment, flags=re.S)
     for text in (bare, *inside):
         # A `$` before a space or the closing quote is only a character.
-        if re.search(r"""\$(?!(?:HOME|USER)\b)(?![\s"]|$)""" if text is not bare else r"\$(?!(?:HOME|USER)\b)", text):
+        if re.search(r"""\$(?![\s"]|$)""" if text is not bare else r"\$", text):
             return "a variable can turn into options"
-    for word in bare.split():
-        # `*.{png,jpg}` starts with something that is no dash and so stays a name.
-        if ("{" in word or "}" in word) and word != "{}" and not re.fullmatch(
-                r"[\w./*](?:[^{}]|\{[\w.,/]+\})*", word):
-            return "braces here can turn into options"
+    if "{" in re.sub(r"(?<!\S)\{\}(?!\S)", "", bare):
+        return "braces can turn into other words"
+    # `-delete>/dev/null` is an option and a redirect; shlex sees one odd word.
+    if re.search(r"(?<!\S)(?!(?:\d+|&)?[<>])[^\s<>]+[<>]", bare):
+        return "a redirect is attached to a word"
     return ""
 
 
@@ -502,6 +507,8 @@ def _segment_is_reversible(segment: str) -> tuple[bool, str]:
         return True, "empty segment"
 
     verb = Path(tokens[0]).name
+    if "/" in tokens[0] and str(Path(tokens[0]).parent) not in ("/usr/bin", "/bin", "/usr/local/bin"):
+        return False, f"{tokens[0]} is not a program of the system"
     words = [t for t in tokens[1:] if not t.startswith("-")]
 
     if verb == "hyprctl" and (problem := _hyprctl_problem(segment)):
@@ -523,6 +530,11 @@ def _segment_is_reversible(segment: str) -> tuple[bool, str]:
             return True, "sort -o /dev/null discards its output"
     if (flag := _has_trap_flag(verb, tokens)) is not None:
         return False, f"{verb} {flag} mutates the filesystem"
+
+    if (option := unknown_option(verb, tokens)) is not None:
+        return False, f"{verb} {option} is not an option known to be harmless"
+    if verb == "uniq" and any(re.search(r"[*?\[]", word) for word in words):
+        return False, "uniq writes to its second file, and this can match two"
 
     if (extra := _extra_write_args(verb, tokens)) is not None:
         # Always surfaced: the turn-scoped auto-commit only covers Edit/Write
@@ -582,6 +594,9 @@ def classify_bash(command: str, cwd: str) -> tuple[Verdict, str]:
         return Verdict.ASK, "command substitution hides what would actually run"
 
     for target in find_redirect_targets(command):
+        # Quotes, backslashes and patterns in it: the shell writes somewhere else.
+        if not re.fullmatch(r"[\w./~+:@%, -]+", target):
+            return Verdict.ASK, f"it is not clear where this writes to: {target}"
         if not is_in_repo(target, cwd):
             return Verdict.ASK, f"writes to {target}, which is outside the dotfiles repo"
 
