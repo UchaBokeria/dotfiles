@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The desktop of another of the owner's machines, in Remmina.
+#
+#   blackwall-remote pc            open it (full screen, keys go to that machine)
+#   blackwall-remote tunnel pc     only the way there, for Remmina's own list
+#
+# The other side is wayvnc on a private socket (blackwall-autostart). It is
+# reached through `ssh HOST`, so it works wherever that alias does, opens no
+# port there, and needs no second password. The way there closes by itself a
+# little after the last viewer has gone.
+#
+# Full screen, the shortcuts work on the other machine: the Remote key mode at
+# the end of hypr/lua/keybinds.lua. SUPER+SHIFT+Escape comes back.
+set -uo pipefail
+
+here="$(readlink -f "$0")"
+what="${1:-}"
+[[ "$what" == tunnel || "$what" == hold ]] && host="${2:-}" || host="$what"
+case "$host" in
+    pc)  port=5911 name="PC desktop" ;;
+    g14) port=5912 name="g14 desktop" ;;
+    *)   sed -n '2,15s/^# \{0,1\}//p' "$here" >&2; exit 2 ;;
+esac
+RUN="${XDG_RUNTIME_DIR:-/run/user/$UID}/blackwall"
+mkdir -p "$RUN"
+profile="${XDG_DATA_HOME:-$HOME/.local/share}/remmina/blackwall-$host.remmina"
+
+listening() { [[ -n "$(ss -Hltn "( sport = :$port )")" ]]; }
+viewers()   { ss -Htn state established "( sport = :$port )" | wc -l; }
+
+hold() {                              # the tunnel itself, until nobody watches
+    local remote pid idle=0
+    exec 8>"$RUN/remote-$host.lock"; flock -n 8 || exit 0
+    # `id -u` alone, because the login shell there may be fish.
+    remote="$(ssh -o BatchMode=yes "$host" id -u </dev/null)"
+    [[ "$remote" =~ ^[0-9]+$ ]] || { echo "ssh $host does not work"; exit 1; }
+    remote="/run/user/$remote/wayvnc.sock"
+    ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+        -L "127.0.0.1:$port:$remote" "$host" 8>&- </dev/null &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null' EXIT
+    while kill -0 "$pid" 2>/dev/null && ((idle < 6)); do
+        sleep 10
+        (($(viewers))) && idle=0 || ((idle += 1))
+    done
+}
+
+open_tunnel() {
+    listening && return 0
+    setsid "$here" hold "$host" >"$RUN/remote-$host.log" 2>&1 </dev/null &
+    for _ in $(seq 1 60); do listening && return 0; sleep 0.25; done
+    notify-send -a blackwall "$name" "cannot reach $host: $(tail -n1 "$RUN/remote-$host.log")"
+    return 1
+}
+
+case "$what" in
+    hold)   hold ;;
+    tunnel) open_tunnel ;;
+    *)
+        if [[ ! -e "$profile" ]]; then
+            mkdir -p "${profile%/*}"
+            printf '%s\n' "[remmina]" "name=$name" "group=" "protocol=VNC" "server=127.0.0.1:$port" \
+                "precommand=$here tunnel $host" "quality=9" "colordepth=32" "scale=1" "viewmode=2" \
+                "keyboard_grab=1" "showcursor=0" "disableclipboard=0" "disableencryption=0" \
+                "ssh_tunnel_enabled=0" >"$profile"
+            chmod 600 "$profile"
+        fi
+        open_tunnel && exec remmina -c "$profile" ;;
+esac

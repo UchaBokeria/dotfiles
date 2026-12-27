@@ -200,3 +200,30 @@ hl.define_submap("Passthrough", function()
         hl.dispatch(hl.dsp.submap("reset"))
     end)
 end)
+
+-- ---- another machine's desktop, full screen --------------------------------
+-- blackwall-remote opens it. While it fills the screen every shortcut belongs to
+-- that machine, so this mode has next to nothing in it; leaving full screen, or
+-- swiping to another workspace, gives the shortcuts back.
+local function remote_keys()
+    local w = hl.get_active_window()
+    local title = w and w.title or ""
+    local there = w ~= nil and (w.fullscreen or 0) > 0 and (w.class or ""):lower():match("remmina") ~= nil
+        and (title:match("PC desktop") or title:match("g14 desktop")) ~= nil
+    local mode = hl.get_current_submap()
+    if there and mode ~= "Remote" then
+        hl.dispatch(hl.dsp.submap("Remote"))
+    elseif not there and mode == "Remote" then
+        hl.dispatch(hl.dsp.submap("reset"))
+    end
+end
+for _, event in ipairs({ "window.active", "window.fullscreen", "window.title", "window.close", "workspace.active" }) do
+    hl.on(event, remote_keys)
+end
+
+hl.define_submap("Remote", function()
+    hl.bind(SUPER .. " + SHIFT + Escape", hl.dsp.window.fullscreen({ action = "unset" }))
+    -- This screen is the one being looked at.
+    hl.bind("XF86MonBrightnessUp",   run(panel .. " set 5%+"), { locked = true, repeating = true })
+    hl.bind("XF86MonBrightnessDown", run(panel .. " set 5%-"), { locked = true, repeating = true })
+end)
