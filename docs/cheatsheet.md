@@ -286,7 +286,7 @@ says what it can see; `wa` on its own opens the client.
 | `w` `b` `e` `0` `$` | with the input focused: move through the draft, not the chat |
 | `C-a` `C-e` `M-b` `M-f` `C-k` | while typing: the readline keys |
 | `C-v` | paste: a picture attaches, text types |
-| `Space` `o` | open or play it — mpv for video and audio, the desktop otherwise |
+| `Space` `o` | open or play it — Cine for video, mpv in the background for sound, the desktop otherwise |
 | `Space` `M` `P` | what media this chat holds; inline previews on or off |
 | — | attachments up to `media.auto_download` (2MB) fetch themselves |
 | — | photographs draw as pixels in kitty, ghostty and wezterm |
@@ -518,7 +518,7 @@ first thing that goes wrong with one.
 | which panels are glass | the `layers` list in `hypr/lua/glass.lua`: launcher, notifications, control centre, calendar, wifi. **Not waybar**, which stays on the compositor's blur |
 | which windows are glass | kitty, Thunar and ArchPilot, tagged `hyprglass_enabled`. Opaque apps are skipped, because glass under an opaque window is GPU spent on pixels nobody sees |
 | how it looks | preset `blackwall` for windows, and `blackwall_panel` for panels (more frost and less movement at the rim, so words never swim), both in `glass.lua` |
-| never glass | mpv, vlc, imv, and anything fullscreen |
+| never glass | Cine, mpv, vlc, gThumb, and anything fullscreen |
 
 `mask_threshold` (0.45) is the knob to know about. Pixels fainter than it get
 no glass. Shadows count as content, so without the threshold a panel with a

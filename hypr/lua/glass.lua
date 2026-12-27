@@ -310,7 +310,7 @@ for class, title in pairs({ ["org\\.pulseaudio\\.pavucontrol"] = ".*", ["blueman
 end
 
 -- Refraction over a playing video is GPU for nothing.
-hl.window_rule({ match = { class = "^(mpv|vlc|imv)$" }, tag = "+hyprglass_disabled" })
+hl.window_rule({ match = { class = "^(mpv|vlc|io.github.diegopvlk.Cine|org.gnome.gthumb)$" }, tag = "+hyprglass_disabled" })
 
 -- THERE IS NO `fullscreen = true` RULE HERE, and there must not be one.
 --

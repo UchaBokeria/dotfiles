@@ -343,6 +343,9 @@ func Player(kind Kind) (string, []string, bool) {
 			return "mpv", []string{"--no-video", "--really-quiet"}, true
 		}
 	}
+	if _, err := exec.LookPath("cine"); err == nil {
+		return "cine", []string{"--new-window"}, true
+	}
 	if _, err := exec.LookPath("mpv"); err == nil {
 		return "mpv", []string{"--really-quiet"}, true
 	}

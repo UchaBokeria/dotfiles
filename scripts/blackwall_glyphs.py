@@ -31,7 +31,7 @@ from pathlib import Path
 # letter E in a box.
 GLYPHS: list[tuple[tuple[str, ...], str]] = [
     (("flameshot", "grim", "screenshot", "spectacle"), "\U000f0100"),   # camera
-    (("spotify", "mpd", "mpv", "vlc", "music"), "\U000f075a"),          # music
+    (("spotify", "mpd", "mpv", "vlc", "g4music", "gapless", "cine", "music"), "\U000f075a"),          # music
     (("discord", "slack", "element", "signal"), "\U000f0b79"),          # chat
     (("telegram",), "\U000f048a"),                                      # send
     (("thunderbird", "mail", "evolution", "geary"), "\U000f01ee"),      # envelope
