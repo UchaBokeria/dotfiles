@@ -106,6 +106,10 @@ class Tokens:
     warn_hi: Colour
     warn_edge: Colour
     bad: Colour
+    neg: Colour             # a button that takes something away: red, or white beside a red accent
+    neg_lo: Colour
+    neg_edge: Colour
+    on_neg: Colour
     bad_hi: Colour
     bad_edge: Colour
     good: Colour
@@ -235,6 +239,10 @@ def build(palette: Palette) -> Tokens:
     thin_up = round((s.bar_alpha - BAR_ALPHA) * 100)
     glass_up = round((s.panel_alpha - PANEL_ALPHA) * 100)
 
+    # Two reds side by side say nothing. Rust still counts as red (25 degrees from it), orange does not.
+    apart = abs((accent.oklch[2] - bad.oklch[2] + 180) % 360 - 180)
+    neg = fg if accent.chroma > 0.15 and apart < 30 else bad
+
     return Tokens(
         palette=palette,
         bg=bg,
@@ -282,6 +290,10 @@ def build(palette: Palette) -> Tokens:
         bad=bad,
         bad_hi=bad.alpha(20),
         bad_edge=bad.alpha(45),
+        neg=neg,
+        neg_lo=neg.alpha(14),
+        neg_edge=neg.alpha(38),
+        on_neg=(bg if bg.contrast(neg) >= WHITE.contrast(neg) else WHITE),
         good=good,
 
         # Three steps and a pill. The rice had twelve ad-hoc radii before this

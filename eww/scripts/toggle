@@ -47,6 +47,7 @@ restart() {
     pkill -9 -x eww 9>&-
     timeout 2 hyprctl dispatch 'hl.dsp.exec_cmd("eww daemon")' >/dev/null 9>&-
     for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; E ping >/dev/null 2>&1 && break; done
+    setsid "$here/../../scripts/blackwall-warm" >/dev/null 2>&1 9>&- &
 }
 
 # Shown before the panel is drawn, so an old page never flashes. Without PAGE there
@@ -101,11 +102,13 @@ else
         restart
         "$here/open" "$name" 9>&-
     fi
+    # After the window, never before or beside it: that made it come 50 ms later.
+    # It shows what was known last (blackwall-warm) until the answers are there.
+    E update "is_${name}_open=true" >/dev/null 2>&1
+    # The calendar holds pushed state; without this it shows the month of last time.
+    [[ "$name" == calendar ]] && ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh 9>&-
     high="$(timeout 2 hyprctl monitors -j 2>/dev/null 9>&- | jq -r '[.[]|select(.id==0)][0] // .[0] | (if .transform % 2 == 1 then .width else .height end) / .scale | floor' 2>/dev/null)"
-    E update "is_${name}_open=true" ${high:+"screen_height=$high"} >/dev/null 2>&1
+    [[ -n "$high" ]] && E update "screen_height=$high" >/dev/null 2>&1
     "$here/../../scripts/blackwall-panels" close notifications 9>&- &
-    # The calendar holds pushed state, so opening it has to refresh that state
-    # or it shows the month of last time, with old reminders.
-    [[ "$name" == calendar ]] && timeout 5 ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh 9>&-
 fi
 exit 0

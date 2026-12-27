@@ -9,6 +9,16 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 EASE = "cubic-bezier(0.32, 0.72, 0, 1)"
 
+#: The first word of a button says which colour it gets.
+TAKES = {"remove", "forget", "delete", "cancel", "reject", "stop", "disconnect", "uninstall", "clear", "end", "close", "don't", "off"}
+GIVES = {"add", "save", "keep", "apply", "install", "update", "use", "connect", "allow", "confirm", "ok", "yes", "agree", "start", "set"}
+
+
+def tone(title: str) -> list[str]:
+    """`neg` for what takes away or says no, `pos` for what agrees or adds."""
+    first = title.lower().split()[0] if title.split() else ""
+    return ["neg"] if first in TAKES or title == "Go back" else ["pos"] if first in GIVES else []
+
 
 def glide(scroller: Gtk.ScrolledWindow, step: float = 110) -> None:
     """Let a mouse wheel move the page smoothly. GTK jumps a whole step per
@@ -66,8 +76,11 @@ popover > arrow {{ background: transparent; border: none; }}
 .pick.on .glyph {{ color: {t.accent.css}; }}
 .sure {{ font-weight: 600; padding: 8px 12px 2px 12px; }}
 .yes, .no {{ border: none; box-shadow: none; border-radius: 12px; padding: 8px 14px; font-weight: 600; min-height: 0; }}
-.no {{ background: {t.raised_hi.css}; color: {t.fg.css}; }}
-.yes {{ background: {t.bad.css}; color: #fff; }}
+.no {{ background: {t.neg_lo.css}; color: {t.neg.css}; }}
+.no:hover {{ background: {t.neg_edge.css}; }}
+.yes {{ background: {t.neg.css}; color: {t.on_neg.css}; }}
+.yes.pos {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
+.yes:hover {{ opacity: 0.88; }}
 """
 
 
@@ -75,7 +88,7 @@ def answers(yes: str, sure, cancel) -> Gtk.Box:
     """Cancel and the deed, always in this order; Cancel has the focus."""
     box = Gtk.Box(homogeneous=True, spacing=6, margin_top=8, margin_start=4, margin_end=4, margin_bottom=4)
     for title, style, act in (("Cancel", "no", cancel), (yes, "yes", sure)):
-        button = Gtk.Button(label=title, css_classes=[style])
+        button = Gtk.Button(label=title, css_classes=[style] + (tone(title) if style == "yes" else []))
         button.connect("clicked", lambda _b, a=act: a())
         box.append(button)
     return box

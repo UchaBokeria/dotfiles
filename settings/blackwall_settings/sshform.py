@@ -56,8 +56,8 @@ def main(ssh, alias: str) -> int:
 .pick .glyph {{ font-family: {t.font_icon}; }}
 button.pick {{ border-radius: 12px; box-shadow: none; background: transparent; }}
 button.pick:hover {{ background: {t.hover.css}; }}
-button.bad {{ color: {t.bad.css}; }}
-button.yes {{ background: {t.bad.css}; color: #fff; border-radius: 12px; }}
+button.bad {{ background: {t.neg_lo.css}; color: {t.neg.css}; }}
+button.yes {{ background: {t.neg.css}; color: {t.on_neg.css}; border-radius: 12px; }}
 button.no {{ border-radius: 12px; }}
 """
 
@@ -142,7 +142,7 @@ button.no {{ border-radius: 12px; }}
             gone.connect("clicked", lambda *_: sure(gone))
             foot.append(gone)
         foot.append(Gtk.Box(hexpand=True))
-        cancel, go = Gtk.Button(label="Cancel"), Gtk.Button(label="Save", css_classes=["go"])
+        cancel, go = Gtk.Button(label="Cancel", css_classes=["bad"]), Gtk.Button(label="Save", css_classes=["go"])
         cancel.connect("clicked", lambda *_: app.quit())
         go.connect("clicked", lambda *_: save())
         foot.append(cancel)

@@ -61,7 +61,7 @@ def apply(pane='', force=False):
     try:
         curses.use_default_colors()
         for number, fore, back in [(1, highlight, -1), (2, contrast, highlight), (3, fg, raised),
-                                   (4, raised, -1), (5, fg, bg), (6, muted, bg), (7, highlight, bg), (8, fg, -1)]:
+                                   (4, raised, -1), (5, fg, -1), (6, muted, -1), (7, highlight, -1), (8, fg, -1)]:     # -1: see-through
             if curses.COLORS < 256:
                 fore = fore if fore < curses.COLORS else curses.COLOR_WHITE
                 back = back if back < curses.COLORS else curses.COLOR_BLACK

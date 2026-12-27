@@ -163,6 +163,25 @@ end
 -- from the plugin's own options, and those may change at any time. So the moving
 -- values live there, and only windows follow them: panels name their own below,
 -- because text on moving glass is hard to read.
+-- What the sliders say, 0 to 100 each; one that was never touched is not here.
+local function dial(name, lo, hi)
+    local v = tonumber(liquid[name])
+    return v and lo + (hi - lo) * math.max(0, math.min(100, v)) / 100 or nil
+end
+if liquid.bend then
+    base.refraction_strength = dial("bend", 0, 1)
+    base.lens_distortion = dial("bend", 0, laptop and 0.4 or 0.75)
+end
+base.chromatic_aberration = dial("colour", 0, 1) or base.chromatic_aberration
+do
+    local own = { blur_strength = liquid.blur and 1.8 * (dial("blur", 0, 1) ^ 2), specular_strength = dial("light", 0, 1), fresnel_strength = dial("light", 0, 0.87) }
+    if laptop then own.edge_thickness_px = dial("edge", 4, 64) else own.edge_thickness = dial("edge", 0.02, 0.2) end
+    if liquid.dim then own.dark = { adaptive_dim = dial("dim", 0, 0.9) } end
+    -- The first bit of blur changes the most, hence the square; and each round of it widens its reach.
+    if liquid.blur then own.blur_iterations = liquid.blur < 30 and 1 or 3 end
+    if next(own) then hg.preset("blackwall", own) end
+end
+
 local moving = liquid.move == "touch" or liquid.move == "drift"
 hg.config(base)
 

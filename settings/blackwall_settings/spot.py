@@ -29,7 +29,7 @@ def css(t) -> str:
          box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; animation: come 170ms cubic-bezier(0.32, 0.72, 0, 1); }}
 .spot .top {{ font-weight: 600; font-size: {t.size(13)}; color: {t.muted.css}; padding: 7px 12px 5px 12px; }}
 .spot .pick:focus {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
-.spot .pick.danger, .spot .pick.danger .glyph {{ color: {t.bad.css}; }}
+.spot .pick.danger, .spot .pick.danger .glyph {{ color: {t.neg.css}; }}
 .spot.big {{ border-radius: 26px; padding: 24px 28px; }}
 .spot.big .name {{ font-size: {t.size(19)}; font-weight: 700; }}
 .spot.big .sub {{ color: {t.muted.css}; }}
@@ -40,7 +40,6 @@ def css(t) -> str:
 .spot .entry:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .spot .entry.wrong {{ box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
 .spot .entry placeholder {{ color: {t.faint.css}; }}
-.spot .yes.good {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
 .spot .secret {{ background: {t.sunken_deep.css}; border-radius: 999px; padding: 5px 6px 5px 18px; box-shadow: inset 0 0 0 1px {t.edge.css};
                  font-family: {t.font_mono}; font-size: {t.size(15)}; }}
 """
@@ -143,7 +142,7 @@ class Spot(Gtk.Window):
             self.box.append(part)
             fields.append((one, text))
         buttons = answers(self.asked.get("yes", "Save"), done, lambda: self.answer(1))
-        buttons.get_last_child().add_css_class("good")
+        buttons.get_last_child().add_css_class("pos")
         self.box.append(buttons)
         if fields:
             fields[0][1].grab_focus()

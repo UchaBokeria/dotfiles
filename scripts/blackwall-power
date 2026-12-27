@@ -312,13 +312,16 @@ def backlight() -> str:
     return next((n for n in sorted(names) if not n.startswith("nvidia")), names[0] if names else "")
 
 
+CURVE = "-e2.2"         # how the eye sees light; blackwall-osd has the same
+
+
 def brightness(value: str | None = None) -> int:
     dev = backlight()
     if not dev:
         return -1
     if value is not None:
-        run("brightnessctl", "-q", "-e4", "-d", dev, "set", f"{max(1, min(100, int(float(value))))}%")
-    m = re.search(r",(\d+)%,", run("brightnessctl", "-m", "-e4", "-d", dev))
+        run("brightnessctl", "-q", CURVE, "-d", dev, "set", f"{max(9, min(100, int(float(value))))}%")   # 9% is half a percent of the light
+    m = re.search(r",(\d+)%,", run("brightnessctl", "-m", CURVE, "-d", dev))
     return int(m[1]) if m else -1
 
 
@@ -683,6 +686,18 @@ def end_asked(title: str) -> bool:
     asked = {"title": f"End {title}?", "about": "What is not saved in it is lost", "yes": "End it"}
     said = subprocess.run([str(BW / "scripts/blackwall-launch"), "sure"], input=json.dumps(asked), text=True, capture_output=True)
     return said.returncode == 0 and end(title)
+
+
+def find_program(before: str) -> int:
+    """What to look for in the list of processes. eww takes no typing, so a small window asks."""
+    asked = {"title": "Find a program", "yes": "Find", "fields": [{"key": "text", "name": "Name", "hint": "Empty shows everything", "value": before}]}
+    said = subprocess.run([str(BW / "scripts/blackwall-launch"), "form"], input=json.dumps(asked), text=True, capture_output=True)
+    if said.returncode != 0 or not said.stdout.strip():
+        return 1
+    # It goes into a jq filter inside the panel: letters and digits only.
+    text = re.sub(r"[^\w .-]", "", json.loads(said.stdout)["text"]).strip().lower()
+    run("eww", "update", f"proc_find={text}")
+    return 0
 
 
 def csv(path: Path) -> list[list[str]]:
@@ -1063,6 +1078,8 @@ def main(argv: list[str]) -> int:
         print(json.dumps(shown_users(users())))
     elif what == "processes":
         print(json.dumps(processes()))
+    elif what == "find":
+        return find_program(" ".join(argv[1:]))
     elif what == "end-ask" and arg:
         return 0 if end_asked(" ".join(argv[1:])) else 1
     elif what == "end" and arg:

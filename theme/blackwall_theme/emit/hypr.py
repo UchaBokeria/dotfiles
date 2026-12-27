@@ -48,10 +48,15 @@ $bw_ease   = {ease_points}
 # Palette, for anything in hyprland.conf that needs a colour.
 $bw_bg     = {_rgb(t.bg)}
 $bw_fg     = {_rgb(t.fg)}
+$bw_muted  = {_rgba(t.muted)}
 $bw_accent = {_rgb(t.accent)}
 $bw_link   = {_rgb(t.link)}
 $bw_warn   = {_rgb(t.warn)}
 $bw_bad    = {_rgb(t.bad)}
+
+# Glass, for the lock screen.
+$bw_glass  = {_rgba(t.raised_hi)}
+$bw_rim    = {_rgba(t.rim_top)}
 
 # Window borders. The inactive edge is a bare hairline of the foreground -
 # present enough to separate two tiled windows, quiet enough that a screen full

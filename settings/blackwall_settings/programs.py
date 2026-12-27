@@ -135,9 +135,9 @@ class Programs(Gtk.Box):
         self.bar = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_UP)
         inside = Gtk.Box(spacing=8, css_classes=["bar"])
         self.count = Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END)
-        clear = Gtk.Button(label="Clear", css_classes=["push"])
+        clear = Gtk.Button(label="Clear", css_classes=["push", "neg"])
         clear.connect("clicked", lambda *_: self.clear())
-        self.remove_them, self.install_them = Gtk.Button(css_classes=["push"]), Gtk.Button(css_classes=["push", "go"])
+        self.remove_them, self.install_them = Gtk.Button(css_classes=["push", "neg"]), Gtk.Button(css_classes=["push", "go"])
         self.remove_them.connect("clicked", lambda *_: self.work("remove", True))
         self.install_them.connect("clicked", lambda *_: self.work("install", False))
         for part in (self.count, clear, self.remove_them, self.install_them):

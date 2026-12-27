@@ -11,7 +11,9 @@ local function run(cmd) return hl.dsp.exec_cmd(cmd) end
 pcall(dofile, os.getenv("HOME") .. "/.local/state/blackwall/monitor.lua")
 
 hl.config({
-    input = { touchpad = { natural_scroll = true, tap_to_click = true, disable_while_typing = true } },
+    input = { touchpad = { natural_scroll = true, tap_to_click = true, disable_while_typing = true,
+        clickfinger_behavior = true } -- two fingers pressed are a right click, wherever they are
+    },
     -- Without this XWayland windows are drawn at scale 1 and stretched.
     xwayland = { force_zero_scaling = true },
 })

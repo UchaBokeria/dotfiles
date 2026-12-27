@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# The picture and the sizes of the lock screen, made when the wallpaper changes.
+#
+#   blackwall-lockpaper      write ~/.cache/blackwall/lock.png and lock.conf
+#
+# Made ahead, so locking is instant: hyprlock only has to show a finished picture.
+# It counts in real pixels, so the sizes follow the height of the screen.
+set -uo pipefail
+here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+out="$HOME/.cache/blackwall"
+mkdir -p "$out"
+paper="$(cat "$HOME/.cache/last_wallpaper" 2>/dev/null)"
+bg="$(sed -n 's/^\$bw_bg *= *rgba\{0,1\}(\([0-9a-fA-F]\{6\}\).*/#\1/p' "$here/hypr/configs/colors.conf" | head -n1)"
+[[ -n "$bg" ]] || bg="#111211"
+
+fresh="$(mktemp -p "$out" .lock.XXXX.png)"
+trap 'rm -f "$fresh"' EXIT
+# Small, blurred, then large again: the same softness for a hundredth of the work.
+if [[ -f "$paper" ]] && magick "${paper}[0]" -resize 960x600^ -gravity center -extent 960x600 -blur 0x14 \
+        \( -size 960x600 "gradient:${bg}73-${bg}b8" \) -compose over -composite -resize 1920x1200 "$fresh" 2>/dev/null; then
+    chmod 600 "$fresh"
+    mv -f "$fresh" "$out/lock.png"
+fi
+
+high="$(timeout 2 hyprctl monitors -j 2>/dev/null | jq -r '[.[] | if .transform % 2 == 1 then .width else .height end] | min // empty' 2>/dev/null)"
+[[ "$high" =~ ^[0-9]+$ ]] || high=1080
+px() { echo $(($1 * high / 1080)); }
+new="$(mktemp -p "$out" .lock.XXXX.conf)"
+cat >"$new" <<CONF
+# Written by blackwall-lockpaper for a screen $high pixels high.
+\$lock_clock = $(px 104)
+\$lock_date = $(px 17)
+\$lock_small = $(px 12)
+\$lock_clock_y = $(px 150)
+\$lock_date_y = $(px 52)
+\$lock_field_y = -$(px 60)
+\$lock_say_y = -$(px 122)
+\$lock_field_w = $(px 300)
+\$lock_field_h = $(px 54)
+CONF
+mv -f "$new" "$out/lock.conf"

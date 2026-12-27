@@ -51,8 +51,11 @@ case "${1:-} ${2:-}" in
         # A hybrid laptop has two backlights and only the other card's drives the panel.
         light="$(ls /sys/class/backlight 2>/dev/null | grep -v nvidia | head -n1)"
         [[ -n "$light" ]] || exit 0
-        step="5%+"; [[ "$2" == down ]] && step="5%-"
-        percent="$(brightnessctl -m -e4 -n2 -d "$light" set "$step" | cut -d, -f4)"
+        # Sixteen steps that look even to the eye. The curve is the one of the
+        # slider (blackwall-power); a steeper one was black halfway down.
+        step="6.25%+"; [[ "$2" == down ]] && step="6.25%-"
+        least=$(($(</sys/class/backlight/"$light"/max_brightness) / 200))
+        percent="$(brightnessctl -m -e2.2 -n"$((least > 0 ? least : 1))" -d "$light" set "$step" | cut -d, -f4)"
         show 󰃠 "$percent" ;;
     "show "*) show "$2" "${3:-0}" "${4:-}" ;;
     *) sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;

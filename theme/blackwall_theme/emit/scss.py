@@ -20,7 +20,7 @@ _COLOURS = (
     "muted", "faint", "on_accent",
     "accent_hi", "accent_lo", "accent_edge", "accent_deep",
     "link", "link_edge",
-    "warn", "warn_hi", "warn_edge", "bad", "bad_hi", "bad_edge", "good",
+    "warn", "warn_hi", "warn_edge", "bad", "bad_hi", "bad_edge", "neg", "neg_lo", "neg_edge", "on_neg", "good",
 )
 
 _LENGTHS = (

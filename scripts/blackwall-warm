@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Fills the panels before anybody opens them.
+
+    blackwall-warm        ask every panel's questions once and hand eww the answers
+
+eww asks only while a panel is open, so the first opening after a start showed an
+empty panel until the answers came. From then on a panel shows what it knew last
+and asks again behind it.
+"""
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+EWW = Path(__file__).resolve().parents[1] / "eww"
+#: Not worth asking ahead: over ssh, or a plain clock.
+LEAVE = {"wg_hub", "clock_local", "net_rate"}
+
+
+def questions(text: str) -> dict[str, str]:
+    """The name of every poll and the command that answers it."""
+    text = re.sub(r"^\s*;.*$", "", text, flags=re.M)
+    found = {}
+    for part in re.split(r"(?=^\((?:def|include))", text, flags=re.M):
+        if part.startswith("(defpoll"):
+            words = re.findall(r"`([^`]*)`|\"([^\"]*)\"", part)
+            name = re.match(r"\(defpoll\s+([\w-]+)", part)[1]
+            if words and name not in LEAVE:
+                found[name] = words[-1][0] or words[-1][1]
+    return found
+
+
+def answer(one: tuple[str, str]) -> str:
+    name, command = one
+    try:
+        done = subprocess.run(["sh", "-c", command], cwd=EWW, capture_output=True, text=True, timeout=12)
+    except subprocess.TimeoutExpired:
+        return ""
+    said = done.stdout.strip()
+    return f"{name}={said}" if said and done.returncode == 0 else ""
+
+
+def main() -> int:
+    if len(sys.argv) > 1:
+        print(__doc__)
+        return 2
+    for _ in range(40):
+        if subprocess.run(["eww", "ping"], capture_output=True, timeout=5).returncode == 0:
+            break
+        time.sleep(0.25)
+    else:
+        return 1
+    asked = {}
+    for file in [*EWW.glob("state/*.yuck"), *EWW.glob("widgets/**/*.yuck")]:
+        asked |= questions(file.read_text())
+    with ThreadPoolExecutor(3) as pool:
+        for said in pool.map(answer, asked.items()):
+            if said:
+                subprocess.run(["eww", "update", said], capture_output=True, timeout=5)
+    subprocess.run([str(EWW.parent / "scripts/blackwall-cal-ui"), "refresh"], capture_output=True, timeout=10)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

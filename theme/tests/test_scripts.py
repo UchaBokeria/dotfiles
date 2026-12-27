@@ -31,6 +31,8 @@ NOT_ON_PATH = {
     "blackwall-media",          # the music card of the control center
     "notify-send",              # linked into ~/.local/bin by the installer
     "blackwall-osd",            # volume and brightness keys
+    "blackwall-warm",           # fills the panels after eww starts
+    "blackwall-lockpaper",      # the lock screen's picture, from setwall
     "blackwall-night",          # the night button and its timer
     "blackwall-voice",          # the dictation key
     "blackwall-repo-link",      # run by the installer

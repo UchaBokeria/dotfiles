@@ -8,3 +8,6 @@ exec 9>"$run/eww-toggle.lock"
 flock -w 12 9
 "$(dirname "$(readlink -f "$0")")/../../scripts/blackwall-panels" close eww 9>&-
 timeout 8 eww reload 9>&- >/dev/null 2>&1
+# A reload empties every panel.
+setsid "$(dirname "$(readlink -f "$0")")/../../scripts/blackwall-warm" >/dev/null 2>&1 9>&- &
+exit 0

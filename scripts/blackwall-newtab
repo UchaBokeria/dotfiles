@@ -60,10 +60,15 @@ def sites(profile: Path, count: int = 8) -> list[tuple[str, str, bytes]]:
     except (OSError, ValueError):
         return []
     found, seen = [], set()
-    for url, title in rows(profile / "Top Sites", "select url, title from top_sites order by url_rank"):
+    # A young profile has next to nothing in its own list; what was visited most fills it up.
+    visited = rows(profile / "History", "select url, title from urls where hidden = 0 and title != '' and visit_count > 1 "
+                   "order by visit_count + 3 * typed_count desc limit 80")
+    for url, title in rows(profile / "Top Sites", "select url, title from top_sites order by url_rank") + visited:
         host = urlsplit(url).netloc
-        if not url.startswith(("https://", "http://")) or host in seen:
+        if not url.startswith(("https://", "http://")) or host in seen or host.startswith(("accounts.", "login.", "auth.", "localhost", "127.")):
             continue
+        if len(found) == count:
+            break
         seen.add(host)
         icon = rows(profile / "Favicons", "select b.image_data from icon_mapping m join favicon_bitmaps b on b.icon_id = m.icon_id "
                     "where m.page_url = ? or m.page_url like ? order by b.width desc limit 1", url, f"{urlsplit(url).scheme}://{host}/%")

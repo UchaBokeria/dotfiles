@@ -2,7 +2,8 @@
 
 (defvar proc_sort "cpu")
 (defvar proc_down true)
-;; The program whose ending waits for a second click.
+;; Only programs with this in their name; letters and digits, see blackwall-power find.
+(defvar proc_find "")
 
 (defpoll processes
   :initial `{"ready":false,"cpu":0,"cores":[],"heat":0,"mem":0,"used":"","total":"","many":0,"list":[]}`
@@ -30,12 +31,14 @@
     (label :class "proc-number num ${one.mem > 2000 ? "much" : ""}" :width 66 :xalign 1 :text {one.mem >= 1000 ? "${round(one.mem / 1000, 1)} GB" : "${one.mem} MB"})
     (box :orientation "h" :space-evenly false :spacing 5 :width 34 :halign "end" :valign "center"
       (for _ in {one.mine ? [1] : []}
-        (round_btn :small true :icon "󰅖" :tip "End this program"
+        (round_btn :small true :icon "󰅖" :danger true :tip "End this program"
                    :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power end-ask ${one.arg} &")))))
 
 (defwidget processes_page [back]
   (box :class "wide-page" :orientation "v" :space-evenly false :spacing 12
-    (page_head :title "Processes" :back back :about {processes.ready ? "${processes.many} running" : "Counting"}
+    (page_head :title "Processes" :back back :about {!processes.ready ? "Counting" : proc_find != "" ? "With \"${proc_find}\" in the name" : "${processes.many} running"}
+      (round_btn :small true :on {proc_find != ""} :icon {proc_find == "" ? "󰍉" : "󰅖"} :tip {proc_find == "" ? "Find a program" : "Show everything again"}
+                 :onclick {proc_find == "" ? "~/.config/.dotfiles/blackwall/scripts/blackwall-power find &" : "eww update proc_find=''"})
       (round_btn :small true :icon "󰆍" :tip "Open btop, with everything" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-panels close & kitty --class blackwall-job btop &"))
     (box :class "cc-card proc-top" :orientation "h" :space-evenly false :spacing 18
       (stat_ring :label "Processor" :value {processes.cpu} :warn {processes.cpu > 90})
@@ -54,5 +57,5 @@
       (box :visible {!processes.ready} :vexpand true (waiting :text "Counting what runs"))
       (scroll :vscroll true :hscroll false :visible {processes.ready} :height {screen_height > 1000 ? 560 : 480}
         (box :orientation "v" :space-evenly false :spacing 2
-          (for one in {jq(processes.list, "sort_by(.${proc_sort}${proc_sort == "name" ? "|ascii_downcase" : ""})${proc_down ? "|reverse" : ""}")}
+          (for one in {jq(jq(processes.list, 'map(select(.name | ascii_downcase | contains("${proc_find}")))'), "sort_by(.${proc_sort}${proc_sort == "name" ? "|ascii_downcase" : ""})${proc_down ? "|reverse" : ""}")}
             (proc_row :one one)))))))

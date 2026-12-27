@@ -472,8 +472,13 @@ def build(laptop: bool) -> list[Page]:
                     words="wobble liquid jelly", **look("motion", "wobble", 35 if laptop else 0)),
             ]),
             ("Liquid glass", [
-                Row("slider", "How liquid", "0 is the usual glass; more bends stronger at the edges", hi=100, step=5, unit="%",
-                    words="refraction hyprglass", **look("glass", "strength", 0)),
+                Row("choice", "Kind", "Sets everything below at once", options=[("", "Mine"), ("frosted", "Frosted"), ("clear", "Clear"), ("lens", "Lens"), ("prism", "Prism")],
+                    get=lambda f: f["kept"].get("glass", {}).get("kind", ""), set=store.set_glass_kind, words="refraction hyprglass liquid preset"),
+                *(Row("slider", title, hint, hi=100, step=5, unit="%", words="refraction hyprglass liquid",
+                      get=lambda f, k=key: store.glass_now(f["kept"].get("glass", {}), laptop, k), set=lambda v, k=key: store.set_look("glass", k, int(v)))
+                  for key, title, hint in (("blur", "Frost", "How much what lies behind is blurred"), ("bend", "Bending", "Like looking through a thick lens"),
+                                           ("colour", "Colour at the rim", "The rainbow where light bends"), ("edge", "Width of the rim", ""),
+                                           ("light", "Shine", "Light and reflections on the rim"), ("dim", "Darker behind text", "Keeps words readable over a bright wallpaper"))),
                 Row("choice", "Movement", "On touch: a ripple when a window opens or gets the focus" + (". Drift rests on battery" if laptop else ""),
                     options=[("", "Off"), ("touch", "On touch"), ("drift", "Always")], words="animation light ripple", **look("glass", "move", "")),
                 Row("slider", "Speed of the movement", lo=0.5, hi=2, step=0.1, unit="×", **look("glass", "speed", 1)),
@@ -485,8 +490,8 @@ def build(laptop: bool) -> list[Page]:
                     get=lambda f: store.night()["auto"], set=lambda on: store.set_night(auto=bool(on))),
                 Row("text", "From", get=lambda f: store.night()["from"], set=lambda v: store.set_night(**{"from": v})),
                 Row("text", "Until", get=lambda f: store.night()["to"], set=lambda v: store.set_night(to=v)),
-                Row("slider", "Warmth", "Lower is warmer", get=lambda f: store.night()["warmth"],
-                    set=lambda v: store.set_night(warmth=int(v)), lo=2000, hi=6000, step=100, unit=" K"),
+                Row("slider", "Warmth", "Lower is warmer; 4300 is gentle", get=lambda f: store.night()["warmth"],
+                    set=lambda v: store.set_night(warmth=int(v)), lo=2700, hi=6000, step=100, unit=" K"),
             ]),
             ("Wallpaper", [
                 Row("button", "Wallpaper", "Every colour in the system follows it", options="Choose",

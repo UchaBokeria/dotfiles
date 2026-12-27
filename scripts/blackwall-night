@@ -10,7 +10,7 @@ set -uo pipefail
 kept="$HOME/.local/state/blackwall/settings.json"
 ask() { local v; v="$(jq -r --arg k "$1" '.night[$k] // empty' "$kept" 2>/dev/null)"; echo "${v:-$2}"; }
 
-want="${1:-toggle}"
+want="${1:-toggle}" want_by="${1:-toggle}"
 case "$want" in
     on|off|toggle|auto) ;;
     *) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
@@ -22,8 +22,8 @@ fi
 
 # -x: the exact process name, or this would match any command line naming it.
 is_on() { pgrep -x hyprsunset >/dev/null 2>&1; }
-warmth="$(ask warmth 3000)"
-[[ "$warmth" =~ ^[0-9]{4,5}$ ]] || warmth=3000
+warmth="$(ask warmth 4300)"
+[[ "$warmth" =~ ^[0-9]{4,5}$ ]] || warmth=4300
 
 if [[ "$want" == toggle ]]; then
     if is_on; then want=off; else want=on; fi
@@ -37,14 +37,30 @@ elif [[ "$want" == auto ]]; then
     fi
 fi
 
+# The colours change slowly enough not to be noticed: over a minute by the clock,
+# over a second by hand.
+glide() {
+    local to="$1" from step wait=0.05
+    [[ "$want_by" == auto ]] && wait=2
+    from="$(hyprctl hyprsunset temperature 2>/dev/null | grep -oE '^[0-9]+')"
+    [[ -n "$from" ]] || return 0
+    for step in {1..30}; do
+        hyprctl hyprsunset temperature $((from + (to - from) * step / 30)) >/dev/null 2>&1 || return 0
+        sleep "$wait"
+    done
+}
+
 if [[ "$want" == off ]]; then
+    is_on || { timeout 2 eww update nightmode=false >/dev/null 2>&1; exit 0; }
+    glide 6000
     pkill -x hyprsunset
     timeout 2 eww update nightmode=false >/dev/null 2>&1
     exit 0
 fi
-is_on || { setsid hyprsunset -t "$warmth" >/dev/null 2>&1 </dev/null & sleep 0.4; }
+is_on || { setsid hyprsunset -t 6000 >/dev/null 2>&1 </dev/null & sleep 0.4; }
 if is_on; then
     timeout 2 eww update nightmode=true >/dev/null 2>&1
+    glide "$warmth"
 else
     timeout 2 eww update nightmode=false >/dev/null 2>&1
     notify-send -u critical -a "night light" "Night light failed" "hyprsunset did not start"

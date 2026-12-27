@@ -30,7 +30,10 @@ EWW="${EWW:-eww}"
 # No `eww get` for what a click already carries: the month is something the
 # widget knows and can pass.
 push() {
-    "$EWW" update cal_month="$1" cal_selected="$2" cal_grid="$("$CAL" month "$1")" cal_picker="$("$CAL" picker "$1")"
+    local grid picker
+    exec 3< <("$CAL" picker "$1")       # beside the other one: a person waits
+    grid="$("$CAL" month "$1")"; picker="$(cat <&3)"; exec 3<&-
+    "$EWW" update cal_month="$1" cal_selected="$2" cal_grid="$grid" cal_picker="$picker"
 }
 
 case "${1:-refresh}" in

@@ -28,8 +28,10 @@ def now(kind: str) -> str:
 
 
 def able(kind: str) -> list[tuple[str, str]]:
-    """Programs that say they open this, by name."""
-    found = {a.get_id(): a.get_display_name() for a in _gio().AppInfo.get_all_for_type(KINDS[kind][2][0]) if a.get_id()}
+    """Programs that say they open this, by name. Hidden entries only when one is chosen: Chrome has two."""
+    set_now = now(kind)
+    found = {a.get_id(): a.get_display_name() for a in _gio().AppInfo.get_all_for_type(KINDS[kind][2][0])
+             if a.get_id() and (a.should_show() or a.get_id() == set_now)}
     return sorted(found.items(), key=lambda a: a[1].lower())
 
 

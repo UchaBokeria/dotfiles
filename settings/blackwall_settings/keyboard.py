@@ -89,7 +89,8 @@ class Keys(Gtk.Box):
         for key, pill in self.shows.items():
             (pill.add_css_class if key == self.show_what else pill.remove_css_class)("on")
         self.filter.set_visible(bool(words) or self.tab not in ("set", "own"))
-        shown = 0
+        shown, lines = 0, []
+        self.turn = turn = object()
         for group, entries in combos(None if words else self.tab):
             hits = [e for e in entries if (not self.show_what or (self.show_what == "set") == bool(e["name"]) or not self.filter.get_visible())
                     and (not words or exact == store.plain(e["key"])
@@ -100,13 +101,23 @@ class Keys(Gtk.Box):
                 self.list.append(Gtk.Label(label=group, css_classes=["group"], xalign=0))
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
             for entry in hits[:150 - shown]:
-                card.append(self.row(entry))
+                lines.append((card, entry))
                 shown += 1
             self.list.append(card)
         if not shown:
             self.list.append(Gtk.Label(label="Nothing of that name" if words else "None yet. An empty one can be given a command in the other tabs",
                                        css_classes=["hint"], margin_top=30, wrap=True))
-        GLib.idle_add(lambda: self.scroll.get_vadjustment().set_value(at) and False)
+        def some(many: int) -> bool:
+            if turn is not self.turn:
+                return False                    # another list was asked for meanwhile
+            for card, entry in lines[:many]:
+                card.append(self.row(entry))
+            del lines[:many]
+            if not lines:
+                GLib.idle_add(lambda: self.scroll.get_vadjustment().set_value(at) and False)
+            return bool(lines)
+        if some(14):
+            GLib.timeout_add(12, some, 8)
 
     def row(self, e: dict) -> Gtk.Widget:
         line = Gtk.Box(spacing=10, css_classes=["row"])
@@ -117,7 +128,7 @@ class Keys(Gtk.Box):
         line.append(words)
 
         def small(sign, tip, act):
-            button = Gtk.Button(label=sign, css_classes=["reset", "quiet"], tooltip_text=tip, valign=Gtk.Align.CENTER)
+            button = Gtk.Button(label=sign, css_classes=["reset"] + (["neg"] if tip.startswith(("Remove", "Switch")) else []), tooltip_text=tip, valign=Gtk.Align.CENTER)
             button.connect("clicked", lambda *_: act())
             line.append(button)
         kind, old = e["kind"], e.get("old", "")

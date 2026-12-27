@@ -22,7 +22,7 @@ from blackwall_theme.palette import load as palette  # noqa: E402
 from blackwall_theme.tokens import build as tokens  # noqa: E402
 
 from . import pages as P  # noqa: E402
-from .kit import confirm, glide, menu_css  # noqa: E402
+from .kit import confirm, glide, menu_css, tone  # noqa: E402
 from . import programs, store  # noqa: E402
 
 APP = "dev.blackwall.settings"
@@ -106,6 +106,15 @@ popover row:hover, popover row:selected {{ background: {t.accent_lo.css}; }}
 .keycap.off {{ color: {t.faint.css}; }}
 .ask {{ background: {t.bg.css}; border-radius: 999px; padding: 8px 10px 8px 20px; margin: 18px; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .push.go {{ background: {t.accent.css}; color: {t.on_accent.css}; box-shadow: none; }}
+.push.pos {{ background: {t.accent_lo.css}; color: {t.accent.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.push.pos:hover {{ background: {t.accent_hi.css}; }}
+.push.neg {{ background: {t.neg_lo.css}; color: {t.neg.css}; box-shadow: inset 0 0 0 1px {t.neg_edge.css}; }}
+.push.neg:hover {{ background: {t.neg_edge.css}; }}
+.push:disabled {{ opacity: 0.4; }}
+.reset.neg {{ color: {t.neg.css}; }}
+.reset.neg:hover {{ background: {t.neg_lo.css}; }}
+.search.here {{ min-width: 170px; margin: 0; }}
+.pills.parts {{ margin: 12px 0 2px 0; }}
 .reset:hover {{ background: {t.accent_lo.css}; }}
 .toast {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: 999px; padding: 9px 20px; margin: 18px;
           box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
@@ -133,6 +142,14 @@ def label(text: str, *classes, **more) -> Gtk.Label:
 ART = Path(__file__).resolve().parents[1] / "icons/hicolor/scalable/apps"
 
 
+def known(what: str):
+    """A program by its .desktop name, without reading every program there is."""
+    try:
+        return Gio.DesktopAppInfo.new(what)
+    except TypeError:
+        return None
+
+
 def picture(what: str) -> Gtk.Image:
     """A file, one of the rice's own pictures, or the icon of a program."""
     own = ART / f"{what}.svg"
@@ -144,7 +161,7 @@ def picture(what: str) -> Gtk.Image:
         from blackwall_glyphs import picture_for
         if found := picture_for(what):
             return Gtk.Image(file=found, pixel_size=30, valign=Gtk.Align.CENTER)
-        app = next((a for a in Gio.AppInfo.get_all() if a.get_id() == what), None)
+        app = known(what)
         icon = app.get_icon() if app else None
     return Gtk.Image(gicon=icon or Gio.ThemedIcon.new("application-x-executable"), pixel_size=30, valign=Gtk.Align.CENTER)
 
@@ -208,6 +225,9 @@ class Window(Gtk.ApplicationWindow):
             self.connect("notify::is-active", lambda *_: self.is_active() and self.facts and self.ask_again())
         if getattr(book, "ENTER", False):
             self.search.connect("activate", lambda *_: self.first())
+        self.drawn = None                   # what the page on the screen says, to leave it alone while that holds
+        self.typed: dict[str, str] = {}     # what is searched on each page
+        self.part = ""                      # the tab of "Everything else"
         self.goal = ""                      # a card to show, from PAGE:CARD
         self.deep = None                    # the page of one program: its name and what reads it
         self.go_to(first)
@@ -311,7 +331,7 @@ class Window(Gtk.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def open(self, key: str) -> None:
-        self.deep = None
+        self.deep = self.drawn = None
         key, view = getattr(self.book, "ALIAS", {}).get(key, (key, ""))
         self.now = key
         for name, tab in self.tabs.items():
@@ -385,8 +405,32 @@ class Window(Gtk.ApplicationWindow):
     def show(self, page: P.Page) -> None:
         if self.now != page.key or self.search.get_text() or page.whole or self.deep:
             return
-        groups = page.groups + (page.more(self.facts) if page.more else [])
-        self.put(page.title, self.book.everything(self.facts.get("hypr", {})) if page.key == "all" else groups, page.key)
+        groups = self.book.everything(self.facts.get("hypr", {})) if page.key == "all" else page.groups + (page.more(self.facts) if page.more else [])
+        says = page.key, self.told(groups)
+        shown = self.stack.get_visible_child()
+        if says == self.drawn and getattr(shown, "key", None) == page.key and not self.goal:
+            return
+        self.put(page.title, groups, page.key)
+        self.drawn = says
+
+    def told(self, groups) -> list:
+        """Everything a page would show, to compare: drawing it takes a while, this does not."""
+        out = [P.pictures(), sorted(map(str, self.facts.get("chosen", {})))]
+        for name, rows in groups:
+            out.append(name)
+            for row in rows:
+                if row.kind in ("items", "tiles"):
+                    try:
+                        found = list(row.options(self.facts))
+                    except (KeyError, TypeError, ValueError, AttributeError):
+                        found = None
+                    out.append(repr(found) if found is None or row.kind == "tiles" else
+                               [(str(n), str(a), e if isinstance(e, str) else [t for t, _w in e]) for n, a, e in found])
+                else:
+                    out.append((row.kind, row.title, row.hint, row.picture, repr(self.value(row)), "" if callable(row.options) else repr(row.options)))
+                    if row.kind == "keys":
+                        out.append(self.facts.get("kept", {}).get("keys", {}).get(store.plain(row.options)))
+        return out
 
     def find(self, text: str) -> None:
         words = text.lower().split()
@@ -418,8 +462,11 @@ class Window(Gtk.ApplicationWindow):
             head.append(label(title, "title"))
             page.append(head)
         else:
-            page.append(label(title, "title"))
+            page.append(self.head(title, groups, key))
+        if key == "all":
+            groups = self.some(groups)
         self.loading = True
+        self.lines = []
         heads = {}
         for name, rows in groups:
             head = label(name, "group") if name else None
@@ -429,14 +476,18 @@ class Window(Gtk.ApplicationWindow):
             for row in rows:
                 for line in self.items(row) if row.kind == "items" else [self.tiles(row)] if row.kind == "tiles" else self.safe(row):
                     card.append(line)
+                    self.lines.append((line, f"{name} {row.title} {row.hint} {row.words} {getattr(line, 'says', '')}".lower(), card, head))
             page.append(card)
             if head:
                 heads[name] = head, card
         self.loading = False
+        self.heads = heads
+        if key != "all" and self.typed.get(key):
+            self.sift(self.typed[key])
         self.dress()
         scroll = Gtk.ScrolledWindow(child=page, hscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
         glide(scroll)
-        scroll.key = key
+        scroll.key, scroll.finding = key, getattr(self, "finding", None)
         self.stack.add_child(scroll)
         if at or getattr(old, "key", None) == key:
             self.stack.set_transition_duration(0)
@@ -469,6 +520,86 @@ class Window(Gtk.ApplicationWindow):
             return row.get(self.facts) if row.get else None
         except (KeyError, TypeError, AttributeError):
             return None
+
+    # ---- the top of a page: its own search, and its parts ---------------
+    def head(self, title: str, groups, key: str) -> Gtk.Widget:
+        whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        top = Gtk.Box(spacing=12)
+        top.append(label(title, "title", hexpand=True))
+        whole.append(top)
+        if key == "search" or sum(5 if r.kind == "items" else 1 for _n, rows in groups for r in rows) < 7:
+            return whole
+        find = Gtk.Text(placeholder_text="Search here", css_classes=["search", "here"], valign=Gtk.Align.CENTER, text=self.typed.get(key, ""))
+        find.connect("changed", lambda e: self.look_for(key, e.get_text()))
+        top.append(find)
+        old = self.stack.get_visible_child()
+        if getattr(old, "finding", None) and old.key == key and old.finding.has_focus():
+            GLib.idle_add(lambda: (find.grab_focus(), find.set_position(-1)) and False)
+        self.finding = find
+        names = [n for n, _rows in groups if n]
+        if len(names) < 3:
+            return whole
+        pills = Gtk.Box(css_classes=["pills"])
+        if key == "all" and self.part not in names:
+            self.part = names[0]
+        for name in names:
+            pill = Gtk.Button(label=name, css_classes=["pill"] + (["on"] if key == "all" and name == self.part and not self.typed.get(key) else []), can_focus=False)
+            pill.connect("clicked", lambda _b, n=name: self.turn(key, n))
+            pills.append(pill)
+        roll = Gtk.ScrolledWindow(child=pills, vscrollbar_policy=Gtk.PolicyType.NEVER, hscrollbar_policy=Gtk.PolicyType.EXTERNAL,
+                                  propagate_natural_width=True, halign=Gtk.Align.START, css_classes=["parts"], margin_top=10)
+        whole.append(roll)
+        return whole
+
+    def turn(self, key: str, name: str) -> None:
+        """A part of the page: shown alone when the page is huge, otherwise scrolled to."""
+        if key == "all":
+            self.part, self.typed[key] = name, ""
+            self.drawn = None
+            self.show(next(p for p in self.pages if p.key == key))
+        else:
+            self.goal = name
+            self.reveal(self.stack.get_visible_child(), self.heads)
+            self.goal = ""
+
+    def some(self, groups) -> list:
+        """Hundreds of settings: one part at a time, or what the search finds in all of them."""
+        words = self.typed.get("all", "").lower().split()
+        if not words:
+            return [(name, rows) for name, rows in groups if name == self.part]
+        hits, left = [], 60
+        for name, rows in groups:
+            found = [r for r in rows if all(w in f"{name} {r.title} {r.hint} {r.words}".lower() for w in words)][:left]
+            left -= len(found)
+            if found:
+                hits.append((name, found))
+        return hits or [("", [P.Row("info", "Nothing of that name", get=lambda f: "")])]
+
+    def look_for(self, key: str, text: str) -> None:
+        self.typed[key] = text
+        if key != "all":
+            self.sift(text)
+            return
+        self.asked = asked = object()
+
+        def draw():
+            if asked is self.asked and self.now == key:
+                self.drawn = None
+                self.show(next(p for p in self.pages if p.key == key))
+            return False
+        GLib.timeout_add(180, draw)
+
+    def sift(self, text: str) -> None:
+        """Only what fits stays; nothing is drawn again."""
+        words, left = text.lower().split(), {}
+        for line, says, card, head in self.lines:
+            fits = all(w in says for w in words)
+            line.set_visible(fits)
+            left[card] = left.get(card, False) or fits, head
+        for card, (any_left, head) in left.items():
+            card.set_visible(any_left)
+            if head:
+                head.set_visible(any_left)
 
     def safe(self, row: P.Row) -> list[Gtk.Widget]:
         """One value nobody expected must not take the whole page away."""
@@ -512,6 +643,7 @@ class Window(Gtk.ApplicationWindow):
         out = []
         for name, about, end in found:
             line = Gtk.Box(spacing=8, css_classes=["row"])
+            line.says = f"{name} {about}"
             words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
             words.append(label(str(name), "name", ellipsize=Pango.EllipsizeMode.END))
             if about:
@@ -521,7 +653,7 @@ class Window(Gtk.ApplicationWindow):
                 line.append(Gtk.Label(label=end, css_classes=["value"]))
             else:
                 for text, work in end:
-                    button = Gtk.Button(label=text, css_classes=["push"], valign=Gtk.Align.CENTER)
+                    button = Gtk.Button(label=text, css_classes=["push"] + tone(text), valign=Gtk.Align.CENTER)
                     if text in ("Remove", "Forget"):
                         button.connect("clicked", lambda b, w=work, t=text, n=name: confirm(b, f"{t} {n}?", t, lambda: self.do(w)))
                     else:
@@ -564,7 +696,7 @@ class Window(Gtk.ApplicationWindow):
         left = [12]
         text = Gtk.Label()
         bar = Gtk.Box(spacing=12, css_classes=["ask"], halign=Gtk.Align.CENTER, valign=Gtk.Align.END)
-        keep, back = Gtk.Button(label="Keep it", css_classes=["push", "go"]), Gtk.Button(label="Go back", css_classes=["push"])
+        keep, back = Gtk.Button(label="Keep it", css_classes=["push", "go"]), Gtk.Button(label="Go back", css_classes=["push", "neg"])
 
         def close(work):
             if left[0] < 0:
@@ -602,6 +734,7 @@ class Window(Gtk.ApplicationWindow):
         threading.Thread(target=go, daemon=True).start()
 
     def done(self, ok: bool, said: str) -> None:
+        self.drawn = None           # a switch that did not take has to go back
         if not ok:
             self.said.set_label((said or "That did not work").splitlines()[0])
             self.toast.set_reveal_child(True)
@@ -713,7 +846,7 @@ class Window(Gtk.ApplicationWindow):
         return control
 
     def make_button(self, row, _value):
-        control = Gtk.Button(label=row.options or "Open", css_classes=["push"])
+        control = Gtk.Button(label=row.options or "Open", css_classes=["push"] + tone(row.options or ""))
         control.connect("clicked", lambda *_: self.leave(row) if row.leave else self.open(row.set.page) if hasattr(row.set, "page")
                         else self.change(row, None))
         return control
@@ -782,7 +915,7 @@ class Window(Gtk.ApplicationWindow):
         keys.connect("clicked", lambda b: self.record(b, lambda key: self.do(lambda: store.move_key(old, key))))
         box.append(keys)
         if now:
-            off = Gtk.Button(label="\U000f0156", css_classes=["reset", "quiet"], tooltip_text="Switch this shortcut off")
+            off = Gtk.Button(label="\U000f0156", css_classes=["reset", "neg"], tooltip_text="Switch this shortcut off")
             off.connect("clicked", lambda *_: self.do(lambda: store.move_key(old, False)))
             box.append(off)
         return box
@@ -813,7 +946,7 @@ class Window(Gtk.ApplicationWindow):
         what = [(k, v[0]) for k, v in store.RULES.items()] + [(f"ws:{n}", f"Opens on workspace {n}") for n in range(1, 11)]
         who = Gtk.DropDown.new_from_strings([n[:28] for n in names] or ["Nothing is open"])
         does = Gtk.DropDown.new_from_strings([n for _k, n in what])
-        add = Gtk.Button(label="Add", css_classes=["push"], sensitive=bool(names))
+        add = Gtk.Button(label="Add", css_classes=["push", "pos"], sensitive=bool(names))
         add.connect("clicked", lambda *_: self.do(lambda: store.set_rules(
             store.load().get("rules", {}).get("list", []) + [{"class": names[who.get_selected()], "what": what[does.get_selected()][0]}])))
         for part in (who, does, add):
@@ -839,7 +972,7 @@ class Window(Gtk.ApplicationWindow):
     def make_newstart(self, _row, _value):
         box = Gtk.Box(spacing=8)
         apps, pick = self.app_list()
-        add = Gtk.Button(label="Add", css_classes=["push"])
+        add = Gtk.Button(label="Add", css_classes=["push", "pos"])
 
         def go(*_):
             app, name = apps[pick.get_selected()]

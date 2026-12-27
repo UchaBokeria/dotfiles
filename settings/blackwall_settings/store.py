@@ -86,11 +86,38 @@ WINDOWS_IN = [("", "As the style"), ("popin 82%", "Grow"), ("slide", "Slide"), (
 WORKSPACES_IN = [("", "As the style"), ("slide", "Slide"), ("slidevert", "Slide up"), ("slidefade 18%", "Slide and fade"), ("fade", "Fade")]
 
 
+#: What glass can be, 0 to 100 each: blur, bending, colour at the rim, width of the rim, light on it, dimming behind text.
+GLASS = {"frosted": {"blur": 100, "bend": 35, "colour": 10, "edge": 25, "light": 45, "dim": 62},
+         "clear": {"blur": 5, "bend": 40, "colour": 15, "edge": 30, "light": 60, "dim": 40},
+         "lens": {"blur": 15, "bend": 95, "colour": 45, "edge": 80, "light": 75, "dim": 40},
+         "prism": {"blur": 20, "bend": 85, "colour": 100, "edge": 65, "light": 95, "dim": 40}}
+#: The same six for the glass tuned by hand in glass.lua, only to show where the sliders stand.
+GLASS_OWN = {True: {"blur": 55, "bend": 90, "colour": 55, "edge": 37, "light": 90, "dim": 47},
+             False: {"blur": 100, "bend": 72, "colour": 45, "edge": 39, "light": 78, "dim": 56}}
+
+
+def glass_now(kept: dict, laptop: bool, key: str):
+    """Where a slider stands: moved by hand, or as the chosen kind has it."""
+    return kept.get(key, GLASS.get(kept.get("kind", ""), GLASS_OWN[laptop])[key])
+
+
+def set_glass_kind(kind: str) -> tuple[bool, str]:
+    """A kind sets every slider; those moved by hand before start over."""
+    kept = {k: v for k, v in load().get("glass", {}).items() if k in ("move", "speed")}
+    data = load()
+    data["glass"] = kept | ({"kind": kind} if kind in GLASS else {})
+    write(FILE, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    write_look()
+    return run("hyprctl", "reload")
+
+
 def write_look() -> None:
     """Read by hypr/lua/animations.lua and glass.lua, so before the rest of the settings."""
     data = load()
+    glass = data.get("glass", {})
+    glass = GLASS.get(glass.get("kind", ""), {}) | glass
     write(LOOK_LUA, "-- Written by the Settings app. Change things there, not here.\n"
-                    f"BLACKWALL_MOTION = {lua(data.get('motion', {}))}\nBLACKWALL_GLASS = {lua(data.get('glass', {}))}\n")
+                    f"BLACKWALL_MOTION = {lua(data.get('motion', {}))}\nBLACKWALL_GLASS = {lua(glass)}\n")
 
 
 def set_look(part: str, key: str, value) -> tuple[bool, str]:
@@ -603,7 +630,7 @@ def forget_voice(one: dict) -> tuple[bool, str]:
 
 
 # ---- warm colours in the evening ---------------------------------------------
-NIGHT = {"auto": False, "from": "21:00", "to": "07:00", "warmth": 3000}
+NIGHT = {"auto": False, "from": "21:00", "to": "07:00", "warmth": 4300}
 UNITS = Path.home() / ".config/systemd/user"
 
 
@@ -636,8 +663,7 @@ def set_night(**change) -> tuple[bool, str]:
         run("systemctl", "--user", "enable", "blackwall-night.timer")
         done = run("systemctl", "--user", "restart", "blackwall-night.timer")
     if "warmth" in change and run("pgrep", "-x", "hyprsunset")[0]:
-        script("night", "off")
-        return script("night", "on")
+        return script("night", "on")            # glides from what it is now
     return done
 
 
