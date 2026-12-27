@@ -41,7 +41,53 @@ hl.bind("XF86KbdLightOnOff", run(power .. " keyboard toggle"), locked)
 
 -- logind sleeps on lid close and hypridle locks first. This covers the case
 -- where "keep awake" holds the sleep back: the lid still locks.
-hl.bind("switch:on:Lid Switch", run("loginctl lock-session"), locked)
+--
+-- With a monitor attached the closed laptop is a desktop: nothing locks and only
+-- the built-in screen goes dark. The file tells blackwall-power to leave that
+-- screen alone, and a reload to keep it dark. When the last monitor is pulled
+-- out with the lid closed, it locks and sleeps like any closed laptop.
+local lid_file = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/blackwall/lid-closed"
+local function lid_closed()
+    local f = io.open(lid_file)
+    if f then f:close() end
+    return f ~= nil
+end
+local function builtin(name) return name:find("^eDP") ~= nil end
+local function other_screen(gone)
+    for _, m in ipairs(hl.get_monitors()) do
+        if not builtin(m.name) and m.name ~= gone and not m.name:find("^HEADLESS") then return true end
+    end
+    return false
+end
+local function builtin_off() hl.monitor({ output = "eDP-1", disabled = true }) end
+local function builtin_on()
+    os.remove(lid_file)
+    if not pcall(dofile, os.getenv("HOME") .. "/.local/state/blackwall/monitor.lua") then
+        hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.5 })
+    end
+end
+hl.bind("switch:on:Lid Switch", function()
+    if not other_screen() then
+        hl.exec_cmd("loginctl lock-session")
+        return
+    end
+    local f = io.open(lid_file, "w")
+    if f then f:close() end
+    builtin_off()
+end, locked)
+hl.bind("switch:off:Lid Switch", function()
+    if lid_closed() then builtin_on() end
+end, locked)
+hl.on("monitor.removed", function(m)
+    local name = type(m) == "string" and m or m.name
+    if lid_closed() and not builtin(name) and not other_screen(name) then
+        builtin_on()
+        hl.exec_cmd("loginctl lock-session; sleep 1; systemctl suspend --check-inhibitors=yes")
+    end
+end)
+if lid_closed() then
+    if other_screen() then builtin_off() else os.remove(lid_file) end
+end
 
 -- ---- effects --------------------------------------------------------------
 -- "rich" on the charger, "calm" on battery (blackwall-power switches, and the

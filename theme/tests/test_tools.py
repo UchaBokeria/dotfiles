@@ -57,3 +57,40 @@ def test_app_id():
 def test_emoji_have_names():
     names = T.emoji_list()
     assert len(names) > 1000 and any("grinning face" in n for n in names)
+
+
+def test_a_page_cannot_reach_the_local_network(monkeypatch):
+    monkeypatch.setattr(T.socket, "getaddrinfo", lambda h, p, **k: [(2, 1, 6, "", ("127.0.0.1", p))])
+    with pytest.raises(OSError, match="not a public address"):
+        T.dial("example.org")(("icons.example.org", 80))
+
+
+def test_redirects_are_checked_too():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen = []
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            self.send_response(302 if self.path == "/go" else 200)
+            if self.path == "/go":
+                self.send_header("Location", f"http://127.0.0.1:{server.server_port}/private")
+            self.end_headers()
+            self.wfile.write(b"hello")
+
+        def log_message(self, *a):
+            pass
+    server = HTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://localhost:{server.server_port}"
+    assert T.fetch(f"{base}/page", "localhost") == b"hello"
+    with pytest.raises(OSError):
+        T.fetch(f"{base}/go", "localhost")
+    server.shutdown()
+    assert seen == ["/page", "/go"]
+
+
+@pytest.mark.parametrize("data", [b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"%!PS-Adobe", b"push graphic-context", b""])
+def test_only_real_pictures(data):
+    assert T.picture(data) == "" and T.save_icon(data, "x") == ""

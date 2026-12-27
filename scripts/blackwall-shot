@@ -143,12 +143,17 @@ if ((ocr)); then
         code="$(zbarimg --quiet --raw --nodbus "$tmp" 2>/dev/null)"
         if [[ -n "$code" ]]; then
             printf '%s' "$code" | wl-copy >/dev/null 2>&1
-            if [[ "$code" =~ ^https?://[^[:space:]]+$ ]]; then
-                # The address is shown before anything opens: a code can hide any site.
-                (   pressed="$(timeout 60 notify-send -a screenshot -A open="Open the page" "QR code copied" "${code:0:300}")"
+            shown="${code:0:300}"; # Quoted: a bare & in a replacement is the matched text.
+            shown="${shown//&/"&amp;"}"; shown="${shown//</"&lt;"}"; shown="${shown//>/"&gt;"}"
+            # A page is only offered when all of its address is on screen and the
+            # part before the first slash is nothing but a host: https://bank@evil
+            # reads like the bank.
+            if ((${#code} <= 300)) && [[ "$code" =~ ^https?://([A-Za-z0-9.-]+)(:[0-9]+)?([/?#][!-~]*)?$ ]]; then
+                host="${BASH_REMATCH[1]}"
+                (   pressed="$(timeout 60 notify-send -a screenshot -A open="Open $host" "QR code: $host" "$shown")"
                     [[ "$pressed" == open ]] && xdg-open "$code" ) >/dev/null 2>&1 </dev/null &
             else
-                notify-send -a screenshot "QR code copied" "${code:0:300}"
+                notify-send -a screenshot "QR code copied" "$shown"
             fi
             exit 0
         fi

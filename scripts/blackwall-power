@@ -205,7 +205,8 @@ def panel() -> dict | None:
 def apply_screen() -> None:
     """Set the built-in panel, and leave the same line for the next reload."""
     screen = panel()
-    if screen is None:
+    # Lid closed with a monitor attached: laptop.lua keeps the panel dark.
+    if screen is None or (RUN / "lid-closed").exists():
         return
     conf = settings()
     rates = {}

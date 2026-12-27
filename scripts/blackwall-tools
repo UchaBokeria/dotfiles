@@ -10,9 +10,12 @@
 """
 from __future__ import annotations
 
+import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -217,12 +220,88 @@ class Icons(HTMLParser):
             self.title = data.strip()
 
 
-def fetch(url: str, most: int = 3_000_000) -> tuple[bytes, str]:
+def dial(typed: str):
+    """Connect only to the public internet, or to the host the person typed.
+
+    A page names its own icons and can redirect, so it must not be able to send
+    requests into the local network. The check is on the address that is then
+    used, which leaves no second lookup to answer differently.
+    """
+    def connect(address, timeout=10, source_address=None):
+        host, port = address
+        why = OSError(f"{host}: no usable address")
+        for family, kind, proto, _name, place in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+            if host != typed and not ipaddress.ip_address(place[0].split("%")[0]).is_global:
+                why = OSError(f"{host} is not a public address")
+                continue
+            sock = socket.socket(family, kind, proto)
+            sock.settimeout(10)
+            try:
+                sock.connect(place)
+                return sock
+            except OSError as error:
+                sock.close()
+                why = error
+        raise why
+    return connect
+
+
+def fetch(url: str, typed: str, most: int = 3_000_000) -> bytes:
     if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
         raise ValueError("only http and https")
+
+    def through(kind):
+        def make(host, **more):
+            conn = kind(host, **more)
+            conn._create_connection = dial(typed)
+            return conn
+        return make
+
+    class Plain(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(through(http.client.HTTPConnection), req)
+
+    class Secure(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(through(http.client.HTTPSConnection), req)
+    opener = urllib.request.OpenerDirector()
+    for handler in (Plain, Secure, urllib.request.HTTPRedirectHandler, urllib.request.HTTPDefaultErrorHandler,
+                    urllib.request.HTTPErrorProcessor):
+        opener.add_handler(handler())
     ask = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(ask, timeout=10) as answer:
-        return answer.read(most), answer.headers.get_content_type()
+    with opener.open(ask, timeout=10) as answer:
+        return answer.read(most)
+
+
+def picture(data: bytes) -> str:
+    """The decoder for an icon, from its first bytes; "" for anything else."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if data.startswith(b"\x00\x00\x01\x00"):
+        return "ico"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return ""
+
+
+def save_icon(data: bytes, slug: str) -> str:
+    kind = picture(data)
+    if not kind:
+        return ""
+    ICONS.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile() as raw:
+        raw.write(data)
+        raw.flush()
+        try:
+            # The decoder is named, so the content cannot choose another one.
+            made = run("magick", "-limit", "memory", "256MiB", "-limit", "width", "8KP", "-limit", "height", "8KP",
+                       "-background", "none", f"{kind}:{raw.name}[0]", "-resize", "256x256",
+                       f"png:{ICONS / slug}.png", timeout=15)
+        except subprocess.TimeoutExpired:
+            return ""
+    return f"{ICONS / slug}.png" if made.returncode == 0 else ""
 
 
 def app_id(url: str) -> str:
@@ -242,9 +321,8 @@ def webapp(url: str, name: str = "") -> None:
         sys.exit(f"not a web address: {url}")
     icon, page = "web-browser", Icons()
     try:
-        body, _ = fetch(url)
-        page.feed(body.decode("utf-8", "replace"))
-    except (OSError, ValueError):
+        page.feed(fetch(url, part.hostname).decode("utf-8", "replace"))
+    except (OSError, ValueError, http.client.HTTPException):
         pass
     if not name:
         short = re.split(r"\s[|–—-]\s", page.title)[0][:30] or part.hostname.removeprefix("www.").split(".")[0].capitalize()
@@ -253,20 +331,13 @@ def webapp(url: str, name: str = "") -> None:
             return
     name = re.sub(r"[^\w .&+-]", "", name).strip() or part.hostname
     slug = "web-" + re.sub(r"[^a-z0-9]+", "-", f"{name} {part.hostname}".lower()).strip("-")
-    for _size, href in sorted(page.found, reverse=True) + [(0, "/apple-touch-icon.png"), (0, "/favicon.ico")]:
+    for _size, href in sorted(page.found, reverse=True)[:5] + [(0, "/apple-touch-icon.png"), (0, "/favicon.ico")]:
         try:
-            data, kind = fetch(urllib.parse.urljoin(url, href))
-        except (OSError, ValueError):
+            data = fetch(urllib.parse.urljoin(url, href), part.hostname)
+        except (OSError, ValueError, http.client.HTTPException):
             continue
-        if not kind.startswith("image/") or len(data) < 100:
-            continue
-        ICONS.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(suffix=".svg" if "svg" in kind else ".ico" if "icon" in kind else ".img") as raw:
-            raw.write(data)
-            raw.flush()
-            made = run("magick", "-background", "none", f"{raw.name}[0]", "-resize", "256x256", f"png:{ICONS / slug}.png")
-        if made.returncode == 0:
-            icon = f"{ICONS / slug}.png"
+        if made := save_icon(data, slug):
+            icon = made
             break
     APPS.mkdir(parents=True, exist_ok=True)
     (APPS / f"{slug}.desktop").write_text(
