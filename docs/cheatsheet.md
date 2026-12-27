@@ -1254,7 +1254,7 @@ A reminder that is due is a card at the bottom right, and stays in the notificat
 Under the text field: **Alarm** rings until it is stopped, also in Do Not Disturb, with
 the bell, a Spotify song (the one playing, or a copied link) or a music file; without it,
 the card stays until it is answered, or goes away by itself. In Do Not Disturb a plain
-reminder is only in the list.
+reminder is only in the list. The ✕ on a line, or a right click, removes one; Undo or Ctrl+Z brings it back.
 
 A click on the notification of a screenshot opens it for drawing.
 

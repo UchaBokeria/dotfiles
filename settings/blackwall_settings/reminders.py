@@ -127,7 +127,7 @@ class Window(Gtk.ApplicationWindow):
                          default_height=560 if day else 620, decorated=False)
         self.day = day
         self.shown = None
-        self.taken: tuple | None = None
+        self.taken = None           # puts back what was removed last
         self.gone: set[str] = set()
         self.changing = ""          # the reminder being rewritten; it stays until the new one is saved
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["all"])
@@ -356,19 +356,32 @@ class Window(Gtk.ApplicationWindow):
 
     def take(self, at: datetime, about: str, name: str) -> None:
         self.gone.add(name)
-        self.taken = (at, about, T.how(name))
+        words, way = f"{at:%Y-%m-%d %H:%M} {about}", T.how(name)
         self.work(lambda: T.drop(name))
+        self.offer(about, lambda: at > datetime.now() and T.set_reminder(words, way))
+
+    def take_plan(self, about: str, index: int, done: bool) -> None:
+        iso = self.day.isoformat()
+
+        def again() -> None:
+            cal("add", iso, about)
+            if done:
+                cal("toggle", iso, str(len(json.loads(cal("items", iso) or "[]")) - 1))
+        self.work(lambda: cal("remove", iso, str(index)))
+        self.offer(about, again)
+
+    def offer(self, about: str, again) -> None:
+        """Say what is gone, and keep the way back for a moment."""
+        self.taken = again
         self.said.set_text(f"“{about[:28]}{'…' if len(about) > 28 else ''}” removed")
         self.toast.set_reveal_child(True)
-        this = self.taken
+        this = again
         GLib.timeout_add_seconds(6, lambda: self.taken is this and self.toast.set_reveal_child(False) and False)
         self.draw()
 
     def undo(self) -> None:
-        if self.taken and self.taken[0] > datetime.now():
-            words = f"{self.taken[0]:%Y-%m-%d %H:%M} {self.taken[1]}"
-            way = self.taken[2]
-            self.work(lambda: T.set_reminder(words, way))
+        if self.taken:
+            self.work(self.taken)
         self.taken = None
         self.toast.set_reveal_child(False)
         self.draw()
@@ -435,8 +448,10 @@ class Window(Gtk.ApplicationWindow):
         row.append(Gtk.Label(label=about, css_classes=["about", "done"] if done else ["about"], xalign=0, hexpand=True, wrap=True,
                              wrap_mode=Pango.WrapMode.WORD_CHAR))
         drop = Gtk.Button(label="󰅖", css_classes=["tool"], valign=Gtk.Align.CENTER, tooltip_text="Take it off the list", can_focus=False)
-        drop.connect("clicked", lambda *_: self.work(lambda: cal("remove", iso, str(index))))
+        drop.connect("clicked", lambda *_: self.take_plan(about, index, done))
         row.append(drop)
+        self.menu(row, [("󰄬", "Not done" if done else "Done", lambda: self.work(lambda: cal("toggle", iso, str(index)))),
+                        ("󰩹", "Remove", lambda: self.take_plan(about, index, done))])
         return row
 
     def row(self, at, about, name, rest) -> Gtk.Widget:
@@ -446,12 +461,36 @@ class Window(Gtk.ApplicationWindow):
         text.append(Gtk.Label(label=about, css_classes=["about"], xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
         text.append(Gtk.Label(label=f"{at:%H:%M}  ·  {rest}" + ("  ·  alarm" if T.how(name).get("alarm") else ""), css_classes=["at"], xalign=0))
         row.append(text)
-        for glyph, tip, act in (("󰒲", "Ten minutes later", lambda: self.later(about, name, f"{at + timedelta(minutes=10):%Y-%m-%d %H:%M}")),
-                                ("󰏫", "Change it", lambda: self.change(at, about, name))):
-            button = Gtk.Button(label=glyph, css_classes=["tool"], valign=Gtk.Align.CENTER, tooltip_text=tip, can_focus=False)
+        does = [("󰒲", "Ten minutes later", lambda: self.later(about, name, f"{at + timedelta(minutes=10):%Y-%m-%d %H:%M}")),
+                ("󰏫", "Change it", lambda: self.change(at, about, name)),
+                ("󰅖", "Remove", lambda: self.take(at, about, name))]
+        self.menu(row, does)
+        for sign, tip, act in does:
+            button = Gtk.Button(label=sign, css_classes=["tool"], valign=Gtk.Align.CENTER, tooltip_text=tip, can_focus=False)
             button.connect("clicked", lambda _b, a=act: a())
             row.append(button)
         return row
+
+    def menu(self, row: Gtk.Widget, does: list) -> None:
+        """The same things by right click."""
+        def show(_g, _n, x, y) -> None:
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            box.set_size_request(190, -1)
+            # It hangs on the page: the row is drawn again while the menu is open.
+            page = self.stack
+            pop = Gtk.Popover(child=box, has_arrow=False, halign=Gtk.Align.START)
+            pop.set_parent(page)
+            ok, place = row.compute_bounds(page)
+            spot = Gdk.Rectangle()
+            spot.x, spot.y, spot.width, spot.height = int(place.get_x() + x) + 10, int(place.get_y() + y), 1, 6
+            pop.set_pointing_to(spot)
+            pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+            for sign, title, act in does:
+                box.append(pick(sign, title, lambda a=act: (pop.popdown(), a())))
+            pop.popup()
+        right = Gtk.GestureClick(button=3)
+        right.connect("pressed", show)
+        row.add_controller(right)
 
     def change(self, at, about, name) -> None:
         day = "" if at.date() == datetime.now().date() else f"{at:%Y-%m-%d} "
