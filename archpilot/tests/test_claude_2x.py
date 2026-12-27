@@ -9,10 +9,11 @@ import time
 
 import pytest
 
-from archpilot import paths, problems
+from archpilot import modes, paths, problems
 from archpilot.engine.claude_code import ClaudeCodeEngine
 from archpilot.session import Session, SessionManager
 
+from test_codex import harness  # noqa: F401  (fixture)
 from test_engine import drain, engine_with, line
 
 
@@ -171,3 +172,28 @@ def test_an_error_list_is_shown_instead_of_no_detail():
         "subtype": "error_during_execution", "is_error": True,
         "errors": ["No conversation found with session ID: abc"]})
     assert "No conversation found" in problem.detail
+# -- effort ---------------------------------------------------------------------
+
+def test_claude_is_never_handed_an_effort_it_would_ignore(tmp_path):
+    argv = modes.build_argv(mode="ask", session_id="s", model="opus",
+                            effort="ultra", settings_file=tmp_path / "s.json")
+    assert argv[argv.index("--effort") + 1] == "max"
+
+
+def test_the_effort_chip_skips_ultra_on_claude(harness):
+    session = harness.manager.new(mode="ask", model="haiku", effort="max")
+    assert asyncio.run(harness.apply_setting("effort", None, True)) == "low"
+    assert asyncio.run(harness.apply_setting("effort", "ultra", False)) is None
+    assert session.effort == "low"
+
+
+def test_switching_engine_clamps_effort_and_clears_the_meters(harness):
+    session = harness.manager.new(mode="ask", model="gpt-a", engine_name="codex",
+                                  effort="ultra")
+    session.context_used, session.context_total = 9000, 258400
+    session.limits = {"weekly": int(time.time()) + 100}
+
+    asyncio.run(harness.apply_setting("engine", "claude", False))
+    assert session.effort == "max"
+    snap = session.snapshot()
+    assert snap["context_total"] == "" and snap["limit_week"] == ""

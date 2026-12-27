@@ -1073,6 +1073,13 @@ class Daemon:
             return self.cfg.opencode_models
         return modes.MODEL_CYCLE
 
+    @staticmethod
+    def _efforts_for(engine: str) -> tuple:
+        """Levels the chip cycles through. Claude stops at `max`."""
+        if engine == modes.CLAUDE:
+            return tuple(e for e in modes.EFFORT_CYCLE if e != "ultra")
+        return modes.EFFORT_CYCLE
+
     def _default_model(self, engine: str) -> str:
         """The model a new conversation on `engine` starts with."""
         if engine == modes.CODEX:
@@ -1109,7 +1116,7 @@ class Daemon:
         cycles = {
             "mode": modes.MODES,
             "model": self._models_for(engine),
-            "effort": modes.EFFORT_CYCLE,
+            "effort": self._efforts_for(engine),
         }
         if cycling:
             value = modes.cycle(cycles[field], current[field])
@@ -1179,6 +1186,11 @@ class Daemon:
             session.engine = None
         session.engine_name = value
         session.model = self._default_model(value)
+        if session.effort not in self._efforts_for(value):
+            session.effort = self._efforts_for(value)[-1]
+        # The meters describe the engine that was just left.
+        session.context_used = session.context_total = 0
+        session.limits, session.limit_used, session.limit_status = {}, {}, ""
         if value == modes.CLAUDE:
             # --resume only when Claude really has this conversation: one that
             # began on Codex has never been a Claude session.

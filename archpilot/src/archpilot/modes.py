@@ -150,7 +150,8 @@ def build_argv(
     if effort:
         if effort not in EFFORT_CYCLE:
             raise ValueError(f"unknown effort {effort!r}")
-        argv += ["--effort", effort]
+        # `ultra` is Codex's top rung; Claude warns and drops to its default.
+        argv += ["--effort", "max" if effort == "ultra" else effort]
 
     argv += [*_ISOLATED_SETTINGS, *mcp_args(mcp_servers)]
 
