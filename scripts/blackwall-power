@@ -822,6 +822,20 @@ def warn_levels() -> list[int]:
     return sorted(found, reverse=True)
 
 
+def slow_usb(bat: dict) -> str:
+    """What to say when a USB-C charger hardly charges, or nothing.
+
+    Owners of this model (GA403) report on ASUS' forum, under Windows, that
+    the charge limit can cut USB-C charging to a few watts. The big charger is
+    not affected.
+    """
+    if bat["plugged"] != "usb-c" or bat["percent"] >= bat["limit"] - 2 or (bat["status"] == "Charging" and bat["watts"] >= 8):
+        return ""
+    if bat["limit"] < 100:
+        return "The charge limit can cause this on this laptop. Settings, Power, Charge to 100% once lifts it for one charge."
+    return "The charger or its cable gives less than the laptop uses."
+
+
 def catch_up(on_battery_for: float) -> None:
     """Apply the battery steps that passed while the charger was still in.
 
@@ -962,6 +976,7 @@ def watch() -> int:
     sources = [monitor.stdout.fileno(), wake_read] + ([events] if events else [])
     plugged, warned, awake_since = supply_online(), set(), None
     shown, in_tmux, unplugged = None, "", 0.0
+    slow_since, slow_told = None, False
     asleep, charge, logged = slept(), battery_info()["percent"], (0.0, None)
     while True:
         # Only a process inside the session may hold the lid open, so the
@@ -987,7 +1002,7 @@ def watch() -> int:
                 return 1
         now = supply_online()
         if now != plugged:
-            plugged, awake_since = now, None
+            plugged, awake_since, slow_told = now, None, False
             apply_screen()
             apply_effects()
             idle("keyboard-on")
@@ -1002,6 +1017,13 @@ def watch() -> int:
         if time.time() - logged[0] >= 300 or logged[1] != bat["state"]:
             logged = (time.time(), bat["state"])
             log_line(BATTERY_LOG, int(logged[0]), bat["percent"], bat["state"], bat["watts"])
+        if not (slow := slow_usb(bat)):
+            slow_since = None
+        else:
+            slow_since = slow_since or time.monotonic()
+            if not slow_told and time.monotonic() - slow_since > 180:
+                slow_told = True
+                notify("USB-C hardly charges", slow)
         saver(bat["percent"], bool(plugged))
         if plugged:
             warned.clear()

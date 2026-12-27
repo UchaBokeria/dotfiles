@@ -205,3 +205,12 @@ def test_charge_limit_takes_any_level(power, monkeypatch):
 def test_low_battery_levels_are_free(power, monkeypatch):
     monkeypatch.setattr(power, "tuned", lambda *_: "15, 40 and 3; 400")
     assert power.warn_levels() == [40, 15, 3]
+
+
+def test_a_usb_charger_that_hardly_charges_is_noticed(power):
+    bat = {"plugged": "usb-c", "percent": 50, "limit": 80, "status": "Charging", "watts": 45.0}
+    assert power.slow_usb(bat) == ""
+    assert "limit" in power.slow_usb(bat | {"watts": 2.0})
+    assert "cable" in power.slow_usb(bat | {"status": "Discharging", "limit": 100})
+    assert power.slow_usb(bat | {"watts": 0.0, "percent": 79}) == ""
+    assert power.slow_usb(bat | {"plugged": "charger", "watts": 2.0}) == ""
