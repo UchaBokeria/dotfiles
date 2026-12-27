@@ -1,0 +1,64 @@
+import importlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+class Store(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        os.environ["BW_SETTINGS_DIR"] = self.dir.name
+        import blackwall_settings.store as store
+        self.s = importlib.reload(store)
+        self.asked = []
+        self.answer = (True, "ok")
+        self.s.run = lambda *cmd, **_: (self.asked.append(cmd), self.answer)[1]
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_table_nests_and_types(self):
+        self.assertEqual(self.s.table({"input:touchpad:tap_to_click": True, "input:sensitivity": -0.5}),
+                         '{ ["input"] = { ["touchpad"] = { ["tap_to_click"] = true }, ["sensitivity"] = -0.5 } }')
+
+    def test_text_cannot_leave_its_quotes(self):
+        text = self.s.lua('us" }) os.execute("x")\\ \n')
+        self.assertEqual(text.count('"'), 2)
+        self.assertNotIn("\n", text)
+
+    def test_a_strange_name_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.s.table({'a"] = os.exit() --:b': 1})
+
+    def test_refused_value_is_not_kept(self):
+        self.answer = (True, "error: no such option")
+        self.assertFalse(self.s.set_option("general:gaps_in", 7)[0])
+        self.assertEqual(self.s.load(), {})
+
+    def test_set_and_reset(self):
+        self.assertTrue(self.s.set_option("general:gaps_in", 7)[0])
+        self.assertIn('["gaps_in"] = 7', self.s.LUA.read_text())
+        self.s.reset_option("general:gaps_in")
+        self.assertNotIn("gaps_in", self.s.LUA.read_text())
+        self.assertEqual(self.asked[-1], ("hyprctl", "reload"))
+
+    def test_broken_file_is_not_fatal(self):
+        self.s.FILE.write_text("{nope")
+        self.assertEqual(self.s.load(), {})
+
+    @unittest.skipUnless(subprocess.run(["which", "luac"], capture_output=True).returncode == 0, "no luac")
+    def test_lua_parses(self):
+        for name, value in {"input:kb_layout": 'us,"ge\\', "general:gaps_in": 5, "misc:vfr": True}.items():
+            self.s.save("hypr", name, value)
+        self.s.write_lua()
+        subprocess.run(["luac", "-p", str(self.s.LUA)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -91,6 +91,12 @@ hl.window_rule({
     float = true, center = true, pin = true, stay_focused = true, tag = "+hyprglass_enabled",
 })
 
+-- The Settings app: a window of its own size, on glass like the panels.
+hl.window_rule({
+    match = { class = "^(dev\\.blackwall\\.settings)$" },
+    float = true, center = true, size = "1000 700", tag = "+hyprglass_enabled",
+})
+
 -- flameshot's selection overlay has to BE the screen. The blanket rule above
 -- was giving it 1200x800 in the middle of the monitor, so the region you drew
 -- was a region of a floating box. It also must not be frosted: it is a picture
