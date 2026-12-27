@@ -616,7 +616,11 @@ def idle(step: str) -> None:
     # looks the same as a laptop that fell asleep, so that stays off too. The
     # lock does not: a laptop left alone locks, whatever keeps it running.
     if settings()["awake"] and step in ("dim", "off-battery", "off-charger", "sleep"):
-        return
+        if step != "off-charger":
+            return
+        # A quarter of an hour without a touch: stay on, but dimmed. A still
+        # picture at full brightness all night is how an OLED panel wears out.
+        step, on_battery = "dim", True
     if step == "keyboard-off" and on_battery:
         if (now := keyboard()) not in ("", "0"):
             write(light, now)

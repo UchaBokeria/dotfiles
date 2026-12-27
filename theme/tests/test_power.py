@@ -73,12 +73,24 @@ def test_idle_steps_follow_the_charger(power, online, step, acts):
 
 
 @pytest.mark.parametrize("online", [0, 1])
-@pytest.mark.parametrize("step", ["dim", "off-battery", "off-charger", "sleep"])
+@pytest.mark.parametrize("step", ["dim", "off-battery", "sleep"])
 def test_keep_awake_keeps_the_screen_and_the_machine_on(power, online, step):
     laptop(power, online=online)
     power.save(awake=True)
     power.idle(step)
     assert power.calls == []
+
+
+@pytest.mark.parametrize("online", [0, 1])
+def test_keep_awake_dims_after_a_quarter_of_an_hour(power, online, monkeypatch):
+    laptop(power, online=online)
+    power.save(awake=True)
+    light = ["80"]
+    monkeypatch.setattr(power, "brightness", lambda to=None: light.append(to) if to else int(light[-1]))
+    power.idle("off-charger")
+    assert light[-1] == "10" and power.calls == []
+    power.idle("undim")
+    assert light[-1] == "80"
 
 
 def test_keep_awake_still_locks(power):
