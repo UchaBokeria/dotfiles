@@ -297,6 +297,9 @@ if grep -qs Battery /sys/class/power_supply/BAT*/type; then
     idle_conf="$HOME/.local/state/blackwall/hypridle.conf"
     [[ -s "$idle_conf" ]] || idle_conf="$HOME/.config/hypr/hypridle.conf"
     command -v hypridle >/dev/null && start_binary hypridle hypridle -c "$idle_conf"
+elif ((!status_only)); then
+    # On a desktop it only looks after a power button with another meaning, and ends when there is none.
+    setsid -f "$BW/scripts/blackwall-power" watch-once >/dev/null 2>&1 9>&- </dev/null
 fi
 start_script menus "blackwall-launch --serve" "$BW/scripts/blackwall-launch" --serve
 start_script barws blackwall-bar-workspaces "$BW/scripts/blackwall-bar-workspaces" listen
@@ -308,14 +311,15 @@ start_script session "blackwall-reopen watch" "$BW/scripts/blackwall-reopen" wat
 # Apps chosen in Settings, "Open at login": once per login, not on every reload.
 start_apps="$HOME/.local/state/blackwall/start-apps"
 opened="$RUN/start-apps.${HYPRLAND_INSTANCE_SIGNATURE:-none}"
+login_apps=0
 if (( ! status_only )) && [[ -s "$start_apps" && ! -e "$opened" ]]; then
     : >"$opened"
-    while IFS= read -r app; do
-        [[ "$app" == *.desktop ]] && setsid -f gtk-launch "$app" >/dev/null 2>&1 9>&- </dev/null
-    done <"$start_apps"
+    login_apps=1
 fi
+# After `restore`, so a program that came back with its windows is not opened twice.
 if ! ((status_only)); then
-    setsid "$BW/scripts/blackwall-reopen" restore >>"$RUN/session.log" 2>&1 9>&- &
+    ( setsid "$BW/scripts/blackwall-reopen" restore
+      ((login_apps)) && setsid "$BW/scripts/blackwall-login-apps" ) </dev/null >>"$RUN/session.log" 2>&1 9>&- &
 fi
 
 # ---- the glass plugin, after a system update --------------------------------

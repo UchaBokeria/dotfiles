@@ -93,6 +93,9 @@ def swaync(tokens: Tokens) -> str:
     # A card's height varies, so it takes half of its *minimum* height instead
     # and keeps that corner however tall it grows.
     radius = CARD_MIN // 2
+    # Inside the panel a card is one of many, so it takes the corner that the
+    # cards of the control center have.
+    card = px(t.r_lg)
     # The critical glow: a bad-tinted gradient entering from the left edge and
     # gone by 46%. The popup's is a touch stronger, because it sits on a
     # wallpaper instead of the panel's own glass.
@@ -130,32 +133,32 @@ def swaync(tokens: Tokens) -> str:
   padding: {t.s_xl};
 }}
 
+/* The head of a panel, as in the control center. */
 .control-center .widget-title {{
-  color: {t.muted.css};
-  font-size: {t.t_xs};
+  color: {t.fg.css};
+  font-size: {t.size(20)};
   font-weight: 700;
-  /* The title's text starts where a card's text does. */
-  padding: 0 0 0 {pad_x}px;
+  padding: 0 2px 0 6px;
+  min-height: 38px;
 }}
 
 .control-center .widget-title button {{
   background: linear-gradient(to bottom,
     {t.raised_hi.css} 0%,
     {t.raised_lo.css} 100%);
-  color: {t.muted.css};
+  color: {t.fg.css};
   border: none;
   border-radius: {t.r_pill};
-  box-shadow: inset 0 0 0 1px {t.edge.css};
-  /* The same control as an action pill, in the muted ink of a secondary
-     control. */
-  min-height: {ctl_min}px;
-  padding: {ctl_pad_y}px {ctl_pad_x}px;
+  box-shadow: inset 0 0 0 1px {t.edge.css}, inset 0 1px 0 {t.rim_top.css};
+  min-height: 20px;
+  padding: 7px 16px;
   margin: 0;
-  font-size: {t.t_xs};
+  font-size: {t.t_sm};
+  font-weight: 600;
 }}
 .control-center .widget-title button:hover {{
-  background: {t.hover.css};
-  color: {t.fg.css};
+  background: {t.accent.css};
+  color: {t.on_accent.css};
 }}
 
 /* ---- a notification ----------------------------------------------------- */
@@ -248,6 +251,7 @@ def swaync(tokens: Tokens) -> str:
   padding: 0;
   margin: 0;
 }}
+.control-center .notification {{ border-radius: {card}px; }}
 .control-center .notification:hover {{
   background: linear-gradient(to bottom,
     {t.raised_hi.css} 0%,
@@ -663,22 +667,31 @@ scrollbar slider:active {{
   background: linear-gradient(to bottom,
     {t.raised_hi.css} 0%,
     {t.raised_lo.css} 100%);
-  border-radius: {radius}px;
+  border-radius: {card}px;
   box-shadow: inset 0 0 0 1px {t.edge.css}, inset 0 1px 0 {t.rim_top.css};
   padding: {pad_y}px {pad_x}px;
   margin-bottom: {gap - row_pad}px;
   color: {t.fg.css};
-  font-size: {t.t_sm};
+  font-size: {t.t_md};
+  font-weight: 600;
 }}
 .widget-dnd > switch {{
-  background: {t.sunken.css};
+  background: {t.sunken_deep.css};
+  border: none;
   border-radius: {t.r_pill};
+  min-width: 42px;
+  min-height: 22px;
   box-shadow: inset 0 0 0 1px {t.edge.css};
 }}
 .widget-dnd > switch:checked {{ background: {t.accent.css}; }}
 .widget-dnd > switch slider {{
   background: {t.fg.css};
+  border: none;
+  box-shadow: none;
   border-radius: {t.r_pill};
+  min-width: 18px;
+  min-height: 18px;
+  margin: 2px;
 }}
 
 .widget-mpris {{

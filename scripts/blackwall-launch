@@ -3,6 +3,7 @@
 
     blackwall-launch grid                        every app, full screen (SUPER+R)
     blackwall-launch list -show filebrowser [-filebrowser-directory DIR]   (SUPER+F)
+    JSON | blackwall-launch spot|card            a small menu at the pointer, or a card (settings/blackwall_settings/spot.py)
     ... | blackwall-launch compact -dmenu -p "pick"      as a dmenu
     blackwall-launch --serve                     the process that draws them
 
@@ -52,6 +53,19 @@ def call(asked: dict) -> dict | None:
         return None
 
 
+def pointer() -> list | None:
+    """Where the pointer is, on its own screen."""
+    import subprocess
+    try:
+        spot = json.loads(subprocess.run(["hyprctl", "cursorpos", "-j"], capture_output=True, text=True, timeout=1).stdout)
+        for m in json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=1).stdout):
+            if m["x"] <= spot["x"] < m["x"] + m["width"] / m["scale"] and m["y"] <= spot["y"] < m["y"] + m["height"] / m["scale"]:
+                return [spot["x"] - m["x"], spot["y"] - m["y"]]
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
 def serve() -> int:
     import site
     site.main()
@@ -65,6 +79,14 @@ def main() -> int:
     argv = sys.argv[1:]
     if argv == ["--serve"]:
         return serve()
+    if argv[:1] in (["spot"], ["card"]):
+        asked = json.loads(sys.stdin.read()) | {"layout": argv[0]}
+        if argv[0] == "spot":
+            asked["at"] = pointer()
+        said = call(asked)
+        if said and said["text"]:
+            print(said["text"])
+        return said["code"] if said else 3
     asked = read_options(argv)
     kind = os.fstat(0).st_mode
     piped = stat.S_ISFIFO(kind) or stat.S_ISREG(kind)

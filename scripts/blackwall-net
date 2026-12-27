@@ -289,45 +289,34 @@ wifi_connect() {
     fi
 }
 
-# Right-click actions on a network. These are the things every desktop has and
-# this panel did not: see the password you already saved, forget a network,
-# hand the credentials to a phone.
+# What can be done with one network, as a small menu where the click was.
 wifi_menu() {
-    local ssid="$1" saved=no items
+    local ssid="$1" saved=no here=no choice launch
     [[ -n "$ssid" ]] || return 1
     [[ -n "$(wifi_profiles "$ssid" | head -1)" ]] && saved=yes
-
-    items="connect"
     [[ "$(nmcli -t -f NAME,TYPE connection show --active 2>/dev/null |
-          awk -F: '$2=="802-11-wireless"{print $1}')" == "$ssid" ]] &&
-        items="disconnect"
-    if [[ "$saved" == yes ]]; then
-        items="$items
-show password
-copy password
-share by QR code
-forget this network"
-    fi
-    items="$items
-copy MAC address
-network details"
-
-    local choice
-    choice="$(printf '%s' "$items" | "$LAUNCH" compact -dmenu -p "$ssid")" || return 0
+          awk -F: '$2=="802-11-wireless"{print $1}')" == "$ssid" ]] && here=yes
+    launch="$(dirname "$(readlink -f "$0")")/blackwall-launch"
+    choice="$(python3 - "$ssid" "$saved" "$here" <<'PY' | "$launch" spot
+import json, sys
+ssid, saved, here = sys.argv[1], sys.argv[2] == "yes", sys.argv[3] == "yes"
+items = [{"glyph": "󰖪", "name": "Disconnect", "value": "disconnect"} if here else {"glyph": "󰖩", "name": "Connect", "value": "connect"}]
+if saved:
+    items += [{"glyph": "󰌆", "name": "Password", "value": "password"}, {"glyph": "󰐲", "name": "Share by QR code", "value": "qr"}]
+items += [{"glyph": "󰋼", "name": "Details", "value": "details"}, {"glyph": "󰆏", "name": "Copy the MAC address", "value": "mac"}]
+if saved:
+    items.append({"glyph": "󰆴", "name": "Forget", "value": "forget", "danger": True, "sure": f"Forget {ssid} and its password?"})
+print(json.dumps({"title": ssid, "items": items}))
+PY
+    )" || return 0
     case "$choice" in
         connect)    wifi_connect "$ssid" ;;
         disconnect)
             nmcli connection down id "$(wifi_profiles "$ssid" | head -1)" >/dev/null 2>&1 &&
                 notify-send -a blackwall "wifi" "disconnected from $ssid" ;;
-        "show password")
-            local psk; psk="$(wifi_psk "$ssid")"
-            notify-send -a blackwall "$ssid" "${psk:-no password stored}" ;;
-        "copy password")
-            local psk; psk="$(wifi_psk "$ssid")"
-            [[ -n "$psk" ]] && { printf '%s' "$psk" | wl-copy >/dev/null 2>&1
-                notify-send -a blackwall "wifi" "password copied"; } ;;
-        "share by QR code") wifi_qr "$ssid" ;;
-        "forget this network")
+        password)   wifi_card "$ssid" password ;;
+        qr)         wifi_card "$ssid" qr ;;
+        forget)
             # Every profile for this SSID, or forgetting a network that has
             # been renamed once leaves the duplicate behind to reconnect.
             local gone=0 prof
@@ -335,30 +324,43 @@ network details"
                 [[ -z "$prof" ]] && continue
                 nmcli connection delete id "$prof" >/dev/null 2>&1 && gone=$((gone+1))
             done < <(wifi_profiles "$ssid")
-            ((gone)) && notify-send -a blackwall "wifi" \
-                "forgot $ssid${gone:+$([[ $gone -gt 1 ]] && echo " ($gone profiles)")}" ;;
-        "copy MAC address")
-            local bssid
-            bssid="$(python3 "$(dirname "$(readlink -f "$0")")/blackwall-wifi.py" |
-                     python3 -c '
-import json,sys
-want=sys.argv[1]
-for n in json.load(sys.stdin):
-    if n["ssid"]==want: print(n["bssid"]); break' "$ssid")"
-            [[ -n "$bssid" ]] && { printf '%s' "$bssid" | wl-copy >/dev/null 2>&1
-                notify-send -a blackwall "wifi" "$bssid copied"; } ;;
-        "network details")
-            notify-send -a blackwall "$ssid" "$(python3 "$(dirname "$(readlink -f "$0")")/blackwall-wifi.py" |
-                python3 -c '
-import json,sys
-want=sys.argv[1]
-for n in json.load(sys.stdin):
-    if n["ssid"]==want:
-        print(f"{n[\"sec\"]} · {n[\"sec_detail\"]}")
-        print(f"{n[\"band\"]} channel {n[\"chan\"]} · {n[\"signal\"]}%")
-        print(n["bssid"])
-        break' "$ssid")" ;;
+            ((gone)) && notify-send -a blackwall "wifi" "forgot $ssid" ;;
+        mac|details) wifi_about "$ssid" "$choice" ;;
     esac
+}
+
+# Address, channel and strength, from the same reader as the list.
+wifi_about() {
+    local here; here="$(dirname "$(readlink -f "$0")")"
+    if [[ "$2" == mac ]]; then
+        python3 "$here/blackwall-wifi.py" | python3 -c '
+import json, sys
+print(next((n["bssid"] for n in json.load(sys.stdin) if n["ssid"] == sys.argv[1]), ""), end="")' "$1" | wl-copy >/dev/null 2>&1
+        notify-send -a blackwall "wifi" "MAC address copied"
+        return
+    fi
+    python3 "$here/blackwall-wifi.py" | python3 -c '
+import json, sys
+one = next((n for n in json.load(sys.stdin) if n["ssid"] == sys.argv[1]), None)
+about = "\n".join((one["sec_detail"], one["band"] + ", channel " + str(one["chan"]), str(one["signal"]) + "% strong", one["bssid"])) if one else "Out of reach"
+print(json.dumps({"title": sys.argv[1], "about": about}))' "$1" | "$here/blackwall-launch" card
+}
+
+# The password travels through pipes only: never a file, a notification or the
+# arguments of a command, where others could read it.
+wifi_card() {
+    local here; here="$(dirname "$(readlink -f "$0")")"
+    wifi_psk "$1" | python3 -c '
+import base64, json, re, subprocess, sys
+ssid, what, secret = sys.argv[1], sys.argv[2], sys.stdin.read().rstrip("\n")
+card = {"title": ssid, "secret": secret, "about": "" if secret else "An open network: no password"}
+if what == "qr":
+    # The WIFI: address every phone camera knows; these five signs need a backslash in it.
+    safe = lambda text: re.sub(r"([\\;,:\"])", r"\\\1", text)
+    code = "WIFI:T:%s;S:%s;P:%s;;" % ("WPA" if secret else "nopass", safe(ssid), safe(secret))
+    picture = subprocess.run(["qrencode", "-s", "10", "-m", "1", "-o", "-"], input=code.encode(), capture_output=True).stdout
+    card |= {"picture": base64.b64encode(picture).decode(), "about": "Point the camera of a phone at it"}
+print(json.dumps(card))' "$1" "$2" | "$here/blackwall-launch" card
 }
 
 wifi_psk() {
@@ -369,22 +371,6 @@ wifi_psk() {
     [[ -n "$profile" ]] || return 0
     nmcli -s -g 802-11-wireless-security.psk connection show "$profile" 2>/dev/null |
         grep -v "^Warning:" | head -1
-}
-
-# The QR encodes the standard WIFI: URI every phone camera understands, so
-# sharing a network is pointing a camera at the screen rather than reading a
-# password aloud.
-wifi_qr() {
-    local ssid="$1" psk sec tmp
-    psk="$(wifi_psk "$ssid")"
-    sec="WPA"; [[ -z "$psk" ]] && sec="nopass"
-    tmp="$(mktemp --suffix=.png)"
-    qrencode -s 8 -m 2 -o "$tmp" "WIFI:T:${sec};S:${ssid};P:${psk};;" 2>/dev/null || {
-        notify-send -a blackwall "wifi" "qrencode is not installed"; return; }
-    # imv/swayimg if present, otherwise hand it to xdg-open.
-    for viewer in imv swayimg xdg-open; do
-        command -v "$viewer" >/dev/null && { "$viewer" "$tmp" >/dev/null 2>&1 & return; }
-    done
 }
 
     case "${1:-status}" in

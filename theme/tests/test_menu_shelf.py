@@ -43,7 +43,9 @@ def test_helpers_are_hidden_until_asked_for_and_stay_apart(shelf):
     one.hide("bvnc.desktop", False)
     one.hide("brave.desktop", True)
     again = shelf.Shelf("apps")
-    assert not again.all_hidden
+    assert again.all_hidden
+    assert names(again.sections(things)) == [("Not opened yet", ["bvnc"]), ("Hidden", ["Brave"])]
+    again.all_hidden = False
     assert names(again.sections(things)) == [("Not opened yet", ["bvnc"])]
 
 

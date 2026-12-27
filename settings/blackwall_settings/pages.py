@@ -35,6 +35,7 @@ class Row:
     words: str = ""                 # extra search words
     trial: bool = False             # shown first, kept only when confirmed
     leave: bool = False             # a button after which the window is in the way
+    picture: str = ""               # an icon name, or a file, shown in front of it
 
 
 @dataclass
@@ -45,6 +46,15 @@ class Page:
     groups: list[tuple[str, list[Row]]] = field(default_factory=list)
     more: Callable[[dict], list] | None = None      # groups that depend on what is connected
     whole: Callable[[Any], Any] | None = None       # a page that draws itself: gets the window, gives a widget
+
+
+#: The coloured picture of a page, blackwall-NAME; `icon` is the plain sign for those who switch pictures off.
+PICTURES = {"look": "look", "display": "display", "windows": "window", "input": "mouse", "keys": "keyboard", "perf": "speed", "power": "battery",
+            "net": "wifi", "sound": "sound", "voice": "microphone", "notify": "bell", "apps": "apps", "start": "login", "all": "services"}
+
+
+def pictures() -> bool:
+    return bool(store.load().get("ui", {}).get("pictures", True))
 
 
 def spawn(*cmd):
@@ -110,7 +120,8 @@ ONLY = {
     "display": {"brightness": lambda: store.script("power", "brightness")[1]},
     "perf": {"perf": lambda: answer("perf", "status")},
     "sound": {"apps": lambda: answer("audio", "apps").get("list", [])},
-    "notify": {"silenced": lambda: answer("quiet", "silenced").get("list", [])},
+    "notify": {"silenced": lambda: answer("quiet", "silenced").get("list", []), "spoke": lambda: answer("quiet", "apps", "all").get("list", [])},
+    "apps": {"opens": lambda: __import__("blackwall_settings.defaults", fromlist=["facts"]).facts()},
 }
 
 
@@ -221,9 +232,15 @@ def rules_now(f):
             ("Remove", lambda o=one: store.set_rules([r for r in store.load()["rules"]["list"] if r != o]))]
 
 
+def start_words(one: dict) -> str:
+    how = {"float": "floating", "row": "in the row", "full": "full screen", "max": "maximized"}.get(one.get("how", ""), "")
+    return ", ".join(p for p in (f"Workspace {one['ws']}" if one.get("ws") else "", how) if p).capitalize()
+
+
 def start_now(f):
     for one in f["kept"].get("start", {}).get("list", []):
-        yield one["name"], "", [
+        yield one["name"], start_words(one), [
+            ("Change", ("app", one["id"], one["name"])),
             ("Remove", lambda o=one: store.set_start([a for a in store.load()["start"]["list"] if a != o]))]
 
 
@@ -278,11 +295,40 @@ def app_volumes(f) -> list[tuple[str, list["Row"]]]:
     ] or [Row("items", "Nothing plays", options=lambda f: [])])]
 
 
-def silenced(f):
-    for one in f.get("silenced") or []:
-        # In the foreground, or the page is drawn again before the rule is gone.
-        yield one["app"], one["left"] + (", not kept in the list" if one["state"] == "ignored" else ""), [
-            ("Let it speak", lambda a=one["app"]: store.run("env", "BW_DETACHED=1", store.SCRIPTS / "blackwall-quiet", "unmute", a))]
+NOTES = [("on", "Shown"), ("1h", "Quiet for an hour"), ("1d", "Quiet for a day"), ("forever", "Always quiet"), ("off", "Never, not in the list either")]
+
+
+def notes(app: str, silenced: list) -> str:
+    """How the notifications of one program are treated now, as one of NOTES or in words."""
+    one = next((s for s in silenced if s["app"] == app), None)
+    if not one:
+        return "on"
+    if one["state"] == "ignored":
+        return "off"
+    return "forever" if one["left"] == "forever" else f"Quiet, {one['left']}"
+
+
+def notes_set(app: str, how: str):
+    # In the foreground, or the page is drawn again before the rule is written.
+    what = {"on": ("unmute", app), "off": ("ignore", app, "forever")}.get(how, ("mute", app, how))
+    return store.run("env", "BW_DETACHED=1", store.SCRIPTS / "blackwall-quiet", *what)
+
+
+def note_groups(f) -> list[tuple[str, list["Row"]]]:
+    quiet = f.get("silenced") or []
+    names = sorted({a["app"] for a in f.get("spoke") or []} | {s["app"] for s in quiet}, key=str.lower)
+    return [("Programs", [Row("list", n, get=lambda f, n=n: notes(n, f.get("silenced") or []), set=lambda v, n=n: notes_set(n, v), options=NOTES,
+                              picture=next((a.get("image", "") for a in f.get("spoke") or [] if a["app"] == n), "blackwall-bell"))
+                          for n in names] or [Row("items", "None has said anything yet", options=lambda f: [])])]
+
+
+def app_groups(f) -> list[tuple[str, list["Row"]]]:
+    from . import defaults
+    kinds = f.get("opens") or {}
+    return [("Which program opens", [
+        Row("list", defaults.KINDS[k][0], get=lambda f, k=k: f["opens"][k]["now"], set=lambda v, k=k: defaults.choose(k, v),
+            options=[tuple(o) for o in kinds[k]["able"]], words="default browser open with", picture=kinds[k]["now"] or "blackwall-apps") for k in defaults.KINDS if kinds.get(k, {}).get("able")]
+        or [Row("items", "Nothing to choose", options=lambda f: [])])]
 
 
 def said(key: str):
@@ -374,6 +420,11 @@ SWITCH = [("grp:ctrl_alt_k_toggle", "Ctrl+Alt+K"), ("grp:alt_shift_toggle", "Alt
 def build(laptop: bool) -> list[Page]:
     pages = [
         Page("look", "\U000f03d8", "Look", [
+            ("These windows", [
+                Row("switch", "Coloured pictures", "In Settings and System; off brings back the plain signs",
+                    get=lambda f: f["kept"].get("ui", {}).get("pictures", True),
+                    set=lambda on: store.save("ui", "pictures", None if on else False), words="logo icon"),
+            ]),
             ("Windows", [
                 Row("slider", "Space between windows", opt="general:gaps_in", hi=30, unit=" px"),
                 Row("slider", "Space at the screen edge", opt="general:gaps_out", hi=60, unit=" px"),
@@ -529,9 +580,6 @@ def build(laptop: bool) -> list[Page]:
                 Row("switch", "Do not disturb", "Nothing pops up; the list still collects it",
                     get=lambda f: f["dnd"],
                     set=lambda on: store.script("quiet", "dnd", "on" if on else "off")),
-                Row("button", "Silence an app", options="Choose",
-                    set=lambda _: spawn(store.SCRIPTS / "blackwall-quiet", "pick")),
-                Row("items", "No app is silenced", options=silenced),
                 Row("switch", "Wait during full screen", "Not for terminals. Urgent ones still show",
                     get=lambda f: store.QUIET_FULL.exists(), set=store.quiet_fullscreen, words="video film game"),
             ]),
@@ -539,7 +587,13 @@ def build(laptop: bool) -> list[Page]:
                 Row("switch", "Keep private things private", "Notifications wait in the list, password windows are a black box",
                     get=lambda f: not store.SHARE_ALL.exists(), set=store.hide_private, words="privacy bitwarden record"),
             ]),
-        ]),
+        ], more=note_groups),
+        Page("apps", "\U000f003b", "Programs", [
+            ("One program", [
+                Row("oneapp", "Everything about", "What it opens, its notifications, how it starts, its windows and rights",
+                    words="app permission default notification workspace"),
+            ]),
+        ], more=app_groups),
         Page("start", "\U000f0425", "Start & sharing", [
             ("After a restart", [
                 Row("switch", "Open my apps again", "Same workspaces, places and tmux sessions",

@@ -16,6 +16,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 from .kit import glide  # noqa: E402
+from .shelf import Shelf  # noqa: E402
 from .packages import MOST, available, complete, suggest  # noqa: E402
 
 SHOW = [("all", "All"), ("installed", "Installed"), ("updates", "Updates"), ("new", "Not installed")]
@@ -66,7 +67,8 @@ class Programs(Gtk.Box):
         self.here: set[str] = set()
         self.updates: dict[str, dict] = {}
         self.chosen: set[str] = set()
-        self.which, self.sort, self.grouped = "all", "best", False
+        kept = Shelf.read().get("programs", {})
+        self.which, self.sort, self.grouped = "all", kept.get("sort") if kept.get("sort") in dict(SORT) else "best", bool(kept.get("group"))
         self.asked = self.busy = 0
         self.loaded = False
 
@@ -104,6 +106,9 @@ class Programs(Gtk.Box):
         self.by = Gtk.Button(label="Group", css_classes=["push", "group-by"], tooltip_text="Together by where they come from", can_focus=False)
         self.by.connect("clicked", lambda *_: self.group())
         self.order = Gtk.DropDown.new_from_strings([title for _, title in SORT])
+        self.order.set_selected([key for key, _ in SORT].index(self.sort))
+        if self.grouped:
+            self.by.add_css_class("on")
         self.order.connect("notify::selected", lambda *_: self.sorted_by(SORT[self.order.get_selected()][0]))
         tools.append(self.by)
         tools.append(self.order)
@@ -139,7 +144,12 @@ class Programs(Gtk.Box):
             inside.append(part)
         self.bar.set_child(inside)
         self.append(self.bar)
+        self.tools, self.again = tools, again
         self.view("all")
+
+    def fit(self, narrow: bool) -> None:
+        self.tools.set_orientation(Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL)
+        self.again.set_visible(not narrow)
 
     # ---- what there is -------------------------------------------------------
     def load(self, fresh: bool = False) -> None:
@@ -231,10 +241,12 @@ class Programs(Gtk.Box):
 
     def sorted_by(self, how: str) -> None:
         self.sort = how
+        Shelf.keep("programs", sort=how)
         self.draw()
 
     def group(self) -> None:
         self.grouped = not self.grouped
+        Shelf.keep("programs", group=self.grouped)
         (self.by.add_css_class if self.grouped else self.by.remove_css_class)("on")
         self.draw()
 
@@ -295,7 +307,9 @@ class Programs(Gtk.Box):
         words.append(line.about)
         line.size = Gtk.Label(css_classes=["value"])
         line.place, line.state = Gtk.Label(css_classes=["chip"], valign=Gtk.Align.CENTER), Gtk.Label(label="Installed", css_classes=["chip", "here"], valign=Gtk.Align.CENTER)
-        for part in (line.tick, words, line.size, line.place, line.state):
+        line.more = Gtk.Button(label="\U000f0493", css_classes=["reset", "quiet"], valign=Gtk.Align.CENTER, tooltip_text="What it opens, its notifications and rights")
+        line.more.connect("clicked", lambda *_: self.window.program(package=slot.get_item().name))
+        for part in (line.tick, words, line.size, line.place, line.state, line.more):
             line.append(part)
         line.kind = Gtk.Label(xalign=0, css_classes=["kind"])
         whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -317,6 +331,7 @@ class Programs(Gtk.Box):
         line.size.set_label(f"{item.mb:.0f} MB" if item.mb >= 1 else "")
         line.place.set_label("AUR" if item.place == "aur" else "Arch")
         line.state.set_visible(item.here and self.which not in ("installed", "updates"))
+        line.more.set_visible(item.here)
         line.tick.set_active(item.name in self.chosen)
 
     def unbind(self, _f, slot) -> None:

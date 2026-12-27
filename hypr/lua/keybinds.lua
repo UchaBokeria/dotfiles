@@ -194,6 +194,9 @@ for _, m in ipairs({
     hl.bind(m[1], run(m[2]), { locked = true })
 end
 
+-- The power button, when the System window gave it another meaning than logind's.
+hl.bind("XF86PowerOff", run(bw .. "/scripts/blackwall-power event button"), { locked = true })
+
 -- ---- archpilot -----------------------------------------------------------
 local ap = bw .. "/archpilot/.venv/bin/archpilot"
 hl.bind(SUPER .. " + grave",         run(ap .. " ui --toggle"))

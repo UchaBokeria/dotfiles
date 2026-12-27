@@ -14,10 +14,11 @@ import sys
 import time
 from pathlib import Path
 
-from . import store
-from .pages import Page, Row, facts, spawn  # noqa: F401 - facts is part of what a window asks for
+from . import pages, store
+from .pages import Page, Row, facts, pictures, spawn  # noqa: F401 - facts is part of what a window asks for
 
 TITLE = "System"
+PICTURES = {"home": "home", "apps": "apps", "restore": "history", "health": "health", "tools": "tools", "power": "power"}
 REFRESH = True          # read again when the window comes back to the front: a terminal may be done
 ENTER = True            # Enter in the search presses the first button found
 HOME = Path.home()
@@ -91,7 +92,9 @@ COMMON = {"machine": machine}
 ONLY = {
     "home": {"updates": updates, "health": lambda: _json("health", "--json"), "saved": saved},
     "restore": {"saved": saved},
-    "health": {"health": lambda: _json("health", "--json"), "numbers": lambda: _json("metrics", "--json")},
+    "power": {"kept": store.load, "idle": store.idle_times},
+    "health": {"health": lambda: _json("health", "--json"), "numbers": lambda: _json("metrics", "--json"),
+               "projects": lambda: _json("projects")},
 }
 
 
@@ -128,10 +131,14 @@ def leftovers(f):
 
 
 def behind(f):
-    for one in f["health"]:
-        if one["what"].endswith("need pulling"):
-            for name in one["more"].split(", "):
-                yield name.rpartition(" (")[0], "", name.rpartition(" (")[2].rstrip(")") + " new"
+    for one in f["projects"]:
+        yield one["name"], (f"{one['new']} new. Safe to pull" if one["safe"] else f"{one['new']} new. Not safe: {one['why']}") + f"   {one['branch']}", \
+            ([("Pull", job("pull", one["path"]))] if one["safe"] else []) + [("Shell", shell(one["path"]))]
+
+
+def shell(folder: str):
+    """fish in a folder, without tmux around it."""
+    return lambda *_: spawn("kitty", "--class", "blackwall-job", "--title", Path(folder).name, "--directory", folder, "env", "START_TMUX=0", "fish")
 
 
 def problems(f):
@@ -142,13 +149,45 @@ def problems(f):
         yield one["what"], one["more"], fix
 
 
-def tool(title, hint, *cmd, words=""):
-    return Row("button", title, hint, set=opens(*cmd), options="Start", words=words, leave=True)
+def tool(title, hint, *cmd, words="", picture=""):
+    return Row("button", title, hint, set=opens(*cmd), options="Start", words=words, leave=True, picture=picture and f"blackwall-{picture}")
 
 
 def programs(window):
     from .programs import Programs          # here, so that the pages can be read without GTK
     return Programs(window, sys.modules[__name__])
+
+
+DOES = [("sleep", "Sleep"), ("lock", "Lock"), ("off", "Shut down"), ("nothing", "Nothing")]
+
+
+def event(name: str, usual: str, title: str, hint: str = "", options=DOES, words="") -> Row:
+    return Row("list", title, hint, get=lambda f: f["kept"].get("events", {}).get(name, usual),
+               set=lambda v: store.set_event(name, None if v == usual else v), options=options, words=words)
+
+
+def power_events(f, laptop: bool) -> list:
+    """What happens by itself, and what the buttons of the machine do."""
+    found = [("The power button", [
+        event("button", "off", "When it is pressed", "Held for some seconds it always cuts the power", [*DOES[:3], ("menu", "Ask what to do"), DOES[3]])])]
+    if laptop:
+        found = [("Closing the lid", [
+            event("lid_battery", "sleep", "On battery"),
+            event("lid_charger", "sleep", "On the charger"),
+            event("lid_screen", "nothing", "With another screen connected", "Nothing keeps working on that screen", [DOES[3], *DOES[:3]]),
+            Row("info", "While “keep awake” is on", "It only locks", get=lambda f: ""),
+        ])] + found + [("An empty battery", [
+            event("empty", "nothing", "At 5%", "Untouched, the system shuts itself down at 2%", [("nothing", "Only tell me"), *DOES[:1], DOES[2]]),
+        ]), ("When nobody touches it", [
+            Row("slider", "Dim the screen, on battery", "Minutes; 0 is never", hi=60, step=0.5, **pages.minutes("dim")),
+            Row("slider", "Lock, on battery", lo=1, hi=120, step=0.5, **pages.minutes("lock_battery")),
+            Row("slider", "Sleep, on battery", "0 is never", hi=240, step=1, **pages.minutes("sleep")),
+            Row("slider", "Lock, on the charger", lo=1, hi=240, step=1, **pages.minutes("lock_charger")),
+            Row("slider", "Sleep, on the charger", "0 is never", hi=480, step=5, **pages.minutes("sleep_charger")),
+        ])]
+    else:
+        found.append(("When nobody touches it", [Row("slider", "Lock", lo=1, hi=240, step=1, **pages.minutes("lock_charger"))]))
+    return found
 
 
 def build(laptop: bool) -> list[Page]:
@@ -190,34 +229,28 @@ def build(laptop: bool) -> list[Page]:
             ("Projects behind their server", [Row("items", "All are up to date", options=behind)])]),
         Page("tools", "\U000f1064", "Tools", [
             ("From the screen", [
-                tool("Colour from the screen", "Click a spot; its code is copied", T, "colour", words="picker"),
-                tool("Text or QR code from the screen", "Select a part; the text is copied", S / "blackwall-shot", "region", "--ocr"),
-                tool("Emoji", "", T, "emoji"),
-                tool("Clipboard history", "", S / "blackwall-clip"),
+                tool("Colour from the screen", "Click a spot; its code is copied", T, "colour", words="picker", picture="picker"),
+                tool("Text or QR code from the screen", "Select a part; the text is copied", S / "blackwall-shot", "region", "--ocr", picture="screenshot"),
+                tool("Emoji", "", T, "emoji", picture="emoji"),
+                tool("Clipboard history", "", S / "blackwall-clip", picture="clipboard"),
             ]),
             ("Files", [
-                tool("Make a picture or video smaller", "A copy, ready to paste", T, "shrink", words="compress shrink"),
-                tool("Send files", "To a phone or computer nearby", S / "blackwall-share", "send", words="localsend"),
-                tool("Shared folder", "One folder on all machines", S / "blackwall-share", "open", words="sync"),
+                tool("Make a picture or video smaller", "A copy, ready to paste", T, "shrink", words="compress shrink", picture="shrink"),
+                tool("Send files", "To a phone or computer nearby", S / "blackwall-share", "send", words="localsend", picture="share"),
+                tool("Shared folder", "One folder on all machines", S / "blackwall-share", "open", words="sync", picture="folder"),
             ]),
             ("Reminders", [
-                tool("Reminders", "Set one, change one, see what is to come", S / "blackwall-reminders", words="timer alarm remind"),
+                tool("Reminders", "Set one, change one, see what is to come", S / "blackwall-reminders", words="timer alarm remind", picture="reminders"),
             ]),
             ("Websites", [
-                tool("Website as an app", "In its own window, in the launcher", T, "webapp"),
-                tool("Remove a website app", "", T, "webapp-remove"),
+                tool("Website as an app", "In its own window, in the launcher", T, "webapp", picture="website"),
+                tool("Remove a website app", "", T, "webapp-remove", picture="clean"),
             ]),
             ("The rice", [
-                tool("Wallpaper", "Colours follow it", S / "rofi-paper", words="theme"),
+                tool("Wallpaper", "Colours follow it", S / "rofi-paper", words="theme", picture="wallpaper"),
                 Row("button", "Reload the rice", "Bar, panels and Hyprland read their files again", options="Reload",
                     set=opens("sh", "-c", f"hyprctl reload; {S.parent}/eww/scripts/reload; pkill -SIGUSR2 -x waybar")),
             ]),
         ]),
-        Page("power", "\U000f0425", "Power", [
-            ("", [
-                Row("button", "Lock", "", set=opens("loginctl", "lock-session"), options="Lock", leave=True),
-                Row("button", "Sleep", "", set=opens("systemctl", "suspend"), options="Sleep", leave=True, words="suspend"),
-                tool("Log out, restart, shut down", "Asks which one", HOME / ".config/wlogout/launch", words="reboot off"),
-            ]),
-        ]),
+        Page("power", "\U000f0425", "Power", [], more=lambda f: power_events(f, laptop)),
     ]

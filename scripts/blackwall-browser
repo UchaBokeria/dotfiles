@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Open links in the Chrome window that is there already: blackwall-browser [URL...]
+
+Chrome puts a link into the window that was used last. With two windows open the
+owner wants the older one, so that one is focused first. Private windows, small
+sign-in windows and Chromes with a profile of their own do not count.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+CHROME = "/usr/bin/google-chrome-stable"
+PROFILE = os.environ.get("BW_CHROME_PROFILE", "")       # for the tests
+
+
+def profile_of(pid: int) -> str:
+    try:
+        words = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace").split()
+    except OSError:
+        return ""
+    return next((w.partition("=")[2] for w in words if w.startswith("--user-data-dir=")), "")
+
+
+def oldest(windows: list[dict], profile=profile_of) -> dict | None:
+    """Hyprland numbers windows as they come, so the lowest number is the oldest."""
+    ours = [w for w in windows if w.get("class", "").lower() == "google-chrome" and w.get("mapped", True)
+            and not w.get("pinned") and "(Incognito)" not in w.get("title", "") and profile(w["pid"]) == PROFILE]
+    return min(ours, key=lambda w: int(w.get("stableId") or "0", 16), default=None)
+
+
+def hyprctl(*args: str) -> str:
+    try:
+        return subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def main() -> int:
+    links = sys.argv[1:]
+    if links:
+        try:
+            window = oldest(json.loads(hyprctl("clients", "-j")))
+        except ValueError:
+            window = None
+        if window:
+            hyprctl("dispatch", f'hl.dsp.focus({{ window = "address:{window["address"]}" }})')
+            time.sleep(0.15)            # Chrome hears of its focus a moment later
+    own = [f"--user-data-dir={PROFILE}"] if PROFILE else []
+    os.execv(CHROME, [CHROME, *own, *links])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

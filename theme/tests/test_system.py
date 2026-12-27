@@ -46,7 +46,8 @@ def test_every_button_of_the_window_can_run(monkeypatch):
     ran = []
     monkeypatch.setattr(W, "spawn", lambda *cmd: ran.append(cmd) or (True, ""))
     facts = {"machine": {}, "health": [{"what": "x", "more": "", "fix": ["a"], "fix_name": "mend"}], "updates": {"list": []},
-             "saved": [("2026-08-24T18-57-17", "first")], "numbers": {"metrics": [], "leftovers": [{"what": "Logs", "bytes": 2e9}]}}
+             "saved": [("2026-08-24T18-57-17", "first")], "numbers": {"metrics": [], "leftovers": [{"what": "Logs", "bytes": 2e9}]}, "kept": {},
+             "projects": [{"name": "a", "path": "/a", "branch": "main", "new": 2, "safe": True, "why": ""}]}
     names = {p.key for p in W.build(True)}
     for page in W.build(True):
         for _group, rows in page.groups + (page.more(facts) if page.more else []):

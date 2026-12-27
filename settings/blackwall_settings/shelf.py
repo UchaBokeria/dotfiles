@@ -51,8 +51,8 @@ def hue_of(pixels: bytes, step: int) -> str:
 class Shelf:
     def __init__(self, what: str):
         self.what = what
-        self.all_hidden = False         # the hidden ones are shown for this one opening
         kept = self.read().get(what, {})
+        self.all_hidden = bool(kept.get("shown"))       # the hidden ones are shown as well
         self.sort = kept.get("sort") if kept.get("sort") in dict(SORTS[what]) else SORTS[what][0][0]
         self.back = bool(kept.get("back"))
         self.group = bool(kept.get("group"))
@@ -67,13 +67,18 @@ class Shelf:
         except (OSError, ValueError):
             return {}
 
-    def write(self) -> None:
-        data = self.read()
-        data[self.what] = {"sort": self.sort, "back": self.back, "group": self.group, "hidden": self.hidden, "last": self.last}
+    @classmethod
+    def keep(cls, what: str, **values) -> None:
+        """One part of the file, for whoever has a choice to remember."""
+        data = cls.read()
+        data[what] = data.get(what, {}) | values
         STATE.mkdir(parents=True, exist_ok=True)
         half = FILE.with_suffix(f".{os.getpid()}")
         half.write_text(json.dumps(data, indent=1, ensure_ascii=False))
         half.replace(FILE)
+
+    def write(self) -> None:
+        self.keep(self.what, **{"sort": self.sort, "back": self.back, "group": self.group, "shown": self.all_hidden, "hidden": self.hidden, "last": self.last})
 
     def is_hidden(self, key: str) -> bool:
         if key in self.hidden:

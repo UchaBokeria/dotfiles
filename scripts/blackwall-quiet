@@ -5,6 +5,7 @@
     blackwall-quiet ignore APP [15m|1h|1d|forever]   drop entirely
     blackwall-quiet unmute APP
     blackwall-quiet list                             what is silenced, and until when
+    blackwall-quiet apps [all]                       programs that spoke lately, as JSON
     blackwall-quiet pick                             rofi picker over recent apps
     blackwall-quiet dnd [on|off|toggle]
     blackwall-quiet dnd-state                        true / false
@@ -64,7 +65,7 @@ from pathlib import Path
 # Shared with blackwall-notify, so the icon beside an application in the
 # silencing list is the one on its notifications.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from blackwall_glyphs import glyph_for  # noqa: E402
+from blackwall_glyphs import glyph_for, icon_for  # noqa: E402
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "swaync" / "config.json"
 STATE = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "blackwall" / "quiet.json"
@@ -288,19 +289,20 @@ def expire() -> None:
             unmute(v["app"], only_if_expired=True)
 
 
+def time_left(one: dict, now: int) -> str:
+    if not one.get("until"):
+        return "forever"
+    secs = max(0, one["until"] - now)
+    return f"{secs // 3600}h left" if secs >= 3600 else f"{max(1, secs // 60)}m left"
+
+
 def as_json() -> None:
     """The silence list, for the settings panel. `list` prints for a human;
     this is the same data shaped for a widget."""
     now = int(time.time())
     out = []
     for v in load_state().values():
-        until = v.get("until")
-        if not until:
-            left = "forever"
-        else:
-            secs = max(0, until - now)
-            left = (f"{secs // 3600}h left" if secs >= 3600
-                    else f"{max(1, secs // 60)}m left")
+        left = time_left(v, now)
         out.append({"app": v["app"], "arg": shlex.quote(v["app"]), "state": v["state"], "left": left})
     out.sort(key=lambda a: a["app"].lower())
     print(json.dumps(out))
@@ -322,13 +324,13 @@ def listing() -> None:
         print(f"  {v['app']:<24} {v['state']:<8} {left}")
 
 
-def recent_apps() -> list[str]:
+def recent_apps(lines: int = 400) -> list[str]:
     """Apps seen recently, from the recorder's log - the only place that knows."""
     log = (Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
            / "blackwall" / "notifications.jsonl")
     seen = []
     try:
-        for line in log.read_text().splitlines()[-400:]:
+        for line in log.read_text().splitlines()[-lines:]:
             try:
                 app = json.loads(line).get("app", "").strip()
             except json.JSONDecodeError:
@@ -340,7 +342,7 @@ def recent_apps() -> list[str]:
     return list(reversed(seen))
 
 
-def apps_json() -> None:
+def apps_json(most: int = 14, lines: int = 400) -> None:
     """Recent applications with their current silence state.
 
     The settings panel lists these with buttons rather than opening a rofi
@@ -349,8 +351,9 @@ def apps_json() -> None:
     """
     st = load_state()
     silenced = {v["app"]: v for v in st.values()}
+    now = int(time.time())
     out = []
-    for a in recent_apps()[:14]:
+    for a in recent_apps(lines)[:most]:
         v = silenced.get(a)
         out.append({
             "app": a,
@@ -358,6 +361,8 @@ def apps_json() -> None:
             "arg": shlex.quote(a),
             "silenced": bool(v),
             "state": (v or {}).get("state", ""),
+            "left": time_left(v, now) if v else "",
+            "image": icon_for(a, "", ""),
             "glyph": glyph_for(a),
         })
     print(json.dumps(out))
@@ -662,7 +667,7 @@ def main() -> int:
         elif cmd == "dnd-watch":
             dnd_watch()
         elif cmd == "apps":
-            apps_json()
+            apps_json(*((200, 20000) if rest == ["all"] else ()))
         elif cmd == "silenced":
             as_json()
         elif cmd == "dnd-state":

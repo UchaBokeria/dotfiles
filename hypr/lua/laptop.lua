@@ -44,8 +44,9 @@ hl.bind("XF86Launch1", run("~/.config/eww/scripts/toggle control_center"))      
 hl.bind("XF86Launch3", run(power .. " keyboard toggle"), locked)                -- Fn+F4
 hl.bind("XF86KbdLightOnOff", run(power .. " keyboard toggle"), locked)
 
--- logind sleeps on lid close and hypridle locks first. This covers the case
--- where "keep awake" holds the sleep back: the lid still locks.
+-- logind sleeps on lid close and hypridle locks first, unless the System window
+-- (Power) says otherwise; blackwall-power knows. With "keep awake" on, the lid
+-- still locks.
 --
 -- With a monitor attached the closed laptop is a desktop: nothing locks and only
 -- the built-in screen goes dark. The file tells blackwall-power to leave that
@@ -73,15 +74,17 @@ local function builtin_on()
 end
 hl.bind("switch:on:Lid Switch", function()
     if not other_screen() then
-        hl.exec_cmd("loginctl lock-session")
+        hl.exec_cmd(power .. " event lid")
         return
     end
+    hl.exec_cmd(power .. " event lid-screen")
     local f = io.open(lid_file, "w")
     if f then f:close() end
     builtin_off()
 end, locked)
 hl.bind("switch:off:Lid Switch", function()
     if lid_closed() then builtin_on() end
+    hl.exec_cmd(power .. " idle on")
 end, locked)
 hl.on("monitor.removed", function(m)
     local name = type(m) == "string" and m or m.name

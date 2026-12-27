@@ -119,6 +119,9 @@ def supply_online() -> str:
     return "usb-c" if "USB" in kinds else "charger"
 
 
+AT_LIMIT = "\U000f1211"        # a battery with a heart
+
+
 def battery_info() -> dict:
     bat = battery()
     if bat is None:
@@ -144,9 +147,12 @@ def battery_info() -> dict:
     charging = status == "Charging"
     state = ("charging" if charging else "plugged" if plugged
              else "critical" if percent <= 10 else "low" if percent <= 20 else "battery")
+    # Resting at the limit is where it should be, so the bar can say so.
+    if plugged and not charging and limit < 100 and percent >= limit - 1:
+        state = "limit"
     step = min(9, percent // 10)
     return {"present": True, "percent": percent, "status": status, "state": state,
-            "icon": (CHARGING if charging or plugged else LEVELS)[step],
+            "icon": AT_LIMIT if state == "limit" else (CHARGING if charging or plugged else LEVELS)[step],
             "watts": round(watts, 1), "left": left, "limit": limit, "plugged": plugged,
             "health": round(full / design * 100) if design else 0}
 
@@ -282,7 +288,9 @@ def arrange(how: str) -> None:
     except ValueError:
         return
     for c in clients:
-        # Small ones are dialogs and tools; they float either way.
+        # Small ones are dialogs and tools; they float either way, like file pickers and portals.
+        if "portal" in c["class"].lower() or any(t.startswith("portal-dialogs") for t in c.get("tags", [])):
+            continue
         if c["floating"] == (how == "scroll") and min(c["size"]) > 420 and c["workspace"]["id"] > 0 and not c["pinned"]:
             hyprctl("dispatch", f'hl.dsp.window.float({{ action = "{"disable" if how == "scroll" else "enable"}", window = "address:{c["address"]}" }})')
 
@@ -427,7 +435,7 @@ def tmux() -> str:
     if window.get("class") != "kitty" or int(window.get("fullscreen", 0)) < 2:
         return ""
     colour = {"critical": "@bw_bad", "low": "@bw_warn", "charging": "@bw_good",
-              "plugged": "@bw_good"}.get(bat["state"], "@bw_muted")
+              "plugged": "@bw_good", "limit": "@bw_good"}.get(bat["state"], "@bw_muted")
     look = {}
     for line in run("tmux", "show", "-g", timeout=1).splitlines():
         name, _, val = line.partition(" ")
@@ -438,7 +446,7 @@ def tmux() -> str:
     # what is left, the number sits on it. Plain light on battery; a colour only
     # when it charges or runs low.
     full, empty, ink = value, raised, on
-    mark = {"charging": "\U000f140b", "plugged": "\U000f06a5"}.get(bat["state"], "")
+    mark = {"charging": "\U000f140b", "plugged": "\U000f06a5", "limit": AT_LIMIT}.get(bat["state"], "")
     mark += " " if mark else ""
     text = f"{mark}{bat['percent']}%".center(7)
     # Seven cells and the two round ends; the ends belong to 0% and 100%.
@@ -810,6 +818,52 @@ def event_socket() -> socket.socket | None:
         return None
 
 
+EVENTS = {"lid_battery": "sleep", "lid_charger": "sleep", "lid_screen": "nothing", "button": "off", "empty": "nothing"}
+
+
+def chosen(event: str) -> str:
+    """What the owner wants to happen, from the System window."""
+    return tuned("events", event, EVENTS[event])
+
+
+def ours() -> str:
+    """The switches this rice answers itself. The rest stay with logind, which
+    works even when nothing of ours runs, so only a changed choice is taken over."""
+    lid = any(chosen(e) != EVENTS[e] for e in ("lid_battery", "lid_charger"))
+    return ":".join((["handle-lid-switch"] if lid and battery() else []) + (["handle-power-key"] if chosen("button") != "off" else []))
+
+
+def happened(event: str) -> None:
+    """Hyprland saw the lid or the power button."""
+    lid = event in ("lid", "lid-screen")
+    if lid and settings()["awake"]:
+        run("loginctl", "lock-session")
+        return
+    if event == "lid":
+        event = "lid_battery" if not supply_online() else "lid_charger"
+        if "lid" not in ours():
+            run("loginctl", "lock-session")         # and logind sleeps
+            return
+    event = event.replace("-", "_")
+    if event not in EVENTS or (event == "button" and chosen(event) == "off"):
+        return
+    act(chosen(event), dark=event.startswith("lid_b") or event.startswith("lid_c"))
+
+
+def act(what: str, dark: bool = False) -> None:
+    if what == "sleep":
+        run("loginctl", "lock-session")
+        run("systemctl", "suspend")
+    elif what == "lock":
+        run("loginctl", "lock-session")
+    elif what == "off":
+        run("systemctl", "poweroff")
+    elif what == "menu":
+        subprocess.Popen([str(HOME / ".config/wlogout/launch")], start_new_session=True)
+    if dark and what in ("nothing", "lock"):
+        hyprctl("dispatch", 'hl.dsp.dpms({ action = "off" })')
+
+
 INHIBIT = ["systemd-inhibit", "--what=handle-lid-switch:sleep", "--who=blackwall", "--why=Keep awake is on"]
 
 
@@ -825,15 +879,45 @@ def hold_awake(on: bool, held: subprocess.Popen | None) -> subprocess.Popen | No
     return held
 
 
+def hold_switches(held: tuple[str, subprocess.Popen | None]) -> tuple[str, subprocess.Popen | None]:
+    """Keep logind from answering the switches the owner gave another meaning."""
+    before, process = held
+    now = ours()
+    if process and (now != before or process.poll() is not None):
+        process.stdin.close()
+        process.wait()
+        process = None
+    if now and process is None:
+        process = subprocess.Popen(["systemd-inhibit", f"--what={now}", "--who=blackwall", "--why=Chosen in System, Power", "cat"],
+                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    return now, process
+
+
+def watch_desktop() -> int:
+    """Without a battery only the power button is left to look after."""
+    write(WATCH_PID, str(os.getpid()))
+    signal.signal(signal.SIGUSR1, lambda *_: None)
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
+    held, events = ("", None), event_socket()
+    while events:
+        held = hold_switches(held)
+        if not held[0]:
+            return 0
+        while not signal.sigtimedwait({signal.SIGUSR1}, 5):
+            if select.select([events], [], [], 0)[0] and not events.recv(1 << 20):
+                return 0
+    return 0
+
+
 def watch() -> int:
     if battery() is None:
-        return 0
+        return watch_desktop()
     write(WATCH_PID, str(os.getpid()))
     wake_read, wake_write = os.pipe()
     os.set_blocking(wake_write, False)
     signal.set_wakeup_fd(wake_write)
     signal.signal(signal.SIGUSR1, lambda *_: None)
-    keep_awake = None
+    keep_awake, switches = None, ("", None)
     run("pkill", "-xf", " ".join(INHIBIT) + " .*")      # left by an earlier version
     apply_screen()
     apply_effects()
@@ -848,6 +932,7 @@ def watch() -> int:
         # Only a process inside the session may hold the lid open, so the
         # inhibitor belongs to this daemon and not to the button that asks for it.
         keep_awake = hold_awake(settings()["awake"], keep_awake)
+        switches = hold_switches(switches)
         ready, _, _ = select.select(sources, [], [], 60)
         if wake_read in ready:
             os.read(wake_read, 64)
@@ -892,6 +977,9 @@ def watch() -> int:
                     warned |= {l for l in levels if l >= level}
                     notify(f"Battery at {bat['percent']}%", bat["left"] and f"About {bat['left']} left", level <= 10)
                     break
+            if bat["percent"] <= 5 and "empty" not in warned and chosen("empty") != "nothing":
+                warned.add("empty")
+                act(chosen("empty"))
         card = rtx()
         if plugged or not card["awake"]:
             awake_since = None
@@ -939,6 +1027,12 @@ def main(argv: list[str]) -> int:
         return watch()
     elif what == "idle" and arg:
         idle(arg)
+    elif what == "event" and arg:
+        happened(arg)
+    elif what == "watch-once":
+        # Safe to call again: the one that runs already goes on.
+        cmdline = read(Path(f"/proc/{read(WATCH_PID) or 'none'}/cmdline"))
+        return 0 if "blackwall-power" in cmdline else watch()
     elif what == "brightness":
         print(brightness(arg))
     elif what == "history":

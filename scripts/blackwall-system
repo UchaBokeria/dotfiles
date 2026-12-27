@@ -480,6 +480,50 @@ def behind(table: list[str]) -> list[tuple[str, int]]:
     return [(r[0].rsplit("/", 1)[-1], int(r[at])) for r in rows if len(r) > at and r[at].isdigit() and int(r[at])]
 
 
+def projects() -> list[dict]:
+    """Every project behind its server, and whether taking the new commits is safe:
+    only when nothing here is unfinished or missing there."""
+    table = out("repo-watch", "list", timeout=20).splitlines()
+    if not table or "BEHIND" not in table[0]:
+        return []
+    names = re.split(r"\s{2,}", table[0].strip())
+    found = []
+    for line in table[1:]:
+        row = dict(zip(names, re.split(r"\s{2,}", line.strip())))
+        number = lambda key: int(row.get(key, "0")) if row.get(key, "0").isdigit() else 0
+        if new := number("BEHIND"):
+            own, open_files = number("AHEAD"), number("DIRTY")
+            why = (f"{own} own commits are not on the server" if own > 1 else "1 own commit is not on the server") if own else \
+                (f"{open_files} files are not committed" if open_files > 1 else "1 file is not committed") if open_files else ""
+            found.append({"name": row["REPO"].rsplit("/", 1)[-1], "path": str(Path(row["REPO"]).expanduser()), "branch": row.get("BRANCH", ""),
+                          "new": new, "safe": not why, "why": why})
+    return found
+
+
+def projects_said() -> int:
+    print(json.dumps(projects()))
+    return 0
+
+
+def pull() -> int:
+    """One project: show what comes, ask, and move forward only if nothing can be lost."""
+    path = (words() or [""])[0]
+    one = next((p for p in projects() if p["path"] == path), None)
+    if not one:
+        print("  Nothing to pull there.")
+        return 1
+    title(f"{one['name']}, {one['branch']}")
+    git = ["git", "-C", path]
+    print(out(*git, "log", "--oneline", "--no-decorate", "-n", "30", "HEAD..@{u}"))
+    print(out(*git, "diff", "--shortstat", "HEAD...@{u}"))
+    if not one["safe"]:
+        print(f"  {WARN}Not pulled: {one['why']}.{END}")
+        return 1
+    if not ask(f"Pull {one['new']} new commits?", True):
+        return 0
+    return 0 if do(*git, "pull", "--ff-only") else 1
+
+
 def show(found: list[dict]) -> None:
     title("Health")
     for one in found:
@@ -515,7 +559,7 @@ def health() -> int:
 
 def main() -> int:
     work = {"update": update, "restore": restore, "install": install, "remove": remove, "health": health,
-            "fix": fix, "clean": clean, "metrics": numbers, "search": search, "pending": waiting, "installed": have}
+            "fix": fix, "clean": clean, "metrics": numbers, "search": search, "pending": waiting, "installed": have, "projects": projects_said, "pull": pull}
     if len(sys.argv) < 2 or sys.argv[1] not in work:
         sys.exit(__doc__)
     try:

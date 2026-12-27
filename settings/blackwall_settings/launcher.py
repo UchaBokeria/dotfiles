@@ -38,6 +38,8 @@ from blackwall_theme.live import follow  # noqa: E402
 
 from .kit import EASE, glide, glyph, menu_css, on_click, pick  # noqa: E402
 from .shelf import Shelf, SORTS, hue_of, kind_of  # noqa: E402
+from . import spot  # noqa: E402
+from .spot import Spot  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.append(str(SCRIPTS))
@@ -72,6 +74,9 @@ window.menu {{ background: transparent; color: {t.fg.css}; font-family: {t.font_
           transition: box-shadow 200ms {EASE}; }}
 .scrim .field {{ background: {t.raised_hi.css}; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; }}
 .field:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.in-list .field {{ box-shadow: inset 0 0 0 1px {t.edge.css}; }}
+.in-list .find {{ caret-color: transparent; color: {t.muted.css}; }}
+.in-list .sel {{ box-shadow: inset 0 0 0 2px {t.accent.css}; }}
 .find > placeholder {{ color: {t.faint.css}; }}
 .find selection {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
 .glyph {{ font-family: {t.font_icon}; font-size: {t.size(17)}; color: {t.muted.css}; }}
@@ -96,6 +101,7 @@ listview > row, listview > row:hover, listview > row:selected {{ background: tra
 .tool:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
 .tool.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
 {menu_css(t)}
+{spot.css(t)}
 .count {{ background: {t.bad.css}; color: #fff; border-radius: 999px; font-size: {t.size(12)}; font-weight: 700; min-width: 20px; padding: 1px 3px; }}
 .square {{ border-radius: 28px; background: {t.raised_hi.css}; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; margin: 8px; }}
 .square:hover {{ background: {t.hover.css}; }}
@@ -268,7 +274,7 @@ def up(folder: Path, menu) -> list[Item]:
     """The first row in every folder: one level up."""
     if folder == folder.parent:
         return []
-    return [Item("../", str(folder.parent).replace(str(Path.home()), "~", 1), Gio.ThemedIcon.new("go-up"), lambda: menu.enter(folder.parent), key="..")]
+    return [Item("..", str(folder.parent).replace(str(Path.home()), "~", 1), Gio.ThemedIcon.new("go-up"), lambda: menu.enter(folder.parent), key="..")]
 
 
 def files(folder: Path, menu) -> list[Item]:
@@ -473,7 +479,8 @@ class Menu(Gtk.Window):
         self.later = 0
         self.more: list[Row] = []           # rows not given to GTK yet
         self.pop: Gtk.Popover | None = None
-        self.near = False                   # files: search only the folder in view
+        self.near = bool(Shelf.read().get("files", {}).get("near"))       # files: search only the folder in view
+        self.in_list = False                # the arrows belong to the list, not to the text
         self.shelf = Shelf("wall") if self.layout == "wall" else None if self.dmenu or self.layout == "power" else Shelf("apps")
 
         Layer.init_for_window(self)
@@ -611,6 +618,7 @@ class Menu(Gtk.Window):
 
     def scope(self) -> None:
         self.near = not self.near
+        Shelf.keep("files", near=self.near)
         self.show_tools()
         self.narrow()
 
@@ -624,6 +632,7 @@ class Menu(Gtk.Window):
             self.shelf.write()
         if hidden is not None:
             self.shelf.all_hidden = hidden
+            self.shelf.write()
         self.show_tools()
         self.narrow()
 
@@ -800,7 +809,7 @@ class Menu(Gtk.Window):
         self.show_items([("", shown)])
         self.round += 1
     def narrow_files(self, text: str, asked: list[str]) -> None:
-        """`../` stays the first row; what is selected is the first real one."""
+        """`..` stays the first row; what is selected is the first real one."""
         self.round += 1
         this, first, rest = self.round, self.items[:1], self.items
         if first and first[0].key == "..":
@@ -994,8 +1003,9 @@ class Menu(Gtk.Window):
         tabs = not self.dmenu and self.layout not in ("grid", "power")
         if alt and not tabs:
             steps |= {Gdk.KEY_h: -1, Gdk.KEY_l: 1}
-        # Left and right belong to the text once there is some.
-        if row > 1 and not self.find.get_text():
+        # Left and right belong to the text once there is some, until Tab or an
+        # arrow goes into the list. Typing goes back to the text.
+        if row > 1 and (self.in_list or not self.find.get_text()):
             steps |= {Gdk.KEY_Right: 1, Gdk.KEY_Left: -1}
         if key == Gdk.KEY_Escape:
             self.answer(1)
@@ -1011,20 +1021,26 @@ class Menu(Gtk.Window):
         elif control and key == Gdk.KEY_n and tabs and self.tab == "ssh":
             self.server_form()
         elif key in lines_:
+            self.into_list(True)
             self.move(rows=lines_[key])
         elif key in steps:
             self.move(steps[key])
         elif key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-            back = key == Gdk.KEY_ISO_Left_Tab
-            if tabs:
-                self.turn_by(-1 if back else 1)
+            if control and tabs:
+                self.turn_by(-1 if key == Gdk.KEY_ISO_Left_Tab else 1)
             else:
-                self.move(-1 if back else 1)
+                self.into_list(not self.in_list)
         elif key == Gdk.KEY_BackSpace and self.tab == "files" and not self.dmenu and not self.find.get_text():
             self.enter(self.folder.parent)
         else:
+            if self.in_list and not (control or alt) and (Gdk.keyval_to_unicode(key) or key == Gdk.KEY_BackSpace):
+                self.into_list(False)
             return False
         return True
+
+    def into_list(self, on: bool) -> None:
+        self.in_list = on
+        (self.body.add_css_class if on else self.body.remove_css_class)("in-list")
 
     def outside(self, _gesture, _n, x, y) -> None:
         if self.layout in ("grid", "power"):
@@ -1139,7 +1155,7 @@ class Server(Gtk.Application):
             # The same key again closes the menu.
             if not asked.get("dmenu") and old.get("layout") == asked.get("layout") and old.get("show") == asked.get("show"):
                 return reply(1, "")
-        menu = self.menu = Menu(self, asked, reply)
+        menu = self.menu = (Spot if asked.get("layout") in ("spot", "card") else Menu)(self, asked, reply)
         menu.present()
         # Nobody left to answer: a menu does not outlive the program that asked.
         GLib.timeout_add(500, lambda: self.orphan(menu, line))

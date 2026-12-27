@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 from pathlib import Path
 
@@ -376,6 +377,19 @@ def set_idle(name: str, seconds: int) -> tuple[bool, str]:
     return (False, note) if note else (True, "")
 
 
+def set_event(name: str, what: str | None) -> tuple[bool, str]:
+    """What a lid, a button or an empty battery does. blackwall-power reads it, and
+    holds back the system's own answer where the owner chose another."""
+    save("events", name, what)
+    pid = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall/power-watch.pid"
+    try:
+        os.kill(int(pid.read_text()), signal.SIGUSR1)
+    except (OSError, ValueError):
+        subprocess.Popen([str(SCRIPTS / "blackwall-power"), "watch"], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True, ""
+
+
 # ---- screens ---------------------------------------------------------------
 TURNS = [(0, "Normal"), (1, "Right"), (2, "Upside down"), (3, "Left")]
 
@@ -485,7 +499,7 @@ START = STATE / "start-apps"
 
 def set_start(apps: list[dict]) -> tuple[bool, str]:
     save("start", "list", apps)
-    write(START, "".join(a["id"] + "\n" for a in apps))
+    write(START, "".join(json.dumps({k: a[k] for k in ("id", "names", "ws", "how") if a.get(k)}) + "\n" for a in apps))
     return True, ""
 
 
