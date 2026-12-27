@@ -107,7 +107,7 @@
 ;; Another machine, on either network: is it there, and its address.
 (defwidget vpn_machine [name sub ip online]
   (box :class "list-row" :orientation "h" :space-evenly false :spacing 10
-    (box :class "net-dot ${online ? "on" : ""}" :valign "center")
+    (label :class "net-dot ${online ? "on" : ""}" :valign "center" :text {online ? "●" : "○"})
     (box :orientation "v" :space-evenly false :hexpand true
       (label :class "list-name" :text name :xalign 0 :limit-width 24)
       (label :class "list-meta" :text sub :xalign 0 :limit-width 40))
@@ -199,24 +199,29 @@
                         :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-routes ${vpn_status.ts.routes ? "off" : "on"}")
         (vpn_more_row :label "exit node" :id "exit"
                       :value {vpn_status.ts.exit_node != "" ? vpn_status.ts.exit_node : "none"})
-        (for _ in {vpn_more == "exit" ? [1] : []}
-          (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
-            (vpn_exit :name "none" :sub "use this network directly" :active {vpn_status.ts.exit_node == ""} :target "none")
-            (for node in {vpn_status.ts.exits}
-              (vpn_exit :name {node.name} :active {node.active} :target {node.ip}
-                        :sub {node.online ? "all internet traffic goes through it" : "offline"}))))
+        ;; Every `for` has a box of its own: eww puts its rows after all the
+        ;; fixed children of the box around it.
+        (box :orientation "v" :space-evenly false
+          (for _ in {vpn_more == "exit" ? [1] : []}
+            (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
+              (vpn_exit :name "none" :sub "use this network directly" :active {vpn_status.ts.exit_node == ""} :target "none")
+              (for node in {vpn_status.ts.exits}
+                (vpn_exit :name {node.name} :active {node.active} :target {node.ip}
+                          :sub {node.online ? "all internet traffic goes through it" : "offline"})))))
         (vpn_more_row :label "machines" :id "devices"
                       :value "${vpn_status.ts.online} online")
-        (for _ in {vpn_more == "devices" ? [1] : []}
+        (box :orientation "v" :space-evenly false
+         (for _ in {vpn_more == "devices" ? [1] : []}
           (scroll :height 190 :vscroll true :hscroll false
             (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
               (for d in {vpn_status.ts.devices}
-                (vpn_machine :name {d.name} :sub {d.sub} :ip {d.ip} :online {d.online}))))))
+                (vpn_machine :name {d.name} :sub {d.sub} :ip {d.ip} :online {d.online})))))))
 
       (label :class "section-title" :xalign 0 :text "Tailnets" :hexpand true
              :visible {arraylength(vpn_status.ts.profiles) > 0})
       (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
-        (for entry in {vpn_status.ts.profiles} (vpn_profile :entry entry))
+        (box :orientation "v" :space-evenly false :spacing 2
+          (for entry in {vpn_status.ts.profiles} (vpn_profile :entry entry)))
         (eventbox :cursor "hand2"
           (button :class "list-row" :tooltip "Opens the sign-in page in the browser"
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-add &"

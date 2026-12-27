@@ -4,15 +4,22 @@
     wg-show          tunnels, their peers and traffic, as JSON; never a key
     wg-up NAME       wg-quick up, for a tunnel that has a config
     wg-down NAME
-    ts-operator      let the calling user control Tailscale
+    ts-up, ts-down
+    ts-list          the signed-in accounts
+    ts-switch ID     change to one of them
+    ts-login         start a sign-in; prints the page to open
+    ts-dns on|off    ts-routes on|off    ts-exit ADDRESS|none
+
+Tailscale's own way to skip sudo, `set --operator`, hands over far more: an
+operator can switch on SSH into this machine or share its files. It is also
+stored per account, so it is lost at every switch.
 
 Installed as /usr/local/lib/blackwall/net-helper, owned by root, and allowed
 without a password by /etc/sudoers.d/blackwall-net. It must stay a copy: a link
 into the home folder would let any program there become root.
 """
+import ipaddress
 import json
-import os
-import pwd
 import re
 import subprocess
 import sys
@@ -88,6 +95,31 @@ def tunnels():
     return found
 
 
+def tailscale(action, rest):
+    """The tailscale arguments for an allowed action, or None."""
+    fixed = {"ts-up": ["up", "--timeout=20s"], "ts-down": ["down"], "ts-list": ["switch", "--list"],
+             "ts-login": ["login", "--timeout=15s"]}
+    if action in fixed and not rest:
+        return fixed[action]
+    if len(rest) != 1:
+        return None
+    value = rest[0]
+    if action == "ts-switch" and re.fullmatch(r"[0-9a-f]{4,16}", value):
+        return ["switch", value]
+    if action in ("ts-dns", "ts-routes") and value in ("on", "off"):
+        flag = "--accept-dns" if action == "ts-dns" else "--accept-routes"
+        return ["set", f"{flag}={'true' if value == 'on' else 'false'}"]
+    if action == "ts-exit":
+        if value != "none":
+            try:
+                value = str(ipaddress.ip_address(value))
+            except ValueError:
+                return None
+        return ["set", "--exit-node=" + ("" if value == "none" else value),
+                "--exit-node-allow-lan-access=true"]
+    return None
+
+
 def main(argv):
     action, rest = (argv[0] if argv else ""), argv[1:]
     if action == "wg-show" and not rest:
@@ -101,10 +133,11 @@ def main(argv):
         if code:
             print(err.splitlines()[-1] if err else "failed", file=sys.stderr)
         return code
-    if action == "ts-operator" and not rest:
-        user = pwd.getpwuid(int(os.environ.get("SUDO_UID", "0"))).pw_name
-        code, _, err = run("tailscale", "set", f"--operator={user}")
-        if code:
+    command = tailscale(action, rest)
+    if command:
+        code, out, err = run("tailscale", *command)
+        print(out if action in ("ts-list", "ts-login") else "", end="")
+        if code or action == "ts-login":
             print(err, file=sys.stderr)
         return code
     print(__doc__, file=sys.stderr)

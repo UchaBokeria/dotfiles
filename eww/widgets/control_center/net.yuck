@@ -86,23 +86,23 @@
                         : entry.connected ? (entry.battery != "" ? "connected · battery ${entry.battery}%" : "connected")
                         : entry.paired ? "not connected" : "new device, click to pair"}))))
     ;; Removing asks once more in the same place: it forgets the pairing.
-    (box :orientation "h" :space-evenly false :spacing 4 :visible {bt_arm == entry.mac}
-      (row_act :icon "󰄬" :tip "Yes, remove it" :danger true
-               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-forget ${entry.mac}")
-      (row_act :icon "󰅖" :tip "Keep it" :onclick "eww update bt_arm=''"))
-    (box :orientation "h" :space-evenly false :spacing 4 :visible {bt_arm != entry.mac}
-      (box :visible {!entry.connected}
-        (row_act :icon "󰌘" :tip {entry.paired ? "Connect" : "Pair and connect"}
-                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-connect ${entry.mac}"))
-      (box :visible {entry.connected}
-        (row_act :icon "󰑐" :tip "Reconnect: disconnects, then connects again"
-                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-reconnect ${entry.mac}"))
-      (box :visible {entry.connected}
-        (row_act :icon "󰌙" :tip "Disconnect"
-                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-disconnect ${entry.mac}"))
-      (box :visible {entry.paired}
-        (row_act :icon "󰆴" :tip "Remove this device" :danger true
-                 :onclick "eww update bt_arm=${entry.mac}")))))
+    ;; One list of actions per state; hiding single buttons left them squeezed.
+    (box :orientation "h" :space-evenly false :spacing 4
+      (for act in {bt_arm == entry.mac
+                   ? [{"icon": "󰄬", "tip": "Yes, remove it", "do": "forget", "danger": true},
+                      {"icon": "󰅖", "tip": "Keep it", "do": "", "danger": false}]
+                   : entry.connected
+                   ? [{"icon": "󰑐", "tip": "Reconnect: disconnects, then connects again", "do": "reconnect", "danger": false},
+                      {"icon": "󰌙", "tip": "Disconnect", "do": "disconnect", "danger": false},
+                      {"icon": "󰆴", "tip": "Remove this device", "do": "ask", "danger": true}]
+                   : entry.paired
+                   ? [{"icon": "󰌘", "tip": "Connect", "do": "connect", "danger": false},
+                      {"icon": "󰆴", "tip": "Remove this device", "do": "ask", "danger": true}]
+                   : [{"icon": "󰌘", "tip": "Pair and connect", "do": "connect", "danger": false}]}
+        (row_act :icon {act.icon} :tip {act.tip} :danger {act.danger}
+                 :onclick {act.do == "ask" ? "eww update bt_arm=${entry.mac}"
+                           : act.do == "" ? "eww update bt_arm=''"
+                           : "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-${act.do} ${entry.mac}"})))))
 
 (defwidget net_back [title]
   (box :class "net-back-row" :orientation "h" :space-evenly false :spacing 8

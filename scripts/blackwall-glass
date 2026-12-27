@@ -82,13 +82,15 @@ cmd_install() {
         git -C "$SRC" fetch -q --tags origin
     fi
     if [[ -z $commit ]]; then
+        [[ -z ${BW_GLASS_PINNED_ONLY:-} ]] || { echo "Hyprland $want is not in $PINS" >&2; exit 1; }
         tag="$(newest_tag "$want")" || {
             echo "no hyprglass release targets Hyprland $want yet - keeping what is installed" >&2
             exit 1
         }
         commit="$(git -C "$SRC" rev-parse "$tag^{commit}")"
     fi
-    git -C "$SRC" checkout -q "$commit"
+    git -C "$SRC" checkout -q --force "$commit"
+    [[ "$(git -C "$SRC" rev-parse HEAD)" == "$commit" ]] || { echo "not on the chosen commit" >&2; exit 1; }
     # `make clean` first, always. A plugin has to be rebuilt when the LIBRARIES
     # change, not only its own source - and make only tracks the source. On
     # 2026-09-18 pacman moved aquamarine from libaquamarine.so.13 to .so.14 and
@@ -138,7 +140,9 @@ cmd_keep() {
     fi
     # At login the network can be a minute behind.
     for _ in 1 2 3 4 5; do
-        if ( cmd_install ) 8>&-; then
+        # Its own process: inside an `if`, bash would ignore a failed step here
+        # and go on to build whatever was checked out before.
+        if BW_GLASS_PINNED_ONLY=1 "$0" install 8>&-; then
             say_so "Glass rebuilt" "Hyprland was updated; the glass was rebuilt to match."
             return 0
         fi

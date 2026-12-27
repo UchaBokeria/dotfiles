@@ -19,6 +19,7 @@ Tailscale supports several accounts at once and only one is live; the panel
 used to show "tailscale, 3 peers" without saying *whose* tailnet, which is the
 one thing you need when you hold four of them.
 """
+import ipaddress
 import json
 import os
 import shutil
@@ -123,11 +124,24 @@ def as_helper(*args: str, timeout=45):
     return run(["sudo", "-n", str(HELPER), *args], timeout=timeout)
 
 
-def keep_operator() -> None:
-    """Tailscale stores "may use it without root" per account, so every new
-    account starts without it, and then there is no way back but sudo."""
+def tailscale(*args: str, timeout=45):
+    """A Tailscale change through the helper, or directly where the helper is
+    not installed."""
     if HELPER.exists():
-        as_helper("ts-operator", timeout=10)
+        return as_helper(*args, timeout=timeout)
+    verb, rest = args[0][3:], list(args[1:])
+    direct = {"list": ["switch", "--list"], "up": ["up"], "down": ["down"], "login": ["login"],
+              "switch": ["switch", *rest]}.get(verb)
+    return run(["tailscale", *direct], timeout=timeout) if direct else (1, "", "the network helper is not installed")
+
+
+def address(text: str) -> str:
+    """The first address in TEXT, or nothing. These come from other machines
+    and end up in commands, so anything that is not an address is dropped."""
+    try:
+        return str(ipaddress.ip_interface(text.split(",")[0].strip()).ip)
+    except ValueError:
+        return ""
 
 
 def read_config(path: str) -> None:
@@ -225,17 +239,11 @@ def edit_file(path: str) -> None:
 
 # ------------------------------------------------------------- tailscale ---
 
-def ts_can_switch() -> bool:
-    """Whether this user may change accounts without root."""
-    code, out, err = run(["tailscale", "switch", "--list"], timeout=6)
-    return code == 0 and "access denied" not in (out + err).lower()
-
-
 def ts_profiles() -> list[dict]:
     """`tailscale switch --list` is a table; the header and any warning lines
     have to be skipped. Warnings appear on stdout when the client and daemon
     versions disagree."""
-    code, out, _ = run(["tailscale", "switch", "--list"])
+    code, out, _ = tailscale("ts-list", timeout=6)
     if code != 0:
         return []
     profiles = []
@@ -268,7 +276,7 @@ def ts_profiles() -> list[dict]:
 
 # Every key the panel reads, for the moments Tailscale does not answer.
 TS_EMPTY = {"present": True, "up": False, "logged_out": False, "login_url": "",
-            "can_switch": True, "host": "", "ip": "", "tailnet": "",
+            "host": "", "ip": "", "tailnet": "",
             "peers": 0, "online": 0, "tx": "0B", "rx": "0B", "exit_node": "",
             "dns": False, "routes": False, "profiles": [], "exits": [], "devices": []}
 
@@ -278,7 +286,7 @@ def ts_devices(peers: dict) -> tuple[list[dict], list[dict]]:
     devices, exits = [], []
     for p in peers.values():
         name = (p.get("DNSName") or p.get("HostName") or "").split(".")[0]
-        ip = (p.get("TailscaleIPs") or [""])[0]
+        ip = address((p.get("TailscaleIPs") or [""])[0])
         online = bool(p.get("Online"))
         devices.append({"name": name, "ip": ip, "online": online,
                         "sub": f"{ip} · {p.get('OS') or 'unknown'}" + ("" if online else " · offline")})
@@ -294,8 +302,7 @@ def tailscale_state() -> dict:
         return {"present": False}
     code, out, _ = run(["tailscale", "status", "--json"], timeout=6)
     if code != 0 or not out.strip():
-        return {**TS_EMPTY, "logged_out": True,
-                "can_switch": ts_can_switch(), "profiles": ts_profiles()}
+        return {**TS_EMPTY, "logged_out": True, "profiles": ts_profiles()}
     try:
         d = json.loads(out)
     except json.JSONDecodeError:
@@ -331,7 +338,6 @@ def tailscale_state() -> dict:
         "up": d.get("BackendState") == "Running",
         "logged_out": d.get("BackendState") == "NeedsLogin",
         "login_url": d.get("AuthURL", ""),
-        "can_switch": bool(profiles),
         "host": me.get("HostName", ""),
         "ip": (me.get("TailscaleIPs") or [""])[0],
         "tailnet": tailnet,
@@ -406,13 +412,13 @@ def ago(seconds: int) -> str:
 
 
 def for_panel(tunnel: dict) -> dict:
-    peers = [{"name": p["name"], "ip": p["allowed"].split("/")[0].split(",")[0],
+    peers = [{"name": p["name"], "ip": address(p["allowed"]),
               "online": 0 <= p["age"] < 185, "seen": ago(p["age"]),
               "endpoint": p["endpoint"], "rx": human(p["rx"]), "tx": human(p["tx"])}
              for p in tunnel["peers"]]
     peers.sort(key=lambda p: (not p["online"], p["name"].lower()))
     return {"name": tunnel["name"], "up": tunnel["up"], "port": tunnel["port"],
-            "address": tunnel["address"].split("/")[0],
+            "address": address(tunnel["address"]),
             "online": sum(p["online"] for p in peers), "peers": peers}
 
 
@@ -496,28 +502,14 @@ def main() -> int:
     elif cmd == "ts-toggle":
         up = bool(tailscale_state().get("up"))
         eww(net_busy="vpn")
-        run(["tailscale", "down" if up else "up"], timeout=25)
+        tailscale("ts-down" if up else "ts-up", timeout=25)
         confirm("tailscale", not up, lambda: tailscale_state().get("up"), busy="vpn")
     elif cmd == "ts-switch":
-        keep_operator()
-        code, _, err = run(["tailscale", "switch", rest[0]], timeout=30)
-        if code == 0:
-            keep_operator()
-        elif "denied" in err.lower():
-            as_root("switch tailnet", ["tailscale", "switch", rest[0]])
-        else:
+        code, _, err = tailscale("ts-switch", rest[0])
+        if code:
             notify("tailscale", err.strip() or "could not switch", urgent=True)
     elif cmd in ("ts-dns", "ts-routes", "ts-exit"):
-        if cmd == "ts-exit":
-            flags = ["--exit-node=" + ("" if rest[0] == "none" else rest[0]),
-                     "--exit-node-allow-lan-access=true"]
-        else:
-            flag = "--accept-dns" if cmd == "ts-dns" else "--accept-routes"
-            flags = [f"{flag}={'true' if rest[0] == 'on' else 'false'}"]
-        code, _, err = run(["tailscale", "set", *flags], timeout=15)
-        if code and "denied" in err.lower():
-            keep_operator()
-            code, _, err = run(["tailscale", "set", *flags], timeout=15)
+        code, _, err = tailscale(cmd, rest[0], timeout=15)
         if code:
             notify("tailscale", err.strip() or "could not change it", urgent=True)
     elif cmd in ("ts-login", "ts-add"):
@@ -526,7 +518,7 @@ def main() -> int:
         # gets "403: user is not authorized to view this auth request".
         # `tailscale login` mints a fresh one, which is the only URL worth
         # opening.
-        code, out, err = run(["tailscale", "login"], timeout=25)
+        code, out, err = tailscale("ts-login", timeout=25)
         url = ""
         for line in (out + err).splitlines():
             line = line.strip()
@@ -564,7 +556,7 @@ def main() -> int:
         else:
             eww(net_busy="")
             push_status()
-    elif cmd == "wg-test":
+    elif cmd == "wg-test" and address(rest[0]):
         eww(net_busy=f"ping:{rest[0]}")
         code, out, _ = run(["ping", "-c", "3", "-i", "0.3", "-W", "2", rest[0]], timeout=10)
         eww(net_busy="")
@@ -574,7 +566,7 @@ def main() -> int:
             notify(rest[0], "does not answer", urgent=True)
     elif cmd == "wg-hub":
         print(json.dumps(wg_hub()))
-    elif cmd == "copy":
+    elif cmd == "copy" and address(rest[0]):
         subprocess.run(["wl-copy", "--", rest[0]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         notify("Copied", rest[0])
     elif cmd == "forti-config":
