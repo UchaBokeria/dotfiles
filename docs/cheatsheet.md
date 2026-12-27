@@ -1069,8 +1069,7 @@ The **date** half of the waybar clock opens it. Three views in one pane:
   plans carries an accent dot; one with a note carries an amber one.
 - **picker** — click the month name. Twelve months and a decade of years, so
   jumping to next March is two clicks rather than seven presses of an arrow.
-- **day** — click any date. Its plans, with a checkbox each, `+` to send one to
-  a sticky board (`SUPER+M`), `×` to delete, and a free-text note for the day.
+- **day** — click any date. Its plans, with a checkbox each, `×` to delete, and a free-text note for the day.
 
 Reminders are things to tick off; the note is what you want to remember about
 the day itself. Forcing both through one list makes neither work.

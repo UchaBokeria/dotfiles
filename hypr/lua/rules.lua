@@ -101,7 +101,7 @@ hl.window_rule({
     float = true, center = true, size = "900 640",
 })
 
--- ArchPilot and the sticker board pin themselves above everything.
-for _, c in ipairs({ "eww-archpilot", "eww-my-sticker-window" }) do
+-- ArchPilot pins itself above everything.
+for _, c in ipairs({ "eww-archpilot" }) do
     hl.window_rule({ match = { class = "^(" .. c .. ")$" }, float = true, pin = true })
 end

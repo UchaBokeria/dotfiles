@@ -11,7 +11,6 @@
 (defvar cal_selected "")
 (defvar cal_note "")
 (defvar cal_note_draft "")
-(defvar cal_boards "[]")
 (defvar cal_view "month")
 (defvar cal_grid `{"label":"","prev":"","next":"","this":"","today":"","weeks":[],"days":[]}`)
 (defvar cal_picker `{"year":2026,"month":1,"month_pad":"01","month_rows":[],"year_rows":[]}`)
@@ -61,11 +60,7 @@
       (eventbox :cursor "hand2"
         (button :class "cal-foot-btn"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui pick ${cal_grid.this} ${cal_grid.today}"
-          "today"))
-      (eventbox :cursor "hand2"
-        (button :class "cal-foot-btn"
-                :onclick "~/.config/eww/scripts/toggle my-sticker-window"
-          "boards")))))
+          "today")))))
 
 ;; ---- picker ----------------------------------------------------------------
 ;; Jumping to next March was seven presses of an arrow. Two clicks now.
@@ -111,12 +106,6 @@
           (label :class "cal-check" :text {item.done ? "󰄲" : "󰄱"})
           (label :class "cal-item-text ${item.done ? "done" : ""}"
                  :text {item.text} :xalign 0 :hexpand true :limit-width 30))))
-    ;; Send to a sticky board - the same list SUPER+M shows.
-    (eventbox :cursor "hand2"
-      (button :class "cal-item-send"
-              :tooltip "send to a board"
-              :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui push-board ${cal_selected} ${item.i} global"
-        "󰐕"))
     (eventbox :cursor "hand2"
       (button :class "cal-item-del"
               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui remove ${cal_selected} ${item.i} ${cal_month}"

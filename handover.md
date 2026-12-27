@@ -262,7 +262,7 @@ the container test, is in `docs/cheatsheet.md` → "Installing on a new machine"
 ### 5.4 eww panels, waybar, rofi, swaync
 
 - **eww** (0.5.0) draws the control centre, network/bluetooth/VPN, audio,
-  calendar, clocks, notification history and stickers. Its scripts live in
+  calendar, clocks, and notification history. Its scripts live in
   `eww/scripts/` and `scripts/`.
 - Known eww traps (full list in the cheatsheet):
   - `:onclick` goes on the **button**, not a wrapping eventbox.

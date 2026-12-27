@@ -32,11 +32,6 @@ ZONES = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "blac
 # ever becomes configurable both have to move together.
 CAL = Calendar(firstweekday=0)
 
-#: The sticky-note boards behind SUPER+M. They are plain files, one line per
-#: item, and the widget that shows them just cats them - so "send this to the
-#: board" is an append, and the board picks it up on its next poll.
-BOARDS = Path.home() / "notes" / "todo"
-
 DEFAULT_ZONES = [
     ("America/New_York", "new york"),
     ("Asia/Bangkok", "bangkok"),
@@ -226,29 +221,6 @@ def cmd_picker(arg: str | None) -> None:
     }))
 
 
-def cmd_boards() -> None:
-    try:
-        names = sorted(p.name for p in BOARDS.iterdir() if p.is_file())
-    except OSError:
-        names = []
-    print(json.dumps(names))
-
-
-def cmd_push(iso: str, idx: int, board: str) -> None:
-    """Append a reminder to a sticky board, in the format already in use there
-    (`[ ] - text`), so the board stays one consistent list rather than growing
-    a second syntax."""
-    items = load().get(iso, [])
-    if not (0 <= idx < len(items)):
-        return
-    target = BOARDS / board
-    if not target.exists():
-        return
-    text = items[idx]["text"]
-    with target.open("a") as fh:
-        fh.write(f"[ ] - {text}   ({iso})\n")
-
-
 def cmd_note(iso: str, text: str | None) -> None:
     """A free-text note for the day, separate from its checklist. Reminders
     are things to tick off; a note is what you want to remember about the day
@@ -364,10 +336,6 @@ def main() -> int:
             cmd_zone_find(" ".join(args))
         elif cmd == "picker":
             cmd_picker(args[0] if args else None)
-        elif cmd == "boards":
-            cmd_boards()
-        elif cmd == "push":
-            cmd_push(args[0], int(args[1]), args[2])
         elif cmd == "note":
             cmd_note(args[0], " ".join(args[1:]) if len(args) > 1 else None)
         elif cmd == "note-clear":

@@ -139,7 +139,6 @@ hl.bind(SUPER .. " + SHIFT + N",     run(shot .. " region --ask"))
 hl.bind(SUPER .. " + CTRL + V",      run(bw .. "/scripts/blackwall-shots"))
 hl.bind(SUPER .. " + ALT + V",       run(bw .. "/scripts/blackwall-clip"))
 hl.bind(SUPER .. " + N", run(shot .. " region"))
-hl.bind(SUPER .. " + M",          run(home .. "/.config/eww/scripts/toggle my-sticker-window"))
 
 hl.bind(SUPER .. " + CTRL + ALT + F9",
     run('wf-recorder --audio="$(find_internal_audio)" -g "$(slurp)" -f $(xdg-user-dir VIDEOS)/recording-region-$(date +%Y%m%d-%H%M%S).mp4'))

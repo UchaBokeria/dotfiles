@@ -61,7 +61,6 @@ push() {
         cal_grid="$("$CAL" month "$month")" \
         cal_items="$("$CAL" items "$selected")" \
         cal_note="$("$CAL" note "$selected" | python3 -c 'import json,sys; print(json.load(sys.stdin)["text"])')" \
-        cal_boards="$("$CAL" boards)" \
         cal_day="$("$CAL" day "$selected")" \
         cal_picker="$("$CAL" picker "$month")"
 }
@@ -92,10 +91,6 @@ case "${1:-refresh}" in
         d="${2:?date}"; m="${3:?month}"; shift 3
         "$CAL" note "$d" "$*"
         push "$m" "$d"
-        ;;
-    push-board)
-        "$CAL" push "${2:?date}" "${3:?index}" "${4:?board}"
-        notify-send -a blackwall "calendar" "sent to $4"
         ;;
     select)  push "${3:-$(date +%Y-%m)}" "${2:?date}" ;;
     add)

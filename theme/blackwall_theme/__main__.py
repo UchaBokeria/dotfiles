@@ -112,7 +112,6 @@ CHECKED = (
     "eww/eww.scss",
     "eww/scss/common.scss",
     "eww/scss/control_center.scss",
-    "eww/scss/stickers.scss",
 )
 _RADIUS = re.compile(r"border-radius\s*:\s*([^;]+);")
 
