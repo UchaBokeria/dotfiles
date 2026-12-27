@@ -118,3 +118,14 @@ def test_only_a_newline_ends_a_line(ssh):
     assert ssh.delete("new") == ""
     assert ssh.CONFIG.read_text().split("\n").count("ProxyCommand evil") == 0
     assert "# Title: Old\u2028ProxyCommand evil\x85one\x0ctwo\n" in ssh.CONFIG.read_text()
+
+
+@pytest.mark.parametrize("option, checked", [
+    ("StrictHostKeyChecking=ask", True), ("StrictHostKeyChecking=yes", True), ("StrictHostKeyChecking=accept-new", False),
+    ("StrictHostKeyChecking=no", False), ("StrictHostKeyChecking=off", False), ("NoHostAuthenticationForLocalhost=yes", False)])
+def test_a_saved_password_needs_a_checked_key(ssh, option, checked):
+    assert ssh.endpoint(["-F", "/dev/null", "-o", option, "127.0.0.1"])["checked"] is checked
+
+
+def test_no_answer_of_ssh_is_not_a_checked_key(ssh):
+    assert ssh.endpoint(["-F", "/nowhere/config", "h"])["checked"] is False

@@ -203,7 +203,9 @@ def endpoint(args: list[str]) -> dict:
     # a password belongs to the same thing, never to an address alone.
     return {"account": f"{user}@{found.get('hostkeyalias') or f'{host}:{port}'}" if user and host else "",
             "shown": f"{user}@{found.get('hostkeyalias') or host}",
-            "checked": found.get("stricthostkeychecking", "ask") not in ("no", "off", "false")}
+            # Only these stop at a key nobody has seen: "accept-new" takes it without a word.
+            "checked": found.get("stricthostkeychecking") in ("ask", "true", "yes")
+                       and found.get("nohostauthenticationforlocalhost", "no") in ("no", "false")}
 
 
 def account_of(alias: str) -> str:
