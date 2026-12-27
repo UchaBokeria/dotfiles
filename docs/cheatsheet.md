@@ -83,6 +83,10 @@ translate-shell hard, so the fallback is doing real work, not being defensive.
 
 ### Sending a capture to the cloud session
 
+**SUPER+SHIFT+V** in a terminal: an image or copied file goes to the machine that
+terminal is logged into, and its path is typed there. The terminal in use when
+you press the key gets it, even if you switch away during the upload.
+
 `c2c` ships files to the session on the server and hands back a remote path.
 
 | Command | Does |

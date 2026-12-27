@@ -9,8 +9,8 @@
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
       label)))
 
-(defwidget power_row [label ?visible]
-  (box :visible {visible ?: true} :class "power-row" :orientation "h" :space-evenly false :spacing 9
+(defwidget power_row [label ?visible ?tip]
+  (box :visible {visible ?: true} :tooltip {tip ?: ""} :class "power-row" :orientation "h" :space-evenly false :spacing 9
     (label :class "list-name" :text label :xalign 0 :hexpand true)
     (box :class "seg" :orientation "h" :space-evenly false :valign "center"
       (children))))
@@ -39,30 +39,36 @@
              :text {power.battery.watts > 0 ? "${power.battery.watts} W" : ""}))
 
     (power_row :label "Mode"
+               :tip "Silent: quiet and cool. Turbo: full speed, loud. Fn+F5 cycles"
       (power_choice :value "quiet"    :label "silent"   :current {power.mode} :command "mode")
       (power_choice :value "balanced" :label "balanced" :current {power.mode} :command "mode")
       (power_choice :value "turbo"    :label "turbo"    :current {power.mode} :command "mode"))
     (power_row :label "Refresh rate"
+               :tip "Auto: 120 Hz on the charger, 60 Hz on battery"
       (power_choice :value "auto" :label "auto"   :current {power.refresh} :command "refresh")
       (power_choice :value "60"   :label "60 Hz"  :current {power.refresh} :command "refresh")
       (power_choice :value "120"  :label "120 Hz" :current {power.refresh} :command "refresh"))
     (power_row :label "Screen scale"
+               :tip "Larger number, larger text and windows"
       (power_choice :value "1.25" :label "1.25" :current {power.scale} :command "scale")
       (power_choice :value "1.5"  :label "1.5"  :current {power.scale} :command "scale")
       (power_choice :value "2"    :label "2"    :current {power.scale} :command "scale"))
     (power_row :label "Charge to"
+               :tip "80% keeps the battery healthy; 100% once is for a day out, then back to 80%"
       (power_choice :value "80"  :label "80%"       :current {power.battery.limit} :command "charge")
       (power_choice :value "100" :label "100% once" :current {power.battery.limit} :command "charge"))
 
-    (power_row :label "Local AI${power.ai.running ? ", running" : ""}" :visible {power.ai.present}
+    (power_row :label "Local AI${power.ai.running ? ", running" : ""}"
+               :tip "On demand: starts when used, stops after ten quiet minutes and lets the RTX sleep"
+               :visible {power.ai.present}
       (power_choice :value "demand" :label "on demand" :current {power.ai.policy} :command "ai")
       (power_choice :value "keep"   :label "keep on"   :current {power.ai.policy} :command "ai")
       (power_choice :value "stop"   :label "stop now"  :current "" :command "ai"))
 
     (box :orientation "h" :space-evenly true :spacing 6
-      (shortcut :icon "󰅶" :label "keep awake" :active {power.awake}
+      (shortcut :icon "󰅶" :label "keep awake" :tip "No dimming, lock or sleep, even with the lid closed" :active {power.awake}
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power awake toggle &")
-      (shortcut :icon "󰍂" :label "auto login" :active {power.autologin}
+      (shortcut :icon "󰍂" :label "auto login" :tip "Go straight to the desktop after the disk password" :active {power.autologin}
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power autologin toggle &")
-      (shortcut :icon "󰓦" :label "auto pull" :active {power.autopull}
+      (shortcut :icon "󰓦" :label "auto pull" :tip "Update projects by itself when nothing local is in the way" :active {power.autopull}
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power autopull toggle &"))))

@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Paste an image or copied file into the terminal in use (super+shift+v).
+
+An image cannot travel through ssh as a paste, so the file is copied to the
+machine that terminal is logged into and its path is typed there. Without ssh
+the path is a local one. Plain text is pasted as text.
+
+The target is fixed when the key is pressed, before the upload: switching to
+another terminal meanwhile must not redirect the paste.
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+import urllib.parse
+from pathlib import Path
+
+FOLDER = "clipboard"      # in the home of the machine that receives the file
+KEEP_DAYS = 7
+MAX_MB = 100
+SUFFIX = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
+          "image/bmp": "bmp", "image/tiff": "tiff", "image/svg+xml": "svg", "application/pdf": "pdf"}
+SSH_WITH_VALUE = "BbcDEeFIiJLlmOopQRSWw"
+SSH_KEEP = "FiJlop"       # what is needed to reach the host again; no tunnels, no commands
+
+
+class Problem(Exception):
+    pass
+
+
+def out(*cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=10, **kw).stdout
+
+
+def notify(text):
+    subprocess.run(["notify-send", "-a", "paste", "Paste", text], check=False)
+
+
+def ssh_target(argv):
+    """The options and destination of an ssh command line, or None."""
+    argv = list(argv)
+    if argv and Path(argv[0]).name == "kitten" and argv[1:2] == ["ssh"]:
+        argv = argv[1:]
+    if not argv or Path(argv[0]).name != "ssh":
+        return None
+    keep, i = [], 1
+    while i < len(argv):
+        a = argv[i]
+        if a == "--":
+            i += 1
+            break
+        if not a.startswith("-") or a == "-":
+            break
+        # -tt, -p22, -vp 22: letters until one that takes a value
+        for n, letter in enumerate(a[1:], 1):
+            if letter in SSH_WITH_VALUE:
+                value = a[n + 1:]
+                if not value:
+                    i += 1
+                    value = argv[i] if i < len(argv) else ""
+                if letter in SSH_KEEP:
+                    keep += [f"-{letter}", value]
+                break
+        i += 1
+    return [*keep, argv[i]] if i < len(argv) else None
+
+
+def focused_window(listing):
+    """The window with the keyboard. Every OS window has an active one, so the
+    OS window has to be the focused one too."""
+    for test in ("is_focused", "last_focused"):
+        for osw in listing:
+            if osw.get(test):
+                for tab in osw["tabs"]:
+                    if tab.get("is_active"):
+                        for win in tab["windows"]:
+                            if win.get("is_active"):
+                                return win
+    return None
+
+
+def tty_commands(tty):
+    lines = out("ps", "-t", tty.removeprefix("/dev/"), "-o", "stat=,pid=").splitlines()
+    for line in lines:
+        stat, pid = line.split()
+        if "+" in stat:
+            yield process_args(pid)
+
+
+def process_args(pid):
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").rstrip("\0").split("\0")
+    except OSError:
+        return []
+
+
+def remote_of(window):
+    """Where the terminal is logged in: directly, or in the pane tmux shows."""
+    procs = window.get("foreground_processes", [])
+    for p in procs:
+        if t := ssh_target(p.get("cmdline") or []):
+            return t
+    pids = {str(p["pid"]) for p in procs}
+    for line in out("tmux", "list-clients", "-F", "#{client_pid} #{pane_tty}").splitlines():
+        client, tty = line.split()
+        if client in pids:
+            for argv in tty_commands(tty):
+                if t := ssh_target(argv):
+                    return t
+    return None
+
+
+def clipboard():
+    """('text', str) or ('files', [(name, bytes or Path)])."""
+    types = out("wl-paste", "--list-types").split()
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    if "text/uri-list" in types:
+        files = []
+        for uri in out("wl-paste", "--type", "text/uri-list").splitlines():
+            if uri.startswith("file://"):
+                path = Path(urllib.parse.unquote(uri.strip()[7:]))
+                if path.is_file():
+                    name = re.sub(r"[^A-Za-z0-9._-]", "_", path.name)[-80:]
+                    files.append((f"{stamp}-{len(files) + 1}-{name}", path))
+        if files:
+            return "files", files
+    for mime in types:
+        if mime in SUFFIX:
+            data = subprocess.run(["wl-paste", "--type", mime], capture_output=True, timeout=20).stdout
+            if not data:
+                raise Problem("the clipboard image is empty")
+            return "files", [(f"{stamp}-clipboard.{SUFFIX[mime]}", data)]
+    return "text", out("wl-paste", "--no-newline")
+
+
+def deliver(files, remote):
+    """Put the files where the terminal is and return their paths there."""
+    paths = []
+    for name, src in files:
+        if remote is None:
+            if isinstance(src, Path):
+                paths.append(shlex.quote(str(src)))
+                continue
+            folder = Path.home() / FOLDER
+            folder.mkdir(mode=0o700, exist_ok=True)
+            (folder / name).write_bytes(src)
+            paths.append(str(folder / name))
+            continue
+        data = src.read_bytes() if isinstance(src, Path) else src
+        if len(data) > MAX_MB << 20:
+            raise Problem(f"{name} is larger than {MAX_MB} MB")
+        script = (f'umask 077; mkdir -p "$HOME/{FOLDER}" && cat > "$HOME/{FOLDER}/{name}" && '
+                  f'echo "PATH=$HOME/{FOLDER}/{name}"; '
+                  f'find "$HOME/{FOLDER}" -type f -mtime +{KEEP_DAYS} -delete')
+        r = subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", *remote,
+                            "sh -c " + shlex.quote(script)], input=data, capture_output=True, timeout=300)
+        found = re.search(rb"^PATH=(.+)$", r.stdout, re.M)
+        if not found:
+            last = (r.stderr.decode(errors="replace").strip().splitlines() or ["no answer"])[-1]
+            raise Problem(f"upload to {remote[-1]} failed: {last}")
+        paths.append(found[1].decode())
+    return paths
+
+
+def main():
+    active = json.loads(out("hyprctl", "activewindow", "-j") or "{}")
+    socket = f"unix:@mykitty-{active.get('pid')}"
+    listing = out("kitten", "@", "--to", socket, "ls")
+    window = focused_window(json.loads(listing)) if listing else None
+    if not window:
+        raise Problem("no terminal in use")
+
+    kind, content = clipboard()
+    remote = None
+    if kind == "files":
+        remote = remote_of(window)
+        content = " ".join(deliver(content, remote))
+    if not content:
+        return
+    r = subprocess.run(["kitten", "@", "--to", socket, "send-text", "--bracketed-paste=auto",
+                        "--match", f"id:{window['id']}", "--stdin"], input=content.encode(), capture_output=True)
+    if r.returncode:
+        raise Problem(f"that terminal is gone; the file is at {content}" if kind == "files" else "that terminal is gone")
+    if remote:
+        notify(f"Sent to {remote[-1]}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Problem, subprocess.TimeoutExpired) as e:
+        notify(str(e))
+        sys.exit(1)

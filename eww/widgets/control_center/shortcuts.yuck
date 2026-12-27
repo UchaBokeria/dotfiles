@@ -7,10 +7,11 @@
 
 (defvar nightmode false)
 
-(defwidget shortcut [icon label onclick ?active]
+(defwidget shortcut [icon label onclick ?active ?tip]
   (eventbox :cursor "hand2" :hexpand true
     (button :class "shortcut ${(active ?: false) ? "on" : ""}"
             :onclick onclick
+            :tooltip {tip ?: ""}
             :hexpand true
       (box :orientation "v" :space-evenly false :spacing 5 :halign "center"
         (label :class "shortcut-icon" :text icon)
@@ -26,12 +27,17 @@
       (shortcut :icon {nightmode ? "󰖙" : "󰖔"}
                 :label {nightmode ? "day" : "night"}
                 :active nightmode
+                :tip "Warmer colours for the evening"
                 :onclick "~/.config/eww/scripts/nightmode")
       (shortcut :icon "󰅌" :label "clipboard"
+                :tip "Everything copied before, pick one to copy again"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-clip")
       (shortcut :icon "󰄀" :label "capture"
+                :tip "Select part of the screen, then draw on it"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-shot region --edit &")
       (shortcut :icon "󰻃" :label "record"
+                :tip "Record the screen; press again to stop"
                 :onclick "~/.config/eww/scripts/screen_recording &")
       (shortcut :icon "󰐥" :label "power"
+                :tip "Lock, log out, sleep, restart, shut down"
                 :onclick "~/.config/wlogout/launch &"))))
