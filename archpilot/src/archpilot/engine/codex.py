@@ -80,7 +80,7 @@ def configured_model(home: Path | None = None) -> str:
 
 
 @functools.lru_cache(maxsize=8)
-def _available(home: str) -> tuple[str, ...]:
+def _available(home: str, _stamp: tuple) -> tuple[str, ...]:
     path = Path(home)
     listed = [m["slug"] for m in _catalogue(path) if m.get("visibility", "list") == "list"]
     default = configured_model(path)
@@ -89,16 +89,26 @@ def _available(home: str) -> tuple[str, ...]:
     return tuple(listed) or ("default",)
 
 
+def _stamp(home: Path) -> tuple:
+    """Changes when either file the model list is read from is rewritten."""
+    def mtime(name: str) -> int:
+        try:
+            return (home / name).stat().st_mtime_ns
+        except OSError:
+            return 0
+    return mtime("models_cache.json"), mtime("config.toml")
+
+
 def available_models(home: Path | None = None) -> tuple[str, ...]:
     """Models the signed-in account offers, the configured default first.
 
     Read from Codex's own catalogue (models_cache.json) so the chip cycles
     through exactly what `codex` itself would offer, rather than a list that
     goes stale here. "default" means "pass no -m and let codex decide". Cached
-    for the daemon's life: the catalogue changes on the scale of releases, and
-    this is asked on every state push.
+    until Codex rewrites either file, because this is asked on every state push.
     """
-    return _available(str(home or codex_home()))
+    home = home or codex_home()
+    return _available(str(home), _stamp(home))
 
 
 def _entry(model: str, home: Path) -> dict:
@@ -123,6 +133,39 @@ def context_window(model: str, home: Path | None = None) -> int:
     window = int(entry.get("context_window") or 0)
     percent = int(entry.get("effective_context_window_percent") or 100)
     return window * percent // 100
+
+
+#: How far back in a rollout the last token count can be.
+_ROLLOUT_TAIL = 512 * 1024
+
+
+def last_usage(thread_id: str, home: Path | None = None) -> tuple[int, int]:
+    """(tokens in the latest request, context window) from the thread's rollout.
+
+    `turn.completed` only carries the thread's running total, which passes the
+    window size after a few turns. The rollout records each request on its own.
+    (0, 0) when there is nothing to read.
+    """
+    if not thread_id:
+        return 0, 0
+    sessions = (home or codex_home()) / "sessions"
+    try:
+        path = next(sessions.rglob(f"rollout-*-{thread_id}.jsonl"))
+        with path.open("rb") as handle:
+            handle.seek(max(0, path.stat().st_size - _ROLLOUT_TAIL))
+            lines = handle.read().split(b"\n")
+    except (OSError, StopIteration):
+        return 0, 0
+    for line in reversed(lines):
+        if b'"token_count"' not in line:
+            continue
+        try:
+            info = json.loads(line)["payload"]["info"]
+            return (int(info["last_token_usage"]["input_tokens"]),
+                    int(info.get("model_context_window") or 0))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return 0, 0
 
 
 def thread_exists(thread_id: str, home: Path | None = None) -> bool:
@@ -374,23 +417,18 @@ class CodexEngine:
     def _result_raw(self, event: dict) -> dict:
         """Shape the result the way Session.record_usage reads Claude's.
 
-        T4: Codex reports cache reads as `cached_input_tokens`, but
-        record_usage only summed Claude's `cache_creation/cache_read` keys —
-        so cached tokens were silently dropped from the ctx meter. Forward
-        them under the Claude-style key.
+        Codex's `cached_input_tokens` is part of `input_tokens`, not on top of
+        it, so only `input_tokens` is forwarded when the rollout is unreadable.
         """
-        usage = event.get("usage") or {}
-
-        def _int(value) -> int:
+        home = self._home or codex_home()
+        used, window = last_usage(self._thread_id, home)
+        if not used:
             try:
-                return int(value or 0)
+                used = int((event.get("usage") or {}).get("input_tokens") or 0)
             except (TypeError, ValueError):
-                return 0
-
-        raw: dict = {"usage": {"input_tokens": _int(usage.get("input_tokens")),
-                               "cache_read_input_tokens": _int(usage.get("cached_input_tokens"))},
-                      "codex": event}
-        if window := context_window(self._model, self._home or codex_home()):
+                used = 0
+        raw: dict = {"usage": {"input_tokens": used}, "codex": event}
+        if window := window or context_window(self._model, home):
             raw["modelUsage"] = {self._model or "default": {"contextWindow": window}}
         return raw
 

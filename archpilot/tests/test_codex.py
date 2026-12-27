@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import os
 import time
 from pathlib import Path
 
@@ -156,6 +157,32 @@ def test_without_a_catalogue_the_configured_model_or_default(tmp_path):
     configured.mkdir()
     (configured / "config.toml").write_text('model = "gpt-z"\n')
     assert codex_engine.available_models(configured) == ("gpt-z",)
+
+
+def test_the_context_meter_reads_the_last_request_from_the_rollout(fake, home):
+    """turn.completed is the thread's running total; the rollout has each call."""
+    binary, work, _calls = fake
+    day = home / "sessions" / "2026" / "12" / "27"
+    day.mkdir(parents=True)
+    count = lambda used: json.dumps({"type": "event_msg", "payload": {  # noqa: E731
+        "type": "token_count", "info": {"last_token_usage": {"input_tokens": used},
+                                        "model_context_window": 258400}}})
+    (day / "rollout-2026-12-27T00-00-00-thread-1.jsonl").write_text(
+        count(17000) + "\n" + count(17804) + "\n" + '{"type":"other"}\n')
+    engine = CodexEngine(cwd=work, mode=modes.ASK, model="gpt-a",
+                         binary=str(binary), home=home)
+    (events,) = run_turns(engine, "ping")
+    session = Session.create(mode="ask", model="gpt-a", engine_name="codex")
+    session.record_usage(events[-1].raw)
+    assert (session.context_used, session.context_total) == (17804, 258400)
+
+
+def test_a_refreshed_catalogue_is_picked_up_without_a_restart(home):
+    assert codex_engine.available_models(home) == ("gpt-b", "gpt-a")
+    (home / "models_cache.json").write_text(json.dumps({"models": [
+        {"slug": "gpt-new", "visibility": "list"}]}))
+    os.utime(home / "models_cache.json", ns=(1, 1))
+    assert codex_engine.available_models(home) == ("gpt-b", "gpt-new")
 
 
 def test_supported_efforts_and_context_window(home):
@@ -440,9 +467,9 @@ def test_the_result_feeds_the_context_meter(fake, home):
     (events,) = run_turns(engine, "ping")
     session = Session.create(mode="ask", model="gpt-a", engine_name="codex")
     session.record_usage(events[-1].raw)
-    # T4: the fake emits input_tokens=1200 + cached_input_tokens=1000; the
-    # meter must count both (cache reads occupy context like fresh input).
-    assert session.context_used == 2200
+    # The fake emits input_tokens=1200 of which cached_input_tokens=1000:
+    # Codex counts cache reads inside the input, so they are not added again.
+    assert session.context_used == 1200
     assert session.context_total == 190000
 
 
