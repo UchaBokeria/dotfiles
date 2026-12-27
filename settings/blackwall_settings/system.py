@@ -108,10 +108,10 @@ def looks(f):
     """The overview: one line per thing to look after."""
     if "updates" in f:
         n = len(f["updates"].get("list", []))
-        yield (f"{n} updates wait" if n else "Everything is up to date"), "Arch, the AUR", [("Open", go("update"))]
+        yield (f"{n} update{'s wait' if n > 1 else ' waits'}" if n else "Everything is up to date"), "Arch, the AUR", [("Open", go("update"))]
     if "health" in f:
         n = len(f["health"])
-        yield (f"{n} things need a look" if n else "Nothing is wrong"), ", ".join(p["what"] for p in f["health"][:3]), \
+        yield (f"{n} thing{'s need' if n > 1 else ' needs'} a look" if n else "Nothing is wrong"), ", ".join(p["what"] for p in f["health"][:3]), \
             [("Open", go("health"))]
     if f.get("saved"):
         yield "Last save of the rice", when(f["saved"][0][0]), [("Open", go("restore"))]
