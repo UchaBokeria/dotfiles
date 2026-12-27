@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from archpilot import paths
+from archpilot import paths, problems
 from archpilot.engine.claude_code import ClaudeCodeEngine
 from archpilot.session import Session, SessionManager
 
@@ -154,3 +154,20 @@ def test_resume_follows_the_transcript(tmp_path, monkeypatch, exists, flag):
         session.transcript.write_text("{}\n")
     asyncio.run(manager.ensure_started(session))
     assert flag in seen[0]
+
+
+# -- failure messages -----------------------------------------------------------
+
+def test_an_unknown_model_is_named_as_such():
+    problem = problems.from_result({
+        "subtype": "success", "is_error": True, "api_error_status": 404,
+        "result": "There's an issue with the selected model (claude-nope). It may "
+                  "not exist or you may not have access to it."})
+    assert problem.kind == problems.MODEL
+
+
+def test_an_error_list_is_shown_instead_of_no_detail():
+    problem = problems.from_result({
+        "subtype": "error_during_execution", "is_error": True,
+        "errors": ["No conversation found with session ID: abc"]})
+    assert "No conversation found" in problem.detail
