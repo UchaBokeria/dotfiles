@@ -19,7 +19,7 @@ hl.config({
 -- GTK 4 starts Vulkan by default, and Vulkan opens every card: each GTK window
 -- woke the RTX for four seconds. Its OpenGL renderer stays on the Radeon. This
 -- is about GTK alone; games and AI choose their card as before.
-hl.env("GSK_RENDERER", "ngl")
+hl.env("GSK_RENDERER", "gl")
 
 -- Three fingers move through windows, four through whole screens. Sideways
 -- scrolls the row inside the workspace and follows the fingers; it never
