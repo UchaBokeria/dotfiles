@@ -241,100 +241,101 @@ window#waybar {
 #custom-swaync.dnd-none { color: @bw_faint; }
 
 /* ---- media -------------------------------------------------------- */
-/* The centre is empty most of the time, so it draws nothing most of the time.
-   The capsule is attached to the player states rather than to the container:
-   with no player, `#mpris` has no text and `#media` is transparent, so the
-   middle of the bar is genuinely empty instead of holding a dark blank pill. */
+/* One capsule: the cover, the title, and under the pointer the three buttons.
+   With nothing playing every module in it is hidden; the group then has no
+   width of its own, so it must not have any padding or the middle of the bar
+   would hold an empty pill. */
 
 #media {
-  background: transparent;
-  box-shadow: none;
+  background: linear-gradient(158deg,
+      @bw_thin_hi 0%,
+      @bw_thin 45%,
+      @bw_thin_lo 100%);
+  box-shadow:
+    inset 0 0 0 1px @bw_rim,
+    inset 0 1px 0 @bw_rim_top;
+  border-radius: 999px;
   margin: 6px 0;
-}
-
-#mpris {
-  background: transparent;
-  box-shadow: none;
-  color: @bw_muted;
   padding: 0;
 }
 
-#mpris.playing,
-#mpris.paused {
-  background: linear-gradient(158deg,
-      @bw_thin_hi 0%,
-      @bw_thin 45%,
-      @bw_thin_lo 100%);
-  /* Rim only, no drop. The outer shadow read as a smudge under each capsule
-     rather than as depth - at this size there is not enough object to cast a
-     convincing one, and the compositor already separates the bar from the
-     wallpaper with blur. The inset hairline is what defines the edge. */
-  box-shadow:
-    inset 0 0 0 1px @bw_rim,
-    inset 0 1px 0 @bw_rim_top;
-  border-radius: 18px;
-  padding: 0 16px;
-  min-height: 30px;
-}
+/* GTK gives everything at least one pixel, and that pixel would show the rim. An
+   invisible module stands before the capsule while something plays; without it
+   the capsule is the first child, and then it is not painted. */
+#custom-media-on { font-size: 1px; margin: 0; padding: 0; min-width: 0; }
+widget:first-child > #media { background: none; box-shadow: none; }
 
-#mpris.playing {
-  color: @bw_fg;
-}
-
-#mpris.paused {
-  color: @bw_muted;
-}
-
-/* The transport controls are a drawer: they slide out from behind the title
-   pill on hover. The glass lives on `#mpris`, so revealed buttons used to land
-   on bare wallpaper in muted grey - outside the box and barely legible.
-
-   They carry the same glass now and join into one segmented control: the ends
-   round outward, the middle stays square, so the three read as an extension of
-   the title pill rather than three loose glyphs. */
-#custom-mpris-prev,
-#custom-mpris-playpause,
-#custom-mpris-next {
-  font-family: "Symbols Nerd Font";
-  background: linear-gradient(158deg,
-      @bw_thin_hi 0%,
-      @bw_thin 45%,
-      @bw_thin_lo 100%);
-  box-shadow:
-    inset 0 0 0 1px @bw_rim,
-    inset 0 1px 0 @bw_rim_top;
-  color: @bw_fg;
-  min-width: 30px;
-  min-height: 30px;
+/* Its space is part of the picture, see round_cover in blackwall-media. */
+#image.cover {
   margin: 0;
   padding: 0;
+}
+
+/* The line at the bottom is how far the song is. The script says it in
+   twentieths (p0 to p20), so nothing is drawn again between two steps. */
+#custom-media {
+  min-height: 40px;
+  margin: 0 18px 0 4px;
+  padding: 0;
+  font-size: 14px;
+  color: @bw_fg;
+  background-image: linear-gradient(@bw_accent, @bw_accent);
+  background-repeat: no-repeat;
+  background-position: 0 34px;
+  background-size: 0 2px;
+  transition: color 200ms cubic-bezier(0.32, 0.72, 0, 1),
+              background-size 600ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+#custom-media.p1 { background-size: 5% 2px; }
+#custom-media.p2 { background-size: 10% 2px; }
+#custom-media.p3 { background-size: 15% 2px; }
+#custom-media.p4 { background-size: 20% 2px; }
+#custom-media.p5 { background-size: 25% 2px; }
+#custom-media.p6 { background-size: 30% 2px; }
+#custom-media.p7 { background-size: 35% 2px; }
+#custom-media.p8 { background-size: 40% 2px; }
+#custom-media.p9 { background-size: 45% 2px; }
+#custom-media.p10 { background-size: 50% 2px; }
+#custom-media.p11 { background-size: 55% 2px; }
+#custom-media.p12 { background-size: 60% 2px; }
+#custom-media.p13 { background-size: 65% 2px; }
+#custom-media.p14 { background-size: 70% 2px; }
+#custom-media.p15 { background-size: 75% 2px; }
+#custom-media.p16 { background-size: 80% 2px; }
+#custom-media.p17 { background-size: 85% 2px; }
+#custom-media.p18 { background-size: 90% 2px; }
+#custom-media.p19 { background-size: 95% 2px; }
+#custom-media.p20 { background-size: 100% 2px; }
+#custom-media.paused { color: @bw_faint; background-image: linear-gradient(@bw_faint, @bw_faint); }
+
+#custom-media-previous,
+#custom-media-play,
+#custom-media-next {
+  font-family: "Symbols Nerd Font";
   font-size: 15px;
+  min-width: 28px;
+  min-height: 28px;
+  margin: 6px 0;
+  padding: 0;
+  border-radius: 999px;
+  color: @bw_muted;
   transition: color 150ms cubic-bezier(0.32, 0.72, 0, 1),
               background-color 150ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Segment ends. The cluster sits to the right of the title pill, so the left
-   edge stays square where it meets it. */
-#custom-mpris-prev {
-  border-radius: 0;
-  margin-left: 4px;
-  border-radius: 18px 0 0 18px;
+#custom-media-previous:hover,
+#custom-media-next:hover {
+  background: @bw_hover;
+  color: @bw_fg;
 }
-#custom-mpris-playpause { border-radius: 0; }
-#custom-mpris-next      { border-radius: 0 18px 18px 0; }
 
-#custom-mpris-prev:hover,
-#custom-mpris-playpause:hover,
-#custom-mpris-next:hover {
+#custom-media-play {
+  margin: 6px 4px;
   background: @bw_accent;
   color: @bw_on_accent;
 }
-
-
-#custom-mpris-playpause {
-  color: @bw_accent;
-  font-size: 19px;
-}
+#custom-media-play:hover { background: @bw_accent_deep; color: @bw_fg; }
+#custom-media-next { margin-right: 7px; }
 
 /* ---- clock -------------------------------------------------------- */
 /* Date and time share one capsule rather than taking two, so the right-hand

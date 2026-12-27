@@ -3,12 +3,15 @@
 
     blackwall-media status              one JSON line; "on" is false when nothing plays
     blackwall-media toggle|next|previous
+    blackwall-media bar                 for waybar: a line whenever something changes
 """
 import hashlib
 import json
 import os
+import select
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -58,8 +61,120 @@ def status() -> dict:
             "artist": artist or player.capitalize(), "art": cover(art) or str(OWN)}
 
 
+# ---- the bar ---------------------------------------------------------------
+# One process tells waybar everything: the title goes to it as a line, the cover
+# and the buttons are small files it reads again on signal 11.
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall/media"
+SIGNAL = "-RTMIN+11"
+
+
+def short(text: str, many: int) -> str:
+    return text if len(text) <= many else text[:many - 1].rstrip(" ,.-(&") + "…"
+
+
+def markup(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def round_cover(art: str) -> str:
+    """The cover as a circle, with the space around it that the capsule needs.
+
+    waybar draws pictures square, and a margin in the stylesheet would stay
+    visible as an empty sliver when nothing plays."""
+    kept = CACHE / "round" / (hashlib.sha1(f"6{art}{os.path.getmtime(art)}".encode()).hexdigest() + ".png")
+    if not kept.exists():
+        import cairo
+        import gi
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import Gdk, GdkPixbuf
+        size, edge = 112, 24          # 28 and 6 pixels, at four times the size
+        found = GdkPixbuf.Pixbuf.new_from_file(art)
+        by = size / min(found.get_width(), found.get_height())
+        found = found.scale_simple(max(size, round(found.get_width() * by)), max(size, round(found.get_height() * by)), GdkPixbuf.InterpType.BILINEAR)
+        sheet = cairo.ImageSurface(cairo.FORMAT_ARGB32, size + 2 * edge, size + 2 * edge)
+        pen = cairo.Context(sheet)
+        pen.translate(edge, edge)
+        pen.arc(size / 2, size / 2, size / 2, 0, 6.2832)
+        pen.clip()
+        Gdk.cairo_set_source_pixbuf(pen, found, (size - found.get_width()) / 2, (size - found.get_height()) / 2)
+        pen.paint()
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        for old in sorted(kept.parent.iterdir(), key=lambda f: f.stat().st_mtime)[:-40]:
+            old.unlink(missing_ok=True)
+        sheet.write_to_png(str(kept))
+    return str(kept)
+
+
+def bar_line(now: dict, part: int) -> dict:
+    if not now["on"]:
+        return {"text": "", "class": "none", "tooltip": ""}
+    title, artist = markup(short(now["title"], 34)), markup(short(now["artist"], 24))
+    return {"text": f'<span weight="600">{title}</span>  <span alpha="{68 if now["playing"] else 40}%">{artist}</span>',
+            "class": ["playing" if now["playing"] else "paused", f"p{part}"],
+            "tooltip": f"{markup(now['title'])}\n{markup(now['artist'])}\nClick: go to {markup(now['player'].capitalize())}"}
+
+
+def buttons(now: dict) -> dict[str, str]:
+    signs = {"previous": "󰒮", "play": "󰏤" if now["playing"] else "󰐊", "next": "󰒭",
+             "on": "\u200b"}        # nothing to see: the stylesheet asks whether it is there
+    return {name: json.dumps({"text": sign if now["on"] else "", "class": "playing" if now["playing"] else "paused"}, ensure_ascii=False)
+            for name, sign in signs.items()}
+
+
+def progress(player: str) -> tuple[int, float]:
+    """How far, in twentieths, and the seconds until the next one."""
+    at, _, length = ask("-p", player, "metadata", "--format", "{{position}}\t{{mpris:length}}").partition("\t")
+    try:
+        at, length = float(at), float(length)
+    except ValueError:
+        return 0, 30
+    if length <= 0:         # a live stream
+        return 0, 30
+    step = length / 20
+    return min(20, int(at / step)), min(30, max(1, (step - at % step) / 1e6 + 0.1))
+
+
+def bar() -> int:
+    RUN.mkdir(parents=True, exist_ok=True)
+    listen = subprocess.Popen(["playerctl", "-a", "-F", "metadata", "--format", "{{status}}{{title}}{{artist}}{{mpris:artUrl}}"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    told, kept = None, None
+    try:
+        while listen.poll() is None:
+            now = status()
+            part, wait = progress(now["player"]) if now["on"] else (0, None)
+            files = buttons(now)
+            try:
+                files["cover"] = round_cover(now["art"]) if now["on"] else "-"      # waybar keeps the old one for an empty answer
+            except Exception:       # a broken picture must not take the title with it
+                files["cover"] = "-"
+            if files != kept:
+                for name, text in files.items():
+                    half = RUN / f".{name}"
+                    half.write_text(text + "\n")
+                    half.replace(RUN / name)
+                kept = files
+                subprocess.run(["pkill", SIGNAL, "-x", "waybar"], check=False)
+            line = json.dumps(bar_line(now, part), ensure_ascii=False)
+            if line != told:
+                print(line, flush=True)
+                told = line
+            if select.select([listen.stdout], [], [], wait if now["playing"] else None)[0]:
+                time.sleep(0.15)        # a new song changes several things at once
+                if not os.read(listen.stdout.fileno(), 65536):
+                    break
+    except BrokenPipeError:
+        pass
+    finally:
+        listen.terminate()
+    return 0
+
+
 def main() -> int:
     what = (sys.argv[1:] or ["status"])[0]
+    if what == "bar":
+        return bar()
     if what in ("toggle", "next", "previous"):
         player = status()["player"]
         if player:
