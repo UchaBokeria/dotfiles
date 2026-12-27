@@ -95,7 +95,7 @@ def dispatch(*args: str) -> None:
 
 
 def _lua_escape_class(cls: str) -> str:
-    """Escape a window class for embedding in a Lua pattern string.
+    r"""Escape a window class for embedding in a Lua pattern string.
 
     The expression passes through TWO parsers: the Lua string literal
     (where `\\` is a literal backslash) and then the Lua pattern matcher
