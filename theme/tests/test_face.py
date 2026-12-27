@@ -15,6 +15,7 @@ enabled = true
 stamp_rules =
 \tnod\t\t5s\t\tfailsafe     min_distance=12
 """
+LOCK = "# hyprlock\n\nauth        include     login\n"
 POLKIT = "#%PAM-1.0\n\nauth       include      system-auth\naccount    include      system-auth\n"
 
 
@@ -30,6 +31,7 @@ def files(tmp):
     (tmp / "etc").mkdir()
     (tmp / "lib").mkdir()
     (tmp / "etc/sudo").write_text(SUDO)
+    (tmp / "etc/hyprlock").write_text(LOCK)
     (tmp / "lib/polkit-1").write_text(POLKIT)
     (tmp / "config.ini").write_text(HOWDY)
     (tmp / "models").mkdir()
@@ -40,7 +42,7 @@ def files(tmp):
 def test_on_puts_the_face_first_and_keeps_the_password(tmp_path):
     files(tmp_path)
     assert run(tmp_path, "on").returncode == 0
-    for name, before in (("sudo", SUDO), ("polkit-1", POLKIT)):
+    for name, before in (("sudo", SUDO), ("hyprlock", LOCK)):
         text = (tmp_path / "etc" / name).read_text()
         rules = [l for l in text.splitlines() if l and not l.startswith("#")]
         kept = [l for l in before.splitlines() if l and not l.startswith("#")]
@@ -50,7 +52,8 @@ def test_on_puts_the_face_first_and_keeps_the_password(tmp_path):
             assert "[success=ignore default=1]" in rules[0]
             assert "[success=done default=ignore]" in rules[1] and rules[1].endswith("face-confirm")
         assert len(rules) == len(kept) + (2 if name == "sudo" else 1)
-        assert text.startswith("#%PAM-1.0")
+        assert text.splitlines()[0] == before.splitlines()[0]
+    assert not (tmp_path / "etc/polkit-1").exists()
     assert run(tmp_path, "status").stdout == "on\n"
 
 
@@ -60,7 +63,7 @@ def test_twice_on_is_one_line_and_off_restores(tmp_path):
     assert (tmp_path / "etc/sudo").read_text().count("pam_howdy") == 1
     assert run(tmp_path, "off").returncode == 0
     assert (tmp_path / "etc/sudo").read_text() == SUDO
-    assert (tmp_path / "etc/polkit-1").read_text() == POLKIT
+    assert (tmp_path / "etc/hyprlock").read_text() == LOCK
     assert run(tmp_path, "status").stdout == "off\n"
 
 
@@ -77,3 +80,23 @@ def test_stays_off_when_a_safeguard_is_missing(tmp_path):
     (tmp_path / "models/me.dat").unlink()
     assert run(tmp_path, "on").returncode == 1
     assert run(tmp_path, "status").stdout == "off\n"
+
+
+def test_an_older_line_without_the_window_is_replaced(tmp_path):
+    files(tmp_path)
+    (tmp_path / "etc/sudo").write_text(SUDO.replace("auth\t", "auth sufficient pam_howdy.so\nauth\t", 1))
+    assert run(tmp_path, "on").returncode == 0
+    text = (tmp_path / "etc/sudo").read_text()
+    assert "sufficient" not in text and text.count("pam_howdy") == text.count("face-confirm") == 1
+
+
+def test_the_command_is_shown_whole_or_not_at_all(monkeypatch):
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader("face_confirm", str(SCRIPT.parent / "root/blackwall-face-confirm"))
+    c = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(c)
+    for parts, shown in (([b"harmless", b"sh", b"-c", b"rm x\n  y"], "sudo sh -c 'rm x\u2423  y'"),
+                         ([b"sudo", b"a" * 700], "")):
+        monkeypatch.setattr(c.Path, "read_bytes", lambda self, parts=parts: b"\0".join(parts) + b"\0")
+        assert c.command_of(1) == shown

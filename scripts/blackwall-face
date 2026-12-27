@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# blackwall-face - your face instead of the password: sudo, the password window
-# and the lock screen. The password keeps working everywhere.
+# blackwall-face - your face instead of the password, for sudo and the lock
+# screen. The password keeps working everywhere.
 #
 #   blackwall-face setup     learn your face, then switch it on
 #   blackwall-face add       learn it once more (glasses, other light)
@@ -22,12 +22,13 @@ ROOT="${BLACKWALL_FACE_ROOT-sudo}"
 CONFIRM="${BLACKWALL_FACE_CONFIRM:-/usr/local/lib/blackwall/face-confirm}"
 MODELS="${BLACKWALL_HOWDY_MODELS:-/etc/howdy/models}"
 HERE="$(dirname "$(readlink -f "$0")")"
-# The password window and the lock screen are themselves the question, and both
-# can be cancelled. sudo has no window, so there the face only counts together
-# with Allow (root/blackwall-face-confirm); without it the password is asked.
+# At the lock screen a nod is the whole question. For sudo the face only counts
+# together with Allow (root/blackwall-face-confirm); without it the password is
+# asked. Password windows of other programs (polkit) stay with the password:
+# their helper is boxed in too tightly to show what is being allowed.
 PLAIN='auth       sufficient   pam_howdy.so'
 ASKED='auth       [success=ignore default=1]   pam_howdy.so\nauth       [success=done default=ignore]   pam_exec.so quiet '"$CONFIRM"
-SERVICES=(sudo polkit-1 hyprlock)
+SERVICES=(sudo hyprlock)
 
 die() { echo "blackwall-face: $*" >&2; exit 1; }
 
@@ -83,12 +84,12 @@ sys.exit("howdy is not set up safely, missing: " + ", ".join(wrong) if wrong els
 switch_on() {
     local s line
     checked || die "not switched on"
+    switch_off                              # an older version wrote other lines
     for s in "${SERVICES[@]}"; do
         if [[ ! -e "$PAM_DIR/$s" ]]; then
             [[ -e "$PAM_VENDOR/$s" ]] || continue
             $ROOT install -m 644 "$PAM_VENDOR/$s" "$PAM_DIR/$s"
         fi
-        grep -q 'pam_howdy\.so' "$PAM_DIR/$s" && continue
         line="$PLAIN"
         [[ "$s" == sudo ]] && line="$ASKED"
         # First rule of the file, below the "#%PAM-1.0" line.
@@ -98,7 +99,7 @@ switch_on() {
 
 switch_off() {
     local s
-    for s in "${SERVICES[@]}"; do
+    for s in "${SERVICES[@]}" polkit-1; do
         [[ -e "$PAM_DIR/$s" ]] && $ROOT sed -i -e '/pam_howdy\.so/d' -e '/face-confirm/d' "$PAM_DIR/$s"
     done
     return 0

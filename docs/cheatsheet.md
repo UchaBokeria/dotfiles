@@ -940,9 +940,9 @@ blackwall-face add              # learn it again, with glasses or other light
 blackwall-face off              # password only; "forget" also deletes the face
 ```
 
-For `sudo`, the password window and the lock screen, on a machine with an
+For `sudo` and the lock screen, on a machine with an
 infrared camera. Look at it and nod. For `sudo` a window then shows the command
-with Allow and Cancel, so no program becomes root just because you sit there.
+with Allow (click it) and Cancel, so no program becomes root just because you sit there.
 The password always works too; over ssh, with the lid closed and for the disk
 after a restart it is the only way.
 

@@ -3,7 +3,8 @@
 
 pam_exec runs this as root, after pam_howdy (see scripts/blackwall-face). It
 shows the exact command on the screen of the person who was recognised, with
-Allow and Cancel. Anything but a press on Allow is a no: Cancel, Escape, half a
+Allow and Cancel. A program running as that person could press Allow by itself;
+what it cannot do is nod at the infrared camera, and that comes first. Anything but a press on Allow is a no: Cancel, Escape, half a
 minute without an answer, a locked screen, or no screen at all. After a no,
 sudo asks for the password as usual.
 
@@ -13,21 +14,26 @@ is this same file, run as the person, so nothing in a home folder decides.
 import json
 import os
 import pwd
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 WAIT = 30
+LONGEST = 600
 
 
 def command_of(pid: int) -> str:
-    """What sudo was asked to run, as one printable line."""
+    """What sudo was asked to run, quoted so that nothing hides in a blank.
+
+    Empty when it is too long to be shown whole: then the password decides."""
     try:
         parts = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")[:-1]
     except OSError:
         return ""
-    text = " ".join(p.decode(errors="replace") for p in parts)
-    return "".join(c if c.isprintable() else "\u2423" for c in text)
+    text = shlex.join(["sudo"] + [p.decode(errors="replace") for p in parts[1:]])
+    text = "".join(c if c.isprintable() else "\u2423" for c in text)
+    return text if len(text) <= LONGEST else ""
 
 
 def screen_of(uid: int) -> dict | None:
@@ -130,7 +136,7 @@ button.go:disabled {{ opacity: .45; }}
         head.append(words)
         page.append(head)
         # set_label, never markup: the text comes from whoever ran sudo.
-        page.append(Gtk.Label(label=command[:600] + (" \u2026 (cut)" if len(command) > 600 else ""), css_classes=["command"],
+        page.append(Gtk.Label(label=command, css_classes=["command"],
                               xalign=0, wrap=True, wrap_mode=2, max_width_chars=52, use_markup=False))
         foot = Gtk.Box(spacing=8, halign=Gtk.Align.END)
         no = Gtk.Button(label="Cancel")
@@ -157,8 +163,9 @@ button.go:disabled {{ opacity: .45; }}
             return left[0] >= 0
         tick()
         GLib.timeout_add_seconds(1, tick)
-        # A key being typed as the window appears must not answer it.
-        GLib.timeout_add(900, lambda: go.set_sensitive(True) or go.grab_focus() and False)
+        # Allow takes a click, or Tab and Enter. The focus stays on Cancel, so
+        # whatever was being typed as the window appeared can only say no.
+        GLib.timeout_add(900, lambda: go.set_sensitive(True))
         no.grab_focus()
         win.present()
     app.connect("activate", start)
