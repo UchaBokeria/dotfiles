@@ -932,6 +932,18 @@ hold everything.
 | speaker | audio devices and per-app volume |
 | arch | control centre |
 
+### Face instead of the password
+
+```sh
+blackwall-face setup            # learn your face, then switch it on
+blackwall-face add              # learn it again, with glasses or other light
+blackwall-face off              # password only; "forget" also deletes the face
+```
+
+For `sudo` and the password window, on a machine with an infrared camera. Look
+and nod: without the nod any program could become root while you sit there. The
+password always works too, and over ssh or with the lid closed it is the only way.
+
 ### Network
 
 Every row is a control, not a readout.
