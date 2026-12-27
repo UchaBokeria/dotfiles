@@ -3,6 +3,8 @@
 #
 #   blackwall-glass install   build the release that matches the running
 #                             Hyprland, install it and load it
+#   blackwall-glass keep      rebuild only if a system update made it necessary
+#                             (runs by itself after pacman and at login)
 #   blackwall-glass status    what is built, installed and loaded
 #   blackwall-glass off       unload it for this session (plain blur again)
 #   blackwall-glass on        load it again, config and all
@@ -22,8 +24,28 @@ REPO="https://github.com/hyprnux/hyprglass"
 SRC="${BLACKWALL_GLASS_SRC:-$HOME/.local/src/hyprglass}"
 SO="$HOME/.local/share/blackwall/hyprglass/hyprglass.so"
 
+STAMP="$SO.built-for"
+
+running_version() {
+    hyprctl version -j 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag"].lstrip("v"))' 2>/dev/null
+}
+
+# The Hyprland on disk, not the one running: after a system update the two
+# differ until the next login, and the headers here belong to the new one.
 hypr_version() {
-    hyprctl version -j | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag"].lstrip("v"))'
+    local v
+    if v=$(pacman -Q hyprland 2>/dev/null); then v=${v#* }; echo "${v%-*}"; else running_version; fi
+}
+
+# Everything the plugin is compiled against. Any change here means a rebuild.
+built_against() { pacman -Q hyprland aquamarine hyprutils hyprlang hyprgraphics hyprcursor 2>/dev/null; }
+
+paused() { hyprctl plugin list 2>/dev/null | grep -A4 '^Plugin hyprglass' | grep -q 'Paused ('; }
+
+stale() {
+    [[ -f "$SO" ]] || return 1
+    ldd "$SO" 2>/dev/null | grep -q 'not found' && return 0
+    if [[ -f "$STAMP" ]]; then [[ "$(built_against)" != "$(cat "$STAMP")" ]]; else paused; fi
 }
 
 loaded() { hyprctl plugin list 2>/dev/null | grep -q '^Plugin hyprglass'; }
@@ -34,6 +56,13 @@ loaded() { hyprctl plugin list 2>/dev/null | grep -q '^Plugin hyprglass'; }
 # release that follows it.
 pick_tag() {
     local want="$1" tag
+    # Stay on the release already in use while it still fits. A newer one draws
+    # a little differently, and a repair must not change how the desktop looks.
+    tag="$(git -C "$SRC" describe --tags --exact-match 2>/dev/null)" || tag=""
+    if [[ -n $tag && "$(git -C "$SRC" show "$tag:.hyprland-version" 2>/dev/null)" == "$want" ]]; then
+        echo "$tag"
+        return 0
+    fi
     for tag in $(git -C "$SRC" tag --sort=-v:refname); do
         if [[ "$(git -C "$SRC" show "$tag:.hyprland-version" 2>/dev/null)" == "$want" ]]; then
             echo "$tag"
@@ -47,7 +76,8 @@ cmd_install() {
     local want tag
     want="$(hypr_version)"
     if [[ -d "$SRC/.git" ]]; then
-        git -C "$SRC" fetch -q --tags origin
+        # Offline is fine when a fitting release is already here.
+        git -C "$SRC" fetch -q --tags origin 2>/dev/null || true
     else
         git clone -q "$REPO" "$SRC"
     fi
@@ -75,9 +105,38 @@ cmd_install() {
     # keeps the inode it mapped, so replacing it in place is safe.
     install -Dm755 "$SRC/hyprglass.so" "$SO.new"
     mv -f "$SO.new" "$SO"
+    built_against > "$STAMP"
     echo "hyprglass $tag, built for Hyprland $want -> $SO"
+    if [[ "$(running_version)" != "$want" ]]; then
+        echo "Hyprland $want starts at the next login, and the glass with it"
+        return 0
+    fi
     loaded && hyprctl plugin unload "$SO" >/dev/null
     cmd_on
+}
+
+say_so() { notify-send -a "liquid glass" "$@" 2>/dev/null || true; }
+
+cmd_keep() {
+    # pacman replaces the files one by one: wait until it is done.
+    local _
+    for _ in $(seq 1 360); do [[ -e /var/lib/pacman/db.lck ]] || break; sleep 5; done
+    exec 8>"${XDG_RUNTIME_DIR:-/tmp}/blackwall-glass.lock"
+    flock -n 8 || return 0
+    if ! stale; then
+        [[ -f "$SO" && ! -f "$STAMP" ]] && built_against > "$STAMP"
+        return 0
+    fi
+    # At login the network can be a minute behind.
+    for _ in 1 2 3 4 5; do
+        if ( cmd_install ) 8>&-; then
+            say_so "Glass rebuilt" "Hyprland was updated; the glass was rebuilt to match."
+            return 0
+        fi
+        sleep 60
+    done
+    say_so -u critical "Glass could not be rebuilt" "Plain blur is shown until this works: blackwall-glass install"
+    return 1
 }
 
 cmd_on() {
@@ -112,14 +171,17 @@ cmd_status() {
     else
         echo "installed  no - run: blackwall-glass install"
     fi
-    if loaded; then echo "loaded     yes"; else echo "loaded     no"; fi
+    if paused; then echo "loaded     paused, draws nothing - run: blackwall-glass install"
+    elif loaded; then echo "loaded     yes"; else echo "loaded     no"; fi
+    if stale; then echo "fits       no, it is rebuilt after an update - or run: blackwall-glass install"; fi
 }
 
 case "${1:-status}" in
     install) cmd_install ;;
+    keep)    cmd_keep ;;
     on)      cmd_on ;;
     off)     cmd_off ;;
     status)  cmd_status ;;
-    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
-    *) echo "usage: blackwall-glass install|status|on|off" >&2; exit 2 ;;
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "usage: blackwall-glass install|keep|status|on|off" >&2; exit 2 ;;
 esac

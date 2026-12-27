@@ -446,7 +446,7 @@ blackwall-glass off        # plain blur for this session (back at the next reloa
 blackwall-glass on         # load it again, config and all
 ```
 
-Run `blackwall-glass install` again after every Hyprland update. A plugin has
+The plugin is rebuilt by itself after a Hyprland update. A plugin has
 to be built against the exact compositor it runs in, and a mismatch is the
 first thing that goes wrong with one.
 
@@ -492,12 +492,12 @@ Hyprland as `0.56.2-3` — **the version string did not change**, so nothing
 that compares versions noticed. The running compositor kept the old library in
 memory, and the glass disappeared at the next reboot, three days later.
 
-It fixes itself now: at login, `blackwall-autostart` checks the plugin with
-`ldd`, and if it links a library that is gone it rebuilds it in the background
-and says so in a notification. By hand it is `blackwall-glass install`, which
-starts from `make clean` — a plain `make` saw an unchanged source tree and
-reinstalled the stale object. `blackwall-autostart --status` reports
-`glass plugin links cleanly` or `STALE`.
+It fixes itself now: `blackwall-glass.path` notices the update and runs
+`blackwall-glass keep`, which rebuilds the plugin right away, so the next login
+already has one that fits. Login checks again in case that did not happen. It
+stays on the same plugin release while that release fits, because a newer one
+draws a little differently. By hand it is `blackwall-glass install`, and
+`blackwall-glass status` says whether the plugin fits.
 
 ### If the glass stops working (a trap)
 
