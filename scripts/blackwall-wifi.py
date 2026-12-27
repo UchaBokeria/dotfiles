@@ -6,6 +6,7 @@ colon-separated octets, so a naive split shreds it. With escaping left on
 splits around.
 """
 import re
+import shlex
 import subprocess
 import sys
 import json
@@ -82,6 +83,9 @@ def main() -> int:
         mhz = int(re.sub(r"\D", "", freq) or 0)
         out.append({
             "ssid": ssid,
+            # Quoted for a shell. Anyone nearby chooses a network's name, and the
+            # panels put it into the command of a click.
+            "arg": shlex.quote(ssid),
             "active": inuse.strip() == "*",
             "signal": int(signal) if signal.isdigit() else 0,
             "secure": label != "open",

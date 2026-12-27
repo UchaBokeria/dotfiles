@@ -88,7 +88,7 @@ gridview > child:selected .line {{ background: {t.accent_lo.css}; box-shadow: in
 gridview > child:selected .tile {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .fresh {{ animation: rise 340ms {EASE} both; }}
 {"".join(f".late{n} {{ animation-delay: {n * 22}ms; }}" for n in range(14))}
-.name {{ font-weight: 500; }}
+.name {{ font-weight: 500; color: {t.fg.css}; }}
 .tile .name {{ font-size: {t.size(14)}; }}
 .sub {{ font-size: {t.size(12)}; color: {t.muted.css}; }}
 .shot {{ border-radius: 16px; background: {t.sunken.css}; }}

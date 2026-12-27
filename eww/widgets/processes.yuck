@@ -31,9 +31,9 @@
     (label :class "proc-number num ${one.mem > 2000 ? "much" : ""}" :width 66 :xalign 1 :text {one.mem >= 1000 ? "${round(one.mem / 1000, 1)} GB" : "${one.mem} MB"})
     (box :orientation "h" :space-evenly false :spacing 5 :width 72 :halign "end" :valign "center"
       (for act in {!one.mine ? [] : proc_arm == one.name
-                   ? [{"icon": "󰄬", "tip": "Yes, end it", "do": "~/.config/.dotfiles/blackwall/scripts/blackwall-power end '${one.name}' & eww update proc_arm='' &", "danger": true},
+                   ? [{"icon": "󰄬", "tip": "Yes, end it", "do": "~/.config/.dotfiles/blackwall/scripts/blackwall-power end ${one.arg} & eww update proc_arm='' &", "danger": true},
                       {"icon": "󰅖", "tip": "Leave it running", "do": "eww update proc_arm=''", "danger": false}]
-                   : [{"icon": "󰅖", "tip": "End this program", "do": "eww update proc_arm='${one.name}'", "danger": false}]}
+                   : [{"icon": "󰅖", "tip": "End this program", "do": "eww update proc_arm=${one.arg}", "danger": false}]}
         (round_btn :small true :icon {act.icon} :tip {act.tip} :danger {act.danger} :onclick {act.do})))))
 
 (defwidget processes_page [back]

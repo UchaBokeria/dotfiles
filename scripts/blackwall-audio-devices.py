@@ -11,6 +11,7 @@ choose to send audio).
 """
 import json
 import re
+import shlex
 import sys
 
 WANT = "Audio/Sink" if sys.argv[1] == "sink" else "Audio/Source"
@@ -51,6 +52,9 @@ for obj in json.load(sys.stdin):
         "short": screen[1] if screen else re.sub(r"\s*(Analog|Digital) Stereo.*$", "", said) or said,
         "id": obj["id"],
         "name": name,
+        # Quoted for a shell: a Bluetooth device brings its own name, and the panel
+        # puts it into the command of a click.
+        "arg": shlex.quote(name),
         "desc": props.get("node.description") or name,
         "active": name == DEFAULT,
         # A loopback source hears whatever is playing, not the room. Saying so

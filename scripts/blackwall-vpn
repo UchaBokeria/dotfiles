@@ -24,6 +24,7 @@ one thing you need when you hold four of them.
 import ipaddress
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -266,7 +267,7 @@ def ts_profiles() -> list[dict]:
 
 
 # Every key the panel reads, for the moments Tailscale does not answer.
-TS_EMPTY = {"present": True, "up": False, "logged_out": False, "login_url": "",
+TS_EMPTY = {"present": True, "up": False, "logged_out": False, "login_url": "", "login_arg": "''",
             "host": "", "ip": "", "tailnet": "",
             "peers": 0, "online": 0, "tx": "0B", "rx": "0B", "exit_node": "",
             "dns": False, "routes": False, "profiles": [], "exits": [], "devices": []}
@@ -329,6 +330,7 @@ def tailscale_state() -> dict:
         "up": d.get("BackendState") == "Running",
         "logged_out": d.get("BackendState") == "NeedsLogin",
         "login_url": d.get("AuthURL", ""),
+        "login_arg": shlex.quote(d.get("AuthURL", "")),
         "host": me.get("HostName", ""),
         "ip": (me.get("TailscaleIPs") or [""])[0],
         "tailnet": tailnet,

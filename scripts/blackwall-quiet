@@ -54,6 +54,7 @@ import fcntl
 import json
 import os
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -298,7 +299,7 @@ def as_json() -> None:
             secs = max(0, until - now)
             left = (f"{secs // 3600}h left" if secs >= 3600
                     else f"{max(1, secs // 60)}m left")
-        out.append({"app": v["app"], "state": v["state"], "left": left})
+        out.append({"app": v["app"], "arg": shlex.quote(v["app"]), "state": v["state"], "left": left})
     out.sort(key=lambda a: a["app"].lower())
     print(json.dumps(out))
 
@@ -351,6 +352,8 @@ def apps_json() -> None:
         v = silenced.get(a)
         out.append({
             "app": a,
+            # Quoted for a shell: the panels put it into the command of a click.
+            "arg": shlex.quote(a),
             "silenced": bool(v),
             "state": (v or {}).get("state", ""),
             "glyph": glyph_for(a),

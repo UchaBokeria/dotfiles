@@ -8,6 +8,7 @@
 """
 import json
 import os
+import shlex
 import subprocess
 import sys
 from datetime import datetime
@@ -71,6 +72,8 @@ def main() -> int:
         print(json.dumps([{
             "i": i,
             "app": e.get("app", ""),
+            # Quoted for a shell: the panels put it into the command of a click.
+            "arg": shlex.quote(e.get("app", "")),
             "summary": e.get("summary", ""),
             "body": " ".join((e.get("body") or "").split())[:120],
             "urgency": e.get("urgency", "normal"),

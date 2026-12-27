@@ -32,6 +32,7 @@ import json
 import os
 import re
 import select
+import shlex
 import signal
 import socket
 import subprocess
@@ -634,7 +635,7 @@ def processes() -> dict:
             if read(hw / "name").strip() in ("k10temp", "coretemp", "zenpower") for h in [hw / "temp1_input"]]
     return {"ready": True, "cpu": round(sum(load) / max(1, len(load))), "cores": load, "heat": heat[0] if heat else 0,
             "mem": round(100 * used / memory["MemTotal"]), "used": f"{used / 1e9:.1f}", "total": f"{memory['MemTotal'] / 1e9:.0f}",
-            "many": sum(one["many"] for one in found), "list": shown_users(found)}
+            "many": sum(one["many"] for one in found), "list": [one | {"arg": shlex.quote(one["name"])} for one in shown_users(found)]}
 
 
 def end(title: str) -> bool:

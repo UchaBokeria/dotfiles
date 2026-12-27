@@ -10,9 +10,9 @@
   ;; the saved password, share by QR, copy the MAC, forget the network.
   (box :class "row ${entry.active ? "on" : ""}" :orientation "h" :space-evenly false :spacing 6
     (eventbox :cursor "hand2" :hexpand true
-              :onrightclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-menu '${entry.ssid}' &"
+              :onrightclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-menu ${entry.arg} &"
       (button :class "row-body" :tooltip "${entry.sec_detail} · channel ${entry.chan} · ${entry.bssid}"
-              :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui wifi-connect '${entry.ssid}'"
+              :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui wifi-connect ${entry.arg}"
         (box :orientation "h" :space-evenly false :spacing 12
           (box :class "sign ${entry.active ? "on" : ""}" :valign "center"
             (label :class "sign-icon" :hexpand true :visible {net_busy != "wifi:${entry.ssid}"} :text {entry.glyph})
@@ -24,7 +24,7 @@
                           : entry.saved ? "Saved · ${entry.band}" : "${entry.sec} · ${entry.band}"})))))
     (label :class "cc-about num" :text "${entry.signal}%" :valign "center")
     (round_btn :small true :icon "󰇘" :tip "Password, share by QR code, forget"
-               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-menu '${entry.ssid}' &")))
+               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-menu ${entry.arg} &")))
 
 (defwidget row_act [icon tip onclick ?danger ?busy]
   (eventbox :cursor "hand2" :valign "center"
