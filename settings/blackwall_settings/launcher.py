@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -629,17 +630,31 @@ class Server(Gtk.Application):
             except OSError:
                 pass
             line.close()
-        GLib.idle_add(lambda: self.show(asked, reply) and False)
+        GLib.idle_add(lambda: self.show(asked, reply, line) and False)
 
-    def show(self, asked: dict, reply) -> None:
+    def show(self, asked: dict, reply, line: socket.socket) -> None:
         if self.menu and not self.menu.answered:
             old = self.menu.asked
             self.menu.answer(1)
             # The same key again closes the menu.
             if not asked.get("dmenu") and old.get("layout") == asked.get("layout") and old.get("show") == asked.get("show"):
                 return reply(1, "")
-        self.menu = Menu(self, asked, reply)
-        self.menu.present()
+        menu = self.menu = Menu(self, asked, reply)
+        menu.present()
+        # Nobody left to answer: a menu does not outlive the program that asked.
+        GLib.timeout_add(500, lambda: self.orphan(menu, line))
+
+    @staticmethod
+    def orphan(menu: Menu, line: socket.socket) -> bool:
+        """Looks twice a second while a menu is open, and closes it when its caller is gone."""
+        if menu.answered:
+            return False
+        watch = select.poll()
+        watch.register(line, 0)             # a hang-up is always reported
+        if not watch.poll(0):
+            return True
+        menu.answer(1)
+        return False
 
 
 def main() -> int:
