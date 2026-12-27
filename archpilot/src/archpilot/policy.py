@@ -206,12 +206,14 @@ SUBCOMMAND_ALLOW: dict[str, tuple[tuple[str, ...], ...]] = {
 
 #: Redirect targets, ignoring fd duplications like `2>&1`. The negative
 #: lookbehind on a digit is what keeps `2>` from reading as a write.
-_REDIRECT = re.compile(r"(?<![0-9&])>>?\s*([^\s;|&<>]+)")
+_REDIRECT = re.compile(r">>?([|&]?)\s*([^\s;|&<>()]+)")
 
 # `&` (background) also starts a new command: `ls & rm -rf /tmp/x` runs both.
 # Negative lookarounds keep `&&`, `&>` and `2>`-style redirections intact —
 # those are handled by their own rules, not by splitting.
-_SEPARATORS = re.compile(r"\|\||&&|[;|]|(?<![&|>0-9])&(?![&>])")
+# A newline starts a new command too. One inside quotes splits as well, and the
+# halves then fail to parse, which asks: the safe direction.
+_SEPARATORS = re.compile(r"\|\||&&|[;|\n\r]|(?<![&|>0-9])&(?![&>])")
 
 
 #: Flags that turn an otherwise read-only verb destructive. These never appear
@@ -225,6 +227,8 @@ ARGUMENT_TRAPS: dict[str, frozenset[str]] = {
     "sort": frozenset({"-o", "--output"}),
     "rg": frozenset({"--pre"}),
     "grep": frozenset({"--devices"}),
+    # `--output` writes a file; `--ext-diff` runs the configured program.
+    "git": frozenset({"--output", "--ext-diff"}),
 }
 
 
@@ -310,9 +314,14 @@ def find_redirect_targets(command: str) -> list[str]:
     """
     targets = []
     for match in _REDIRECT.finditer(command):
-        target = match.group(1).strip()
+        target = match.group(2).strip()
+        # `2>&1` and `>&-` move descriptors around; `&>file` writes a file.
+        if match.group(1) == "&" and (target.isdigit() or target == "-"):
+            continue
         if len(target) >= 2 and target[0] == target[-1] and target[0] in ("'", '"'):
             target = target[1:-1]
+        if target in ("/dev/null", "/dev/stdout", "/dev/stderr"):
+            continue
         targets.append(target)
     return targets
 
@@ -345,6 +354,69 @@ def _strip_prefixes(tokens: list[str]) -> list[str]:
     return tokens
 
 
+#: Assignments in front of a command that cannot change what it runs. Others
+#: can: GIT_EXTERNAL_DIFF, PAGER and LD_PRELOAD all name a program.
+HARMLESS_ENV = frozenset({"LANG", "LANGUAGE", "TZ", "TERM", "COLUMNS", "LINES",
+                          "NO_COLOR", "FORCE_COLOR"})
+
+
+def _risky_assignment(tokens: list[str]) -> str:
+    for token in tokens:
+        if token in ("sudo", "doas", "env"):
+            continue
+        if "=" not in token or token.startswith("-"):
+            break
+        name = token.split("=", 1)[0]
+        if name not in HARMLESS_ENV and not name.startswith("LC_"):
+            return name
+    return ""
+
+
+#: A literal Lua value: a quoted string without escapes, a number or a boolean.
+_LUA_VALUE = r"""(?:"[^"\\\n]*"|'[^'\\\n]*'|-?\d+(?:\.\d+)?|true|false)"""
+_LUA_TABLE = (r"\{\s*(?:\w+\s*=\s*" + _LUA_VALUE
+              + r"(?:\s*,\s*\w+\s*=\s*" + _LUA_VALUE + r")*\s*,?\s*)?\}")
+_LUA_DISPATCH = re.compile(
+    r"hl\.dsp\.([a-z_]+(?:\.[a-z_]+)?)\(\s*(?:" + _LUA_VALUE + "|" + _LUA_TABLE + r")?\s*\)")
+#: Dispatchers that start programs or type into other windows.
+_LUA_UNSAFE = re.compile(r"exec|send|pass|global|event")
+
+
+def _safe_dispatch(args: list[str]) -> bool:
+    """True for a dispatch that only moves windows and focus around.
+
+    Under the Lua config the argument is evaluated as Lua, so anything but one
+    literal `hl.dsp.…(…)` call, or the old plain-word form (which Lua cannot
+    run), may execute code.
+    """
+    expression = " ".join(args)
+    if match := _LUA_DISPATCH.fullmatch(expression):
+        return not _LUA_UNSAFE.search(match.group(1))
+    words = expression.split()
+    return (bool(words)
+            and all(re.fullmatch(r"[\w:+.,\-]+", word) for word in words)
+            and not _LUA_UNSAFE.search(words[0]))
+
+
+def _hyprctl_problem(tokens: list[str]) -> str:
+    """Why this hyprctl call needs approval, or "" if it is harmless."""
+    args = tokens[1:]
+    while args and args[0].startswith("-"):
+        flag = args.pop(0)
+        if flag == "--batch":
+            return "hyprctl --batch can run anything"
+        if flag in ("-i", "--instance") and args:
+            args.pop(0)
+    command = args[0] if args else ""
+    if command in ("eval", "repl"):
+        return f"hyprctl {command} runs arbitrary Lua"
+    if command in ("plugin", "keyword") and args[1:2] != ["list"]:
+        return f"hyprctl {command} can load code or bind commands"
+    if command == "dispatch" and not _safe_dispatch(args[1:]):
+        return "this hyprctl dispatch can run a program"
+    return ""
+
+
 def _pacman_is_reversible(tokens: list[str]) -> bool:
     """Install and query are reversible; remove is not.
 
@@ -363,12 +435,17 @@ def _segment_is_reversible(segment: str) -> tuple[bool, str]:
         tokens = shlex.split(segment)
     except ValueError as exc:
         return False, f"could not parse the command safely ({exc})"
+    if name := _risky_assignment(tokens):
+        return False, f"setting {name} can change which program runs"
     tokens = _strip_prefixes(tokens)
     if not tokens:
         return True, "empty segment"
 
     verb = Path(tokens[0]).name
     words = [t for t in tokens[1:] if not t.startswith("-")]
+
+    if verb == "hyprctl" and (problem := _hyprctl_problem(tokens)):
+        return False, problem
 
     if verb == "git" and (flag := _git_has_destructive_flag(tokens)) is not None:
         return False, f"git {flag} deletes or rewrites refs"
@@ -437,7 +514,8 @@ def classify_bash(command: str, cwd: str) -> tuple[Verdict, str]:
     the lesson from the hook probes, where every accidental path failed open.
     """
     # Command substitution hides a whole second command from this analysis.
-    if "$(" in command or "`" in command:
+    command = command.replace("\\\n", "")      # a continued line is one line
+    if any(mark in command for mark in ("$(", "`", "<(", ">(")):
         return Verdict.ASK, "command substitution hides what would actually run"
 
     for target in find_redirect_targets(command):
