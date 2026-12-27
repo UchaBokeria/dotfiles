@@ -113,8 +113,18 @@ def remote_of(window):
     return None
 
 
+def check_shareable(path):
+    """Any program can put a file reference on the clipboard, so a paste must
+    never be able to send keys or logins away. Those live in hidden folders."""
+    real = path.resolve()
+    if any(part.startswith(".") for part in (*path.parts, *real.parts)):
+        raise Problem(f"{path.name} is hidden or in a hidden folder, so it is not sent")
+    if not str(path).isprintable():
+        raise Problem("that file name has control characters")
+
+
 def clipboard():
-    """('text', str) or ('files', [(name, bytes or Path)])."""
+    """('text', None) or ('files', [(name, bytes or Path)])."""
     types = out("wl-paste", "--list-types").split()
     stamp = time.strftime("%Y%m%d-%H%M%S")
     if "text/uri-list" in types:
@@ -123,6 +133,7 @@ def clipboard():
             if uri.startswith("file://"):
                 path = Path(urllib.parse.unquote(uri.strip()[7:]))
                 if path.is_file():
+                    check_shareable(path)
                     name = re.sub(r"[^A-Za-z0-9._-]", "_", path.name)[-80:]
                     files.append((f"{stamp}-{len(files) + 1}-{name}", path))
         if files:
@@ -133,7 +144,7 @@ def clipboard():
             if not data:
                 raise Problem("the clipboard image is empty")
             return "files", [(f"{stamp}-clipboard.{SUFFIX[mime]}", data)]
-    return "text", out("wl-paste", "--no-newline")
+    return "text", None
 
 
 def deliver(files, remote):
@@ -157,7 +168,9 @@ def deliver(files, remote):
                   f'find "$HOME/{FOLDER}" -type f -mtime +{KEEP_DAYS} -delete')
         r = subprocess.run(["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", *remote,
                             "sh -c " + shlex.quote(script)], input=data, capture_output=True, timeout=300)
-        found = re.search(rb"^PATH=(.+)$", r.stdout, re.M)
+        # The answer is typed into a terminal: accept the expected path only.
+        found = re.search(rb"^PATH=(/[A-Za-z0-9._/@+-]*/%s/%s)$" % (FOLDER.encode(), re.escape(name).encode()),
+                          r.stdout, re.M)
         if not found:
             last = (r.stderr.decode(errors="replace").strip().splitlines() or ["no answer"])[-1]
             raise Problem(f"upload to {remote[-1]} failed: {last}")
@@ -174,18 +187,19 @@ def main():
         raise Problem("no terminal in use")
 
     kind, content = clipboard()
-    remote = None
-    if kind == "files":
-        remote = remote_of(window)
-        content = " ".join(deliver(content, remote))
-    if not content:
+    match = ["--match", f"id:{window['id']}"]
+    if kind == "text":
+        # kitty's own paste, with its checks for control characters
+        subprocess.run(["kitten", "@", "--to", socket, "action", *match, "paste_from_clipboard"], check=False)
         return
+    remote = remote_of(window)
+    content = " ".join(deliver(content, remote))
     r = subprocess.run(["kitten", "@", "--to", socket, "send-text", "--bracketed-paste=auto",
-                        "--match", f"id:{window['id']}", "--stdin"], input=content.encode(), capture_output=True)
+                        *match, "--stdin"], input=content.encode(), capture_output=True)
     if r.returncode:
-        raise Problem(f"that terminal is gone; the file is at {content}" if kind == "files" else "that terminal is gone")
+        raise Problem(f"that terminal is gone; the file is at {content}")
     if remote:
-        notify(f"Sent to {remote[-1]}")
+        notify(f"Sent to {remote[-1]}: {content}")
 
 
 if __name__ == "__main__":

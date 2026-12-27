@@ -56,3 +56,25 @@ def test_target_is_fixed_before_the_upload(monkeypatch):
     paste.main()
     assert order == ["ls", "upload"]
     assert "id:12" in sent[0][0] and "unix:@mykitty-7" in sent[0][0] and sent[0][1]["input"] == b"/r/a.png"
+
+
+@pytest.mark.parametrize("name", [".ssh/id_ed25519", ".env", "link"])
+def test_hidden_files_are_never_sent(tmp_path, name):
+    (tmp_path / ".ssh").mkdir(); (tmp_path / ".ssh/id_ed25519").write_text("k"); (tmp_path / ".env").write_text("k")
+    (tmp_path / "link").symlink_to(tmp_path / ".ssh/id_ed25519")
+    with pytest.raises(paste.Problem):
+        paste.check_shareable(tmp_path / name)
+    (tmp_path / "photo.png").write_text("x"); paste.check_shareable(tmp_path / "photo.png")
+
+
+@pytest.mark.parametrize("answer, ok", [
+    (b"PATH=/home/u/clipboard/a.png\n", True), (b"motd\nPATH=/home/u/clipboard/a.png\n", True),
+    (b"PATH=/home/u/clipboard/a.png; rm x\n", False), (b"PATH=/tmp/\x1b[201~evil/clipboard/a.png\n", False),
+    (b"PATH=/home/u/clipboard/b.png\n", False)])
+def test_only_the_expected_path_is_typed(monkeypatch, answer, ok):
+    monkeypatch.setattr(paste.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": answer, "stderr": b""}))
+    if ok:
+        assert paste.deliver([("a.png", b"x")], ["h"]) == ["/home/u/clipboard/a.png"]
+    else:
+        with pytest.raises(paste.Problem):
+            paste.deliver([("a.png", b"x")], ["h"])
