@@ -1380,12 +1380,9 @@ would not load anyway.
 
 ### Going back to floating
 
-The rice used to float **every** window via three catch-all rules in
-`windowrules.conf`. That is why a tiling layout looked like it did nothing —
-it had nothing to tile. The two are mutually exclusive. To return:
-
-1. Uncomment the three `^(.*)$` rules in `hypr/configs/windowrules.conf`
-2. Set `layout = dwindle` in `hyprland.conf`
+`SUPER+Y`, or Settings, Windows, Arrange. Windows stand side by side in a row that
+scrolls; the choice is kept in `~/.local/state/blackwall/windows.lua`, and
+`hypr/lua/hardware.lua` reads it.
 
 ---
 

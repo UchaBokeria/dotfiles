@@ -437,8 +437,7 @@ def build(laptop: bool) -> list[Page]:
             ("New windows", [
                 Row("choice", "Arrange", "In a row that scrolls sideways, or floating freely",
                     get=power("windows"), set=tell("power", "windows"),
-                    options=[("scroll", "Row"), ("float", "Float")]) if laptop else
-                Row("info", "Arrange", get=lambda f: "Floating"),
+                    options=[("scroll", "Row"), ("float", "Float")]),
                 Row("slider", "Column width", "Part of the screen a new column takes",
                     opt="scrolling:column_width", lo=0.25, hi=1, step=0.005),
                 Row("switch", "One window fills the screen", opt="scrolling:fullscreen_on_one_column"),
