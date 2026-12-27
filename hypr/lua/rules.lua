@@ -165,6 +165,10 @@ for _, c in ipairs({ "xdg-desktop-portal-gtk", "xdg-desktop-portal-kde", "org\\.
     hl.window_rule({ match = { class = "^(" .. c .. ")$" }, float = true, center = true, size = "1000 750" })
 end
 hl.window_rule({ match = { class = "^(xdg-desktop-portal-hyprland)$" }, float = true, center = true })
+-- "Select what to share", and Hyprland's own questions: above what asked for them.
+for class, size in pairs({ ["hyprland-share-picker"] = "720 520", ["hyprland-dialog"] = false }) do
+    hl.window_rule({ match = { class = "^(" .. class .. ")$" }, float = true, center = true, pin = true, size = size or nil })
+end
 
 -- Unless the windows scroll in a row (hardware.lua), every new one floats,
 -- centred, by request. A tiling layout with nothing to tile arranges nothing,
