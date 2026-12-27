@@ -713,6 +713,23 @@ firmware consumes it and no viewer can forward it.
 ssh -N -L 5901:/run/user/1000/wayvnc.sock scriptkid@HOST   # your uid on HOST
 ```
 
+Between pc and g14 it is one command, or "PC desktop" in the app menu:
+
+```sh
+blackwall-remote pc
+```
+
+It opens full screen and every shortcut works on the other machine. Swipe with four
+fingers to leave it running and come back; `SUPER+SHIFT+Escape` leaves full screen.
+Only the brightness keys stay with the laptop.
+
+## Tailscale without sudo
+
+`tailscale up`, `down`, `login`, `switch` and `set --exit-node=/--accept-dns=/--accept-routes=`
+never ask for a password, on any account. `tailscale switch` alone lists the accounts and
+asks which; part of a name is enough: `tailscale switch comics`. Everything else is the
+normal program.
+
 ## Clone this machine
 
 ```sh

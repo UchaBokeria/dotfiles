@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""`tailscale` without sudo for everyday use, linked as ~/.local/bin/tailscale.
+
+Tailscale's own answer, `set --operator`, is stored per account, so it is lost
+at every switch, and it hands over more than this. up, down, login, switch and
+the exit-node, DNS and route settings go through the network panel's root helper
+instead, which allows exactly those. Everything else goes to the real program.
+
+    tailscale switch              list the accounts, or pick one in a terminal
+    tailscale switch NAME|ID      part of the account or tailnet name is enough
+
+Not in /usr/local/bin: `sudo tailscale` looks there, and root must not run a
+file that lives in a home folder.
+"""
+import os
+import re
+import subprocess
+import sys
+
+REAL = "/usr/bin/tailscale"
+HELPER = "/usr/local/lib/blackwall/net-helper"
+
+
+def helper(*args, capture=False):
+    return subprocess.run(["sudo", "-n", HELPER, *args], text=True, capture_output=capture)
+
+
+def accounts():
+    """[(id, tailnet, account, active)]"""
+    rows = []
+    for line in helper("ts-list", capture=True).stdout.splitlines():
+        f = line.split()
+        if len(f) >= 3 and re.fullmatch(r"[0-9a-f]{4,16}", f[0]):
+            rows.append((f[0], f[1], f[-1].rstrip("*"), f[-1].endswith("*")))
+    return rows
+
+
+def show(rows, numbered=False):
+    for n, (ident, net, account, active) in enumerate(rows, 1):
+        print(f"{f'{n})' if numbered else ''} {ident}  {account:<38} {net}{'   (in use)' if active else ''}".strip())
+
+
+def matching(rows, word):
+    exact = [r for r in rows if word in (r[0], r[1], r[2])]
+    return exact or [r for r in rows if word.lower() in f"{r[1]} {r[2]}".lower()]
+
+
+def switch(word):
+    rows = accounts()
+    if not rows:
+        print("no accounts, or the network helper is not installed", file=sys.stderr)
+        return 1
+    found = matching(rows, word) if word else rows
+    if not found:
+        print(f"no account matches {word!r}:", file=sys.stderr)
+        show(rows)
+        return 1
+    if len(found) > 1:
+        if not sys.stdin.isatty():
+            show(found)
+            return 0 if not word else 1
+        show(found, numbered=True)
+        try:
+            found = [found[int(input("which? ")) - 1]]
+        except (ValueError, IndexError, EOFError, KeyboardInterrupt):
+            return 1
+    done = helper("ts-switch", found[0][0])
+    if done.returncode == 0:
+        print(f"now using {found[0][2]} on {found[0][1]}")
+    return done.returncode
+
+
+def translate(args):
+    """The helper's words for a `tailscale` command, or None to pass it on."""
+    if args in (["up"], ["down"], ["login"]):
+        return [["ts-" + args[0]]]
+    if len(args) < 2 or args[0] != "set":
+        return None
+    words = []
+    for arg in args[1:]:
+        flag, given, value = arg.lstrip("-").partition("=")
+        if flag in ("accept-dns", "accept-routes") and value in ("", "true", "false") and (value or not given):
+            words.append(["ts-dns" if flag == "accept-dns" else "ts-routes", "off" if value == "false" else "on"])
+        elif flag == "exit-node" and given and re.fullmatch(r"[0-9a-fA-F.:]*", value):
+            words.append(["ts-exit", value or "none"])
+        else:
+            return None
+    return words
+
+
+def main(args):
+    if args[:1] == ["switch"] and args[1:] in (["--list"], ["list"]):
+        show(accounts())
+        return 0
+    if args[:1] == ["switch"] and len(args) <= 2 and not (args[1:] and args[1].startswith("-")):
+        return switch(args[1] if args[1:] else "")
+    commands = translate(args)
+    if commands and os.access(HELPER, os.X_OK):
+        return max(helper(*c).returncode for c in commands)
+    os.execv(REAL, ["tailscale", *args])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
