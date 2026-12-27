@@ -20,7 +20,7 @@ hl.config({
 -- scrolls the row inside the workspace and follows the fingers; it never
 -- leaves the workspace. Up and down change workspace.
 if require("hardware").windows == "scroll" then
-    hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move" })
+    hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move", scale = 2.2 })
     hl.gesture({ fingers = 3, direction = "vertical",   action = "workspace" })
 else
     hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
