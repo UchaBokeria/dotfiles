@@ -602,6 +602,8 @@ def build(laptop: bool) -> list[Page]:
             ("Sharing the screen", [
                 Row("switch", "Keep private things private", "Notifications wait in the list, password windows are a black box",
                     get=lambda f: not store.SHARE_ALL.exists(), set=store.hide_private, words="privacy bitwarden record"),
+                Row("button", "Forget who may share again", "Some programs may share the screen again without asking. After this they all ask",
+                    options="Forget", set=lambda _: store.forget_shares(), words="screen share remember permission revoke"),
             ]),
         ], more=note_groups),
         Page("apps", "\U000f003b", "Programs", [

@@ -39,6 +39,8 @@ TARGETS: dict[str, tuple] = {
                 "Hyprland palette, Lua format (0.57+)"),
     "hypr": (hypr.hypr, ROOT / "hypr" / "configs" / "colors.conf",
              "border, shadow and group colours"),
+    "hyprtoolkit": (hypr.toolkit, CONFIG / "hypr" / "hyprtoolkit.conf",
+                    "Hyprland's own windows (what to share, questions)"),
     "waybar": (gtk.waybar, ROOT / "waybar" / "tokens.css",
                "colours for the bar"),
     "wlogout": (gtk.wlogout, ROOT / "wlogout" / "colors" / "tokens.css",

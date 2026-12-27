@@ -671,6 +671,20 @@ def set_night(**change) -> tuple[bool, str]:
 QUIET_FULL = STATE / "quiet-fullscreen"
 
 
+def forget_shares() -> tuple[bool, str]:
+    """Every remembered answer to "Select what to share"."""
+    from gi.repository import Gio, GLib
+    place = ("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore", "org.freedesktop.impl.portal.PermissionStore")
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        for one in bus.call_sync(*place, "List", GLib.Variant("(s)", ("screencast",)), None, 0, 5000, None).unpack()[0]:
+            bus.call_sync(*place, "Delete", GLib.Variant("(ss)", ("screencast", one)), None, 0, 5000, None)
+    except GLib.Error as problem:
+        # Nothing was ever remembered: the table does not exist yet.
+        return ("NotFound" in problem.message, problem.message)
+    return True, ""
+
+
 def quiet_fullscreen(on: bool) -> tuple[bool, str]:
     if on:
         write(QUIET_FULL, "")

@@ -74,3 +74,23 @@ $bw_group_active   = {_rgba(t.accent.alpha(90))}
 $bw_group_inactive = {_rgba(t.fg.alpha(14))}
 $bw_group_locked   = {_rgba(t.warn.alpha(90))}
 """
+
+
+def toolkit(tokens: Tokens) -> str:
+    """The windows Hyprland draws itself: "Select what to share" and its questions."""
+    t = tokens
+    return header("#", "", tokens=tokens) + f"""
+background = {_rgb(t.bg)}
+base = {_rgb(t.raised_lo.over(t.bg))}
+alternate_base = {_rgb(t.raised_hi.over(t.bg))}
+text = {_rgb(t.fg)}
+bright_text = {_rgb(t.on_accent)}
+accent = {_rgb(t.accent)}
+accent_secondary = {_rgb(t.accent.mix(t.bg, 0.35))}
+link_text = {_rgb(t.link)}
+font_family = {t.font_ui.split(",")[0].strip().strip(chr(34) + chr(39))}
+font_size = 11
+h1_size = 17
+rounding_large = 14
+rounding_small = 10
+"""
