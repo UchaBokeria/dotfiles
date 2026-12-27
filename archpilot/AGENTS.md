@@ -477,7 +477,9 @@ a global `"*": "allow"` is applied after its `edit: deny`. Ask mode therefore
 passes deny-by-default rules in `OPENCODE_CONFIG_CONTENT`
 (`modes.opencode_ask_env`) and `--standalone` (the shared background service
 ignores a client's environment). Action mode has only opencode's own config.
-`-m` must be `provider/model`; "default" means no `-m`.
+`-m` must be `provider/model`; "default" means no `-m`. Tool lines are now
+typed `tool_use`, errors are `{error:{type,message}}`, and `-s` with an
+unknown id creates that session.
 
 Probed CLI divergences (2026-09-25, all live):
 

@@ -20,6 +20,10 @@ Resume: `opencode run -s <sessionID>` re-enters the session (verified: same
 sessionID comes back). Bad session id prints `Error: Session not found` on
 stderr, EXIT=0 — parse output, not the exit code.
 
+2.5.x (2026-12-27): tool lines are typed `tool_use` (part.type still `tool`),
+errors are {error: {type, message}}, and `-s` with an unknown id creates that
+session instead of failing.
+
 Safety: opencode tools do NOT pass through ArchPilot's PreToolUse hook, and
 there is no --sandbox equivalent. NEVER pass --auto (the bypass-flag
 equivalent). Ask mode runs the `plan` agent with deny-by-default rules that
