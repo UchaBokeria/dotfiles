@@ -22,7 +22,7 @@ from blackwall_theme.palette import load as palette  # noqa: E402
 from blackwall_theme.tokens import build as tokens  # noqa: E402
 
 from . import pages as P  # noqa: E402
-from .kit import confirm, glide, menu_css, tone  # noqa: E402
+from .kit import confirm, glide, menu_css, strip, tone  # noqa: E402
 from . import programs, store  # noqa: E402
 
 APP = "dev.blackwall.settings"
@@ -115,6 +115,7 @@ popover row:hover, popover row:selected {{ background: {t.accent_lo.css}; }}
 .reset.neg:hover {{ background: {t.neg_lo.css}; }}
 .search.here {{ min-width: 170px; margin: 0; }}
 .pills.parts {{ margin: 12px 0 2px 0; }}
+.pills.wrap {{ border-radius: 20px; }}
 .reset:hover {{ background: {t.accent_lo.css}; }}
 .toast {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: 999px; padding: 9px 20px; margin: 18px;
           box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
@@ -539,16 +540,14 @@ class Window(Gtk.ApplicationWindow):
         names = [n for n, _rows in groups if n]
         if len(names) < 3:
             return whole
-        pills = Gtk.Box(css_classes=["pills"])
+        pills = []
         if key == "all" and self.part not in names:
             self.part = names[0]
         for name in names:
             pill = Gtk.Button(label=name, css_classes=["pill"] + (["on"] if key == "all" and name == self.part and not self.typed.get(key) else []), can_focus=False)
             pill.connect("clicked", lambda _b, n=name: self.turn(key, n))
             pills.append(pill)
-        roll = Gtk.ScrolledWindow(child=pills, vscrollbar_policy=Gtk.PolicyType.NEVER, hscrollbar_policy=Gtk.PolicyType.EXTERNAL,
-                                  propagate_natural_width=True, halign=Gtk.Align.START, css_classes=["parts"], margin_top=10)
-        whole.append(roll)
+        whole.append(strip(pills, margin_top=10))
         return whole
 
     def turn(self, key: str, name: str) -> None:

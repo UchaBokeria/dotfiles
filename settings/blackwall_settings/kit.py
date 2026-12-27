@@ -121,3 +121,16 @@ def pick(sign: str, title: str, act, end: Gtk.Widget | None = None, on: bool = F
     button = Gtk.Button(child=inside, css_classes=["pick"] + (["on"] if on else []), can_focus=False)
     button.connect("clicked", lambda *_: act())
     return button
+
+
+def strip(pills: list[Gtk.Widget], **how) -> Gtk.Widget:
+    """A row of tabs that goes on in a second row instead of past the edge.
+
+    Adw is loaded here alone and never initialised: only its layout is wanted,
+    its style sheet would replace the look of these windows."""
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw
+    box = Adw.WrapBox(child_spacing=2, line_spacing=2, halign=Gtk.Align.START, css_classes=["pills", "wrap"], **how)
+    for pill in pills:
+        box.append(pill)
+    return box
