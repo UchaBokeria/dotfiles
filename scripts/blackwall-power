@@ -393,18 +393,12 @@ def tmux() -> str:
     # clock beside it. On battery the badge stays quiet; it takes a colour only
     # when there is something to say.
     quiet = bat["state"] == "battery"
+    # The charging glyphs shrink to a dot in one cell; a bolt and a plug do not.
+    icon = {"charging": "\U000f140b", "plugged": "\U000f06a5"}.get(bat["state"], bat["icon"])
     badge, ink = (look.get("@bw_edge", raised), look.get("@bw_fg", muted)) if quiet else (value, on)
-    return (f"#[fg={badge},bg=default]\ue0b6#[fg={ink},bg={badge}]{tmux_icon(bat)} "
+    return (f"#[fg={badge},bg=default]\ue0b6#[fg={ink},bg={badge}]{icon}"
             f"#[fg={badge},bg={raised}]\ue0b4#[fg={muted},bg={raised}] {bat['percent']}%"
             f"#[fg={raised},bg=default]\ue0b4 ")
-
-
-def tmux_icon(bat: dict) -> str:
-    """Terminal glyphs are one cell wide, where ten fill levels look the same:
-    five that differ, and a bolt or a plug on the charger."""
-    if bat["state"] in ("charging", "plugged"):
-        return "\uf0e7" if bat["state"] == "charging" else "\uf1e6"
-    return "\uf244\uf243\uf242\uf241\uf240"[min(4, (bat["percent"] + 12) // 25)]
 
 
 def ai() -> dict:
