@@ -50,7 +50,7 @@ class Page:
 NEW_TAB = ("/etc/opt/chrome/policies/managed/blackwall-newtab.json", "/etc/brave/policies/managed/blackwall-newtab.json")
 #: The coloured picture of a page, blackwall-NAME; `icon` is the plain sign for those who switch pictures off.
 PICTURES = {"look": "look", "display": "display", "windows": "window", "input": "mouse", "keys": "keyboard", "perf": "speed", "power": "battery",
-            "net": "wifi", "sound": "sound", "voice": "microphone", "notify": "bell", "apps": "apps", "start": "login", "all": "services"}
+            "net": "wifi", "sound": "sound", "voice": "microphone", "notify": "bell", "apps": "apps", "clock": "clock", "start": "login", "all": "services"}
 
 
 def pictures() -> bool:
@@ -119,6 +119,8 @@ ONLY = {
     },
     "display": {"brightness": lambda: store.script("power", "brightness")[1]},
     "perf": {"perf": lambda: answer("perf", "status")},
+    "clock": {"zones": lambda: json.loads(store.run(store.SCRIPTS / "blackwall-cal", "zones")[1] or "[]"),
+              "zone": lambda: store.run("timedatectl", "show", "-p", "Timezone", "--value")[1].strip()},
     "sound": {"apps": lambda: answer("audio", "apps").get("list", [])},
     "notify": {"silenced": lambda: answer("quiet", "silenced").get("list", []), "programs": lambda: answer("quiet", "programs").get("list", [])},
     "apps": {"opens": lambda: __import__("blackwall_settings.defaults", fromlist=["facts"]).facts()},
@@ -204,6 +206,55 @@ def bluetooth(f):
         buttons = [("Disconnect", lambda m=mac: store.script("net", "bt-disconnect", m))] if one.get("connected") else [
             ("Connect", lambda m=mac: store.script("net", "bt-connect", m, timeout=25))]
         yield one.get("name") or mac, about, buttons
+
+
+def tunnels(f):
+    """The other ways in besides Tailscale; one that is not set up yet opens its form."""
+    vpn, form = store.SCRIPTS / "blackwall-vpn", store.SCRIPTS / "blackwall-vpn-form"
+    for one in f.get("vpn", {}).get("wg", {}).get("tunnels", []):
+        name = one["name"]
+        about = f"WireGuard, {one['address']}, {one['online']} of {len(one['peers'])} machines online" if one["up"] else "WireGuard, off"
+        yield name, about, [("Turn off" if one["up"] else "Turn on", lambda n=name: spawn(vpn, "wg-toggle", n)),
+                            ("Change", lambda n=name: spawn(form, "wg", n))]
+    forti = f.get("vpn", {}).get("forti", {})
+    if forti.get("present"):
+        ready = forti.get("configured") or forti.get("up")
+        yield "Fortinet", "Connected" if forti.get("up") else forti.get("host") or "Not set up yet", (
+            [("Turn off" if forti.get("up") else "Turn on", lambda: spawn(vpn, "forti-toggle"))] if ready else []) + [
+            ("Change" if ready else "Set up", lambda: spawn(form, "forti"))]
+
+
+def net_groups(f):
+    """What the VPN panel can do as well: accounts, a way out, the other tunnels."""
+    ts, script = f.get("vpn", {}).get("ts", {}), store.SCRIPTS / "blackwall-vpn"
+    groups = []
+    if ts.get("present"):
+        def accounts(_f):
+            for one in ts.get("profiles", []):
+                yield one["label"], "In use" if one["active"] else one["sub"], [] if one["active"] else [
+                    ("Use", lambda i=one["id"]: store.script("vpn", "ts-switch", i, timeout=30))]
+        exits = ts.get("exits", [])
+        groups.append(("Tailscale accounts", [
+            Row("items", "", options=accounts),
+            Row("button", "Another account", "The browser opens; the account in use stays until you are through",
+                options="Sign in", set=lambda _: spawn(script, "ts-add"), words="tailscale add login"),
+        ]))
+        if exits:
+            groups.append(("Way out to the internet", [
+                Row("list", "Through", "Another machine of yours stands in for this one", words="exit node tailscale",
+                    get=lambda _f: next((e["ip"] for e in exits if e["active"]), "none"),
+                    set=lambda ip: store.script("vpn", "ts-exit", ip, timeout=20),
+                    options=[("none", "This machine itself")] + [(e["ip"], e["name"] + ("" if e["online"] else ", offline")) for e in exits]),
+            ]))
+    found = list(tunnels(f))
+    if found:
+        groups.append(("Other tunnels", [Row("items", "", options=lambda _f: found, words="wireguard fortinet vpn")]))
+    return groups
+
+
+def cities(f):
+    for one in f["zones"]:
+        yield one["label"], f"{one['time']}. {one['about']}", [("Remove", lambda z=one["tz"]: spawn(store.SCRIPTS / "blackwall-clocks", "remove", z))]
 
 
 def busiest(f):
@@ -574,7 +625,7 @@ def build(laptop: bool) -> list[Page]:
                 Row("switch", "Networks shared by other machines", get=lambda f: f["vpn"].get("ts", {}).get("routes"),
                     set=lambda on: store.run(Path.home() / ".local/bin/tailscale", "set", f"--accept-routes={str(bool(on)).lower()}")),
             ]),
-        ]),
+        ], more=net_groups),
         Page("sound", "\U000f057e", "Sound", [
             ("Volume", [
                 Row("slider", "Speaker", get=lambda f: f["audio"]["sink"]["vol"], set=volume("SINK"), unit="%"),
@@ -611,6 +662,16 @@ def build(laptop: bool) -> list[Page]:
                     words="app permission default notification workspace"),
             ]),
         ], more=app_groups),
+        Page("clock", "\U000f0954", "Clock", [
+            ("Here", [
+                Row("info", "Time zone", get=lambda f: f["zone"].replace("_", " ")),
+            ]),
+            ("Clocks in the panel", [
+                Row("items", "", options=cities),
+                Row("button", "Another city", options="Add", words="world clock time zone",
+                    set=lambda _: spawn(store.SCRIPTS / "blackwall-clocks", "prompt-add")),
+            ]),
+        ]),
         Page("start", "\U000f0425", "Start & sharing", [
             ("After a restart", [
                 Row("switch", "Open my apps again", "Same workspaces, places and tmux sessions",
