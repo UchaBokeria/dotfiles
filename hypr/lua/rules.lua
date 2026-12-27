@@ -14,6 +14,7 @@ local panels = {
     { ns = "eww_ios",                   alpha = 0.15 },
     { ns = "eww_calendar",              alpha = 0.15 },
     { ns = "eww_wifi",                  alpha = 0.15 },
+    { ns = "bw_osd",                    alpha = 0.15 },
     { ns = "swaync-control-center",     alpha = 0.15 },
     { ns = "swaync-notification-window", alpha = 0.15 },
 }
@@ -25,6 +26,34 @@ for _, p in ipairs(panels) do
         ignore_alpha = p.alpha,
         xray = false,
     })
+end
+
+-- While the screen is shared or recorded: windows with passwords are a black box,
+-- and notifications wait in the list instead of popping up. Do Not Disturb is
+-- not touched. The switch is in Settings, Notifications.
+local share_all = io.open(os.getenv("HOME") .. "/.local/state/blackwall/share-everything")
+if share_all then
+    share_all:close()
+else
+    for _, class in ipairs({ "[Bb]itwarden", "dev\\.blackwall\\.password", "chrome-nngceckbapebfimnlniiiahkandclblb-.*" }) do
+        hl.window_rule({ match = { class = "^(" .. class .. ")$" }, no_screen_share = true })
+    end
+    local sharing, held = 0, false
+    hl.on("screenshare.state", function(on)
+        sharing = math.max(0, sharing + (on and 1 or -1))
+        if on then
+            -- A screenshot is the same event, over in a moment.
+            hl.timer(function()
+                if sharing > 0 and not held then
+                    held = true
+                    hl.exec_cmd("swaync-client -Ia screen-shared")
+                end
+            end, { timeout = 1200, type = "oneshot" })
+        elseif sharing == 0 then
+            held = false
+            hl.exec_cmd("swaync-client -Ir screen-shared")
+        end
+    end)
 end
 
 -- These two dim what is behind them as well; they are modal.

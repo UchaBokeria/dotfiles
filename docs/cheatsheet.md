@@ -1133,6 +1133,16 @@ there is no reason to run one when nobody is looking at the list.
 hours as a chart, what each sleep cost, and the busiest programs. Also as JSON:
 `blackwall-power history`.
 
+**Volume and brightness keys** show what they did at the bottom of the screen for
+a moment (`scripts/blackwall-osd`).
+
+**An amber pill beside the clock** means a program is using the microphone,
+sharing the screen or asking for the location; point at it for the name.
+
+While the screen is shared or recorded, notifications wait in the list and
+password windows are a black box for the others. Settings, Notifications has the
+switch.
+
 ## Settings
 
 `SUPER+CTRL+SPACE`, the cog in the control centre, or "Settings" in the launcher.

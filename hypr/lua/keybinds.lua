@@ -153,20 +153,19 @@ hl.bind(SUPER .. " + A",         run(audio .. " pick-sink"))
 hl.bind(SUPER .. " + SHIFT + A", run(audio .. " pick-source"))
 hl.bind(SUPER .. " + D",         run("swaync-client -t -sw"))
 
--- Media keys talk to wpctl directly rather than through blackwall-audio: a
--- volume key should not pay for a python start-up.
--- A hybrid laptop has two backlights and only the other card's drives the panel.
-local panel = "brightnessctl -e4 -n2 -d \"$(ls /sys/class/backlight | grep -v nvidia | head -n1)\""
+-- Media keys do it and show it. A shell script, not blackwall-audio: a volume
+-- key should not pay for a python start-up.
+local osd = bw .. "/scripts/blackwall-osd "
 local media = {
-    { "XF86AudioRaiseVolume",  "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+" },
-    { "XF86AudioLowerVolume",  "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" },
-    { "XF86AudioMute",         "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
-    { "XF86AudioMicMute",      "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle" },
-    { "XF86MonBrightnessUp",   panel .. " set 5%+" },
-    { "XF86MonBrightnessDown", panel .. " set 5%-" },
+    { "XF86AudioRaiseVolume",  "volume up" },
+    { "XF86AudioLowerVolume",  "volume down" },
+    { "XF86AudioMute",         "volume mute" },
+    { "XF86AudioMicMute",      "mic mute" },
+    { "XF86MonBrightnessUp",   "brightness up" },
+    { "XF86MonBrightnessDown", "brightness down" },
 }
 for _, m in ipairs(media) do
-    hl.bind(m[1], run(m[2]), { repeating = true, locked = true })
+    hl.bind(m[1], run(osd .. m[2]), { repeating = true, locked = true })
 end
 for _, m in ipairs({
     { "XF86AudioNext",  "playerctl next" },
@@ -225,6 +224,6 @@ end
 hl.define_submap("Remote", function()
     hl.bind(SUPER .. " + SHIFT + Escape", hl.dsp.window.fullscreen({ action = "unset" }), { dont_inhibit = true })
     -- This screen is the one being looked at.
-    hl.bind("XF86MonBrightnessUp",   run(panel .. " set 5%+"), { locked = true, repeating = true, dont_inhibit = true })
-    hl.bind("XF86MonBrightnessDown", run(panel .. " set 5%-"), { locked = true, repeating = true, dont_inhibit = true })
+    hl.bind("XF86MonBrightnessUp",   run(osd .. "brightness up"), { locked = true, repeating = true, dont_inhibit = true })
+    hl.bind("XF86MonBrightnessDown", run(osd .. "brightness down"), { locked = true, repeating = true, dont_inhibit = true })
 end)

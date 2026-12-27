@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# The volume and brightness keys: do it, then show it for a moment.
+#
+#   blackwall-osd volume up|down|mute
+#   blackwall-osd mic mute
+#   blackwall-osd brightness up|down
+#   blackwall-osd show ICON PERCENT [TEXT]     only the display
+set -uo pipefail
+
+RUN="${XDG_RUNTIME_DIR:-/tmp}/blackwall"
+STAY=1.4
+mkdir -p "$RUN"
+
+show() {   # show ICON PERCENT [TEXT]
+    local token="$BASHPID.$EPOCHREALTIME" icon="${1//[\"\\]/}" percent="${2//[^0-9]/}" text="${3:-}"
+    text="${text//[\"\\]/}"
+    printf '%s' "$token" >"$RUN/osd.token"
+    timeout 2 eww update "osd={\"icon\":\"$icon\",\"value\":${percent:-0},\"text\":\"$text\"}" >/dev/null 2>&1 || return 0
+    # A held key runs this many times a second; only one of them opens it.
+    exec 8>"$RUN/osd.lock"
+    if flock -n 8; then
+        timeout 2 eww active-windows 2>/dev/null | grep -q '^osd:' || timeout 2 eww open osd >/dev/null 2>&1 8>&-
+        flock -u 8
+    fi
+    # The last one to show it closes it.
+    (
+        sleep "$STAY"
+        [[ "$(cat "$RUN/osd.token" 2>/dev/null)" == "$token" ]] && timeout 2 eww close osd
+    ) >/dev/null 2>&1 8>&- </dev/null &
+}
+
+audio() {   # audio SINK|SOURCE
+    local out percent
+    out="$(wpctl get-volume "@DEFAULT_AUDIO_$1@")"            # Volume: 0.45 [MUTED]
+    percent="$(awk '{printf "%d", $2 * 100 + 0.5}' <<<"$out")"
+    if [[ "$1" == SOURCE ]]; then
+        if [[ "$out" == *MUTED* ]]; then show 󰍭 0 "mic off"; else show 󰍬 "$percent"; fi
+    elif [[ "$out" == *MUTED* ]]; then show 󰝟 0 muted
+    elif ((percent == 0)); then show 󰝟 0
+    elif ((percent > 66)); then show 󰕾 "$percent"
+    elif ((percent > 33)); then show 󰖀 "$percent"
+    else show 󰕿 "$percent"; fi
+}
+
+case "${1:-} ${2:-}" in
+    "volume up")   wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+; audio SINK ;;
+    "volume down") wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-; audio SINK ;;
+    "volume mute") wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle; audio SINK ;;
+    "mic mute")    wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle; audio SOURCE ;;
+    "brightness up"|"brightness down")
+        # A hybrid laptop has two backlights and only the other card's drives the panel.
+        light="$(ls /sys/class/backlight 2>/dev/null | grep -v nvidia | head -n1)"
+        [[ -n "$light" ]] || exit 0
+        step="5%+"; [[ "$2" == down ]] && step="5%-"
+        percent="$(brightnessctl -m -e4 -n2 -d "$light" set "$step" | cut -d, -f4)"
+        show 󰃠 "$percent" ;;
+    "show "*) show "$2" "${3:-0}" "${4:-}" ;;
+    *) sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac

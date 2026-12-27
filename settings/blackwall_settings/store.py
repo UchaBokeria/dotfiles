@@ -339,6 +339,17 @@ def classes() -> list[str]:
         return []
 
 
+SHARE_ALL = STATE / "share-everything"
+
+
+def hide_private(on: bool) -> tuple[bool, str]:
+    if on:
+        SHARE_ALL.unlink(missing_ok=True)
+    else:
+        write(SHARE_ALL, "")
+    return run("hyprctl", "reload")
+
+
 # ---- apps at login, pointer --------------------------------------------------
 START = STATE / "start-apps"
 

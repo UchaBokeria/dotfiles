@@ -382,6 +382,10 @@ def build(laptop: bool) -> list[Page]:
                 Row("button", "Silence an app", options="Choose",
                     set=lambda _: spawn(store.SCRIPTS / "blackwall-quiet", "pick")),
             ]),
+            ("Sharing the screen", [
+                Row("switch", "Keep private things private", "Notifications wait in the list, password windows are a black box",
+                    get=lambda f: not store.SHARE_ALL.exists(), set=store.hide_private, words="privacy bitwarden record"),
+            ]),
         ]),
         Page("start", "\U000f0425", "Start & sharing", [
             ("After a restart", [

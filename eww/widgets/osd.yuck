@@ -1,0 +1,15 @@
+;; What a volume or brightness key just did. scripts/blackwall-osd opens it,
+;; fills it and closes it again; it takes no clicks and no keyboard.
+
+(defvar osd `{"icon":"","value":0,"text":""}`)
+
+(defwindow osd
+  :monitor 0
+  :stacking "overlay"
+  :focusable false
+  :namespace "bw_osd"
+  :geometry (geometry :anchor "bottom center" :y "90px" :width "264px" :height "50px")
+  (box :class "osd" :orientation "h" :space-evenly false :spacing 13
+    (label :class "osd-icon" :width 26 :show-truncated false :text {osd.icon})
+    (progress :class "osd-bar" :hexpand true :valign "center" :value {osd.value})
+    (label :class "osd-value" :xalign 1 :width 44 :text {osd.text != "" ? osd.text : osd.value})))
