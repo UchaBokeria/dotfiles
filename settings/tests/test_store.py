@@ -123,11 +123,25 @@ class Store(unittest.TestCase):
     def test_idle_times(self):
         self.s.subprocess = type("Quiet", (), {"Popen": staticmethod(lambda *a, **k: None), "DEVNULL": -3})
         self.assertEqual(self.s.idle_times(),
-                         {"keys_off": 15, "dim": 120, "lock_battery": 300, "lock_charger": 900, "sleep": 900})
+                         {"keys_off": 15, "dim": 120, "lock_battery": 300, "lock_charger": 900, "sleep": 900, "sleep_charger": 0})
         self.assertTrue(self.s.set_idle("lock_battery", 600)[0])
         text = self.s.IDLE.read_text()
         self.assertEqual([int(x) for x in self.s.re.findall(r"timeout = (\d+)", text)],
-                         [15, 120, 600, 630, 900, 901, 930])
+                         [15, 120, 600, 630, 900, 901, 930, self.s.NEVER])
+        self.s.set_idle("sleep_charger", 3600)
+        self.assertIn("timeout = 3600", self.s.IDLE.read_text())
+
+    def test_typed_values_become_what_hyprland_takes(self):
+        kinds = {"a:colour": "ffffffff 0deg", "a:pair": [0, 0], "a:gaps": "0 0 0 0", "a:word": "[[EMPTY]]"}
+        self.s.descriptions = lambda: [{"name": k, "default": v} for k, v in kinds.items()]
+        for name, typed, want in (
+                ("a:colour", "80112233 0deg", "rgba(11223380)"), ("a:colour", "#ff8800", "rgba(ff8800ff)"),
+                ("a:colour", "ff112233 80445566 45deg", {"colors": ["rgba(112233ff)", "rgba(44556680)"], "angle": 45}),
+                ("a:pair", "3, -4.5", [3, -4.5]), ("a:gaps", "7", 7), ("a:word", "", None), ("a:word", "flat", "flat"),
+                ("a:gaps", "1 2 3 4", {"top": 1, "right": 2, "bottom": 3, "left": 4})):
+            self.assertEqual(self.s.meant(name, typed), want)
+        self.assertFalse(self.s.set_option("a:colour", "blue")[0])
+        self.assertEqual(self.s.table({"a:tap-to-click": [1, 2]}), '{ ["a"] = { ["tap_to_click"] = { 1, 2 } } }')
 
     def test_broken_file_is_not_fatal(self):
         self.s.FILE.write_text("{nope")

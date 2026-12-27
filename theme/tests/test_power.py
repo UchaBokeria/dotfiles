@@ -184,3 +184,24 @@ def test_calm_or_battery_changes_once(power, monkeypatch):
     calls.clear()
     power.keyboard_colour()
     assert len(calls) == 14
+
+
+def test_only_sharp_sizes_are_offered(power):
+    fit = [f"{s:g}" for s in power.scales(2880, 1800)]
+    assert {"1", "1.25", "1.5", "2", "3"} <= set(fit) and "1.1" not in fit
+
+
+def test_charge_limit_takes_any_level(power, monkeypatch):
+    laptop(power)
+    said = []
+    monkeypatch.setattr(power, "run", lambda *cmd, **_: said.append(cmd[2:]) or "")
+    monkeypatch.setattr(power, "refresh_surfaces", lambda: None)
+    for arg in ("65", "+5", "-5", "7", "250", "full"):
+        assert power.main(["charge", arg]) == 0
+    assert said == [("limit", "65"), ("limit", "85"), ("limit", "75"), ("limit", "20"), ("limit", "100"), ("oneshot",)]
+    assert power.main(["charge", "lots"]) == 2
+
+
+def test_low_battery_levels_are_free(power, monkeypatch):
+    monkeypatch.setattr(power, "tuned", lambda *_: "15, 40 and 3; 400")
+    assert power.warn_levels() == [40, 15, 3]

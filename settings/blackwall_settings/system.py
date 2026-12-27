@@ -220,7 +220,7 @@ def build(laptop: bool) -> list[Page]:
             ("The rice", [
                 tool("Wallpaper", "Colours follow it", S / "rofi-paper", words="theme"),
                 Row("button", "Reload the rice", "Bar, panels and Hyprland read their files again", options="Reload",
-                    set=opens("sh", "-c", "hyprctl reload; eww reload; pkill -SIGUSR2 -x waybar")),
+                    set=opens("sh", "-c", f"hyprctl reload; {S.parent}/eww/scripts/reload; pkill -SIGUSR2 -x waybar")),
             ]),
         ]),
         Page("power", "\U000f0425", "Power", [

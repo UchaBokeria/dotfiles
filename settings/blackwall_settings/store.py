@@ -59,12 +59,16 @@ def save(section: str, key: str, value) -> None:
 
 
 # ---- Hyprland ------------------------------------------------------------
-OPTION = re.compile(r"[a-z0-9_]+([:.][a-z0-9_]+)+")
+OPTION = re.compile(r"[a-z0-9_-]+([:.][a-z0-9_-]+)+")
 
 
 def lua(value) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, dict):
+        return "{ " + ", ".join(f"[{lua(k)}] = {lua(v)}" for k, v in value.items()) + " }"
+    if isinstance(value, (list, tuple)):
+        return "{ " + ", ".join(map(lua, value)) + " }"
     if isinstance(value, (int, float)):
         return repr(value)
     out = "".join(c if c.isprintable() and c not in '\\"' else f"\\{ord(c):03d}" if ord(c) < 256 else c
@@ -78,7 +82,8 @@ def table(options: dict) -> str:
     for name, value in options.items():
         if not OPTION.fullmatch(name):
             raise ValueError(f"not a Hyprland option: {name}")
-        *path, leaf = re.split("[:.]", name)
+        # Hyprland lists "tap-to-click" but its Lua side only knows "tap_to_click".
+        *path, leaf = re.split("[:.]", name.replace("-", "_"))
         node = tree
         for step in path:
             node = node.setdefault(step, {})
@@ -122,6 +127,8 @@ def write_lua() -> None:
     lines += [f"pcall(hl.config, {table({k: v})})" for k, v in chosen.items()]
     lines += [f"pcall(hl.monitor, {monitor_lua(m)})" for m in data.get("screens", {}).values()]
     lines += [f"pcall(hl.window_rule, {rule_lua(r)})" for r in data.get("rules", {}).get("list", [])]
+    if drag := data.get("drag"):
+        lines.append(f"BLACKWALL_DRAG = {drag_lua(drag)}")
     if pointer := data.get("pointer", {}).get("theme"):
         size = data["pointer"].get("size", 24)
         lines += [f'hl.env("{name}", {lua(str(value))})' for name, value in (
@@ -129,14 +136,93 @@ def write_lua() -> None:
     write(LUA, "\n".join(lines) + "\n")
 
 
+EMPTY = "[[EMPTY]]"
+COLOUR = re.compile(r"(?:#|0x|rgba?\()?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})\)?")
+
+
+def colours(text: str):
+    """What Hyprland shows, "d9c56b3d d984a4b1 45deg", or #ff8800, as its Lua side
+    wants it. It shows alpha first; rgba() takes it last."""
+    found, angle = [], 0
+    for part in text.split():
+        if m := re.fullmatch(r"(-?\d+)deg", part):
+            angle = int(m[1])
+        elif m := COLOUR.fullmatch(part):
+            digits = m[1].lower()
+            if len(digits) == 6:
+                digits += "ff"
+            elif not part.startswith(("#", "rgb")):
+                digits = digits[2:] + digits[:2]
+            found.append(f"rgba({digits})")
+        else:
+            raise ValueError(f"{part} is not a colour. Write it like #ff8800 or #ff8800cc")
+    return found[0] if len(found) == 1 else {"colors": found, "angle": angle}
+
+
+def meant(name: str, value):
+    """A value as it was typed, as the kind of value this option takes. None: its default."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    default = next((d.get("default") for d in descriptions() if plain_name(d["name"]) == plain_name(name)), None)
+    if text in ("", EMPTY):
+        return "" if default == "" else None
+    if isinstance(default, list):
+        numbers = re.findall(r"-?\d+(?:\.\d+)?", text)
+        if len(numbers) != len(default):
+            raise ValueError(f"This takes {len(default)} numbers")
+        numbers = [float(n) if "." in n else int(n) for n in numbers]
+        return None if numbers == default else numbers
+    if re.fullmatch(r"-?\d+( -?\d+){3}", str(default)):
+        sides = [int(n) for n in re.findall(r"-?\d+", text)]
+        if len(sides) not in (1, 4):
+            raise ValueError("One number, or four: top, right, bottom, left")
+        return sides[0] if len(sides) == 1 else dict(zip(("top", "right", "bottom", "left"), sides))
+    if re.fullmatch(r"[0-9a-f]{8}( [0-9a-f]{8})*( -?\d+deg)?", str(default)) or (str(default) == "-1" and "color" in name):
+        return None if text == "-1" else colours(text)
+    return value
+
+
+def plain_name(name: str) -> str:
+    return re.sub(r"[:.]", ":", name).replace("-", "_")
+
+
 def set_option(name: str, value) -> tuple[bool, str]:
     """Apply at once, and keep it only if Hyprland accepted it."""
+    try:
+        value = meant(name, value)
+    except ValueError as why:
+        return False, str(why)
+    if value is None:
+        return reset_option(name)
     ok, out = run("hyprctl", "eval", f"hl.config({table({name: value})})")
     if not ok or out.strip() != "ok":
         return False, out or "Hyprland did not answer"
     save("hypr", name, value)
     write_lua()
     return True, ""
+
+
+DRAG = {"where": "anywhere", "ms": 280}
+
+
+def drag_lua(kept: dict) -> str:
+    now = DRAG | kept
+    where = now["where"] if now["where"] in ("off", "top", "anywhere") else "off"
+    return f"{{ where = {lua(where)}, ms = {int(now['ms'])} }}"
+
+
+def set_drag(key: str, value) -> tuple[bool, str]:
+    """Moving a window by a double click (hypr/lua/doubleclick.lua)."""
+    save("drag", key, value)
+    write_lua()
+    ok, said = run("hyprctl", "eval", f"BLACKWALL_DRAG = {drag_lua(load()['drag'])}")
+    return (said == "ok", said)
+
+
+def scales(width: int, height: int) -> list[str]:
+    """Sizes at which a screen divides into whole points; any other is blurred."""
+    return [f"{n / 120:g}" for n in range(60, 361) if width * 120 % n == 0 and height * 120 % n == 0]
 
 
 def reset_option(name: str) -> tuple[bool, str]:
@@ -216,7 +302,9 @@ IDLE_STEPS = {
     "lock_battery": [("lock-battery", 0), ("off-battery", 30)],
     "lock_charger": [("lock-charger", 0), ("off-charger", 30)],
     "sleep": [("sleep", 1)],
+    "sleep_charger": [("sleep-charger", 0)],
 }
+NEVER = 31536000            # hypridle has no "never"; a year does
 
 
 def idle_times() -> dict[str, int]:
@@ -224,14 +312,14 @@ def idle_times() -> dict[str, int]:
     out = {}
     for name, steps in IDLE_STEPS.items():
         m = re.search(r"timeout = (\d+)[^}]*?on-timeout = [^\n]*idle " + steps[0][0] + r"\n", text)
-        out[name] = int(m[1]) - steps[0][1] if m else 0
+        out[name] = int(m[1]) - steps[0][1] if m and int(m[1]) < NEVER else 0
     return out | load().get("idle", {})
 
 
 def set_idle(name: str, seconds: int) -> tuple[bool, str]:
     save("idle", name, int(seconds))
     times = idle_times()
-    if times["dim"] >= times["lock_battery"]:
+    if times["dim"] and times["dim"] >= times["lock_battery"]:
         note = "The screen now locks before it dims"
     else:
         note = ""
@@ -239,7 +327,7 @@ def set_idle(name: str, seconds: int) -> tuple[bool, str]:
     for key, steps in IDLE_STEPS.items():
         for step, after in steps:
             text = re.sub(r"timeout = \d+([^}]*?on-timeout = [^\n]*idle " + step + r"\n)",
-                          lambda m, s=times[key] + after: f"timeout = {s}{m[1]}", text)
+                          lambda m, s=times[key] + after if times[key] else NEVER: f"timeout = {s}{m[1]}", text)
     write(IDLE, text)
     run("pkill", "-x", "hypridle")
     subprocess.Popen(["hypridle", "-c", str(IDLE)], start_new_session=True, stdin=subprocess.DEVNULL,

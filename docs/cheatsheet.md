@@ -1124,7 +1124,8 @@ blackwall-vpn wg-edit NAME      # open a tunnel's config in $EDITOR
 blackwall-vpn ts-login          # and ts-switch <profile>
 blackwall-dim 60                # DDC/CI backlight, 0-100
 blackwall-power mode next       # laptop: silent, balanced, turbo (Fn+F5)
-blackwall-power charge 100      # laptop: full charge once, then back to 80
+blackwall-power charge 70       # laptop: stop charging at any level, 20 to 100
+blackwall-power charge full     # laptop: full charge once, then the limit is back
 blackwall-power awake toggle    # laptop: hold off sleep, also with the lid shut
 ```
 
@@ -1215,6 +1216,11 @@ blackwall-settings keys       # look display windows input keys power net sound 
 
 **Evening colours**: Settings, Look, "By the clock". Switching by hand holds until the
 next of the two times.
+
+**Move a window by a double click**: click twice and hold the second click; on a touchpad
+tap, tap and keep the finger down. Settings, Windows: anywhere on the window, only at
+its upper edge, or off, and the time between the clicks. Plain double clicks and
+selecting text work as before.
 
 **Magnifier**: `SUPER+=` and `SUPER+-`, off with `SUPER+SHIFT+-`. `SUPER+SHIFT+P` keeps a
 floating window on every workspace. System menu, "Make a picture or video smaller" puts

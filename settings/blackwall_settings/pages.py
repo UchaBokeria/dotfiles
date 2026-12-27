@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import struct
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -96,6 +97,7 @@ ONLY = {
     },
     "power": {
         "users": lambda: answer("power", "users").get("list", []),
+        "modes": lambda: answer("power", "modes"),
         "battery_log": lambda: _log("battery.csv", 4),
         "sleep_log": lambda: _log("sleep.csv", 4),
     },
@@ -136,7 +138,11 @@ def tell(name, *args):
 
 
 def toggle(name, *args):
-    return lambda _value: store.script(name, *args)
+    """For a script that can only turn something over. The window asks for the
+    state of this moment first, so a switch drawn from an older one is right too."""
+    work = lambda _value: store.script(name, *args)
+    work.turns = True
+    return work
 
 
 def devices(key):
@@ -214,6 +220,10 @@ def start_now(f):
             ("Remove", lambda o=one: store.set_start([a for a in store.load()["start"]["list"] if a != o]))]
 
 
+def sized(scale: str) -> str:
+    return f"{float(scale) * 100:.0f}%"
+
+
 def screen_groups(f) -> list[tuple[str, list["Row"]]]:
     """One card per connected screen, drawn when the page opens."""
     out = []
@@ -228,8 +238,8 @@ def screen_groups(f) -> list[tuple[str, list["Row"]]]:
         rows = [
             Row("list", "Resolution", get=lambda _f, n=now: n, options=modes, trial=True,
                 set=lambda v, m=m: store.try_screen(m, mode=v.removesuffix("Hz"))),
-            Row("choice", "Size of everything", get=lambda _f, m=m: f"{m['scale']:g}", trial=True,
-                options=[(s, s) for s in ("1", "1.25", "1.5", "2")],
+            Row("list", "Size of everything", "Only sizes that stay sharp on this screen", get=lambda _f, m=m: f"{m['scale']:g}", trial=True,
+                options=[(s, sized(s)) for s in store.scales(m["width"], m["height"])],
                 set=lambda v, m=m: store.try_screen(m, scale=float(v))),
             Row("list", "Turned", get=lambda _f, m=m: m.get("transform", 0), options=store.TURNS, trial=True,
                 set=lambda v, m=m: store.try_screen(m, transform=v)),
@@ -242,6 +252,15 @@ def screen_groups(f) -> list[tuple[str, list["Row"]]]:
         name = " ".join(w for w in m.get("description", "").replace("Invalid Vendor Codename - ", "").split()[:4])
         out.append((f"{m['name']}  {name}", rows))
     return out
+
+
+def hertz(f) -> list:
+    return [(hz, f"{hz} Hz") for hz in f["power"]["rates"]]
+
+
+def hertz_on(key: str, value):
+    store.save("power", key, int(value))
+    return store.script("power", "refresh", "again")
 
 
 def app_volumes(f) -> list[tuple[str, list["Row"]]]:
@@ -335,6 +354,11 @@ def build(laptop: bool) -> list[Page]:
                 Row("slider", "Smoothness", "More passes look softer and use more power",
                     opt="decoration:blur:passes", lo=1, hi=6),
             ]),
+            ("Text", [
+                Row("slider", "Text size in apps", get=lambda f: round(float(store.gsetting("text-scaling-factor") or 1) * 100),
+                    set=lambda v: store.run("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", f"{v / 100:g}"),
+                    lo=75, hi=175, step=5, unit="%", words="font bigger smaller"),
+            ]),
             ("Motion", [
                 Row("switch", "Animations", opt="animations:enabled"),
             ]),
@@ -367,6 +391,11 @@ def build(laptop: bool) -> list[Page]:
             ("Focus", [
                 Row("choice", "Window in use follows the mouse", opt="input:follow_mouse",
                     options=[(0, "Click"), (1, "Hover"), (2, "Loose")]),
+                Row("choice", "Move a window by a double click", "Click twice and hold the second click; on a touchpad tap, tap and stay",
+                    get=lambda f: (store.DRAG | f["kept"].get("drag", {}))["where"], set=lambda v: store.set_drag("where", v),
+                    options=[("anywhere", "Anywhere"), ("top", "Upper edge"), ("off", "Off")], words="drag"),
+                Row("slider", "Time between the two clicks", get=lambda f: (store.DRAG | f["kept"].get("drag", {}))["ms"],
+                    set=lambda v: store.set_drag("ms", int(v)), lo=150, hi=600, step=10, unit=" ms", words="double click speed"),
                 Row("switch", "Resize by dragging the border", opt="general:resize_on_border"),
                 Row("switch", "Snap floating windows", opt="general:snap:enabled"),
                 Row("switch", "A program asking for attention gets it", opt="misc:focus_on_activate"),
@@ -379,6 +408,7 @@ def build(laptop: bool) -> list[Page]:
         Page("input", "\U000f030c", "Keyboard & pointer", [
             ("Keyboard", [
                 Row("list", "Languages", opt="input:kb_layout", options=LAYOUTS),
+                Row("text", "Other languages", "Their codes in order, for example us,de,ge", opt="input:kb_layout", words="layout"),
                 Row("list", "Switch language with", opt="input:kb_options", options=SWITCH),
                 Row("slider", "Repeat speed", opt="input:repeat_rate", lo=10, hi=80, unit="/s"),
                 Row("slider", "Repeat starts after", opt="input:repeat_delay", lo=150, hi=1000, step=10, unit=" ms"),
@@ -387,7 +417,7 @@ def build(laptop: bool) -> list[Page]:
             ("Mouse", [
                 Row("slider", "Speed", opt="input:sensitivity", lo=-1, hi=1, step=0.05),
                 Row("choice", "Acceleration", opt="input:accel_profile",
-                    options=[("", "Device"), ("adaptive", "Adaptive"), ("flat", "Flat")]),
+                    options=[("[[EMPTY]]", "Device"), ("adaptive", "Adaptive"), ("flat", "Flat")]),
                 Row("switch", "Left-handed", opt="input:left_handed"),
                 Row("list", "Pointer", get=lambda f: f["kept"].get("pointer", {}).get("theme") or store.gsetting("cursor-theme"),
                     options=lambda f: [(n, n) for n in store.pointers()], set=lambda v: store.set_pointer(theme=v),
@@ -486,18 +516,21 @@ def build(laptop: bool) -> list[Page]:
     if laptop:
         next(p for p in pages if p.key == "input").groups.append(("Touchpad", [
             Row("switch", "Natural scrolling", "The page follows the fingers", opt="input:touchpad:natural_scroll"),
-            Row("switch", "Tap to click", opt="input:touchpad:tap_to_click"),
+            Row("switch", "Tap to click", opt="input:touchpad:tap-to-click"),
             Row("switch", "Off while typing", opt="input:touchpad:disable_while_typing"),
             Row("slider", "Scroll speed", opt="input:touchpad:scroll_factor", lo=0.1, hi=3, step=0.1),
         ]))
         pages[1] = Page("display", "\U000f0379", "Display", [
             ("Built-in screen", [
                 Row("slider", "Brightness", get=lambda f: f["brightness"], set=tell("power", "brightness"), lo=1, unit="%"),
-                Row("choice", "Size of everything", get=power("scale"), set=tell("power", "scale"),
-                    options=[("1.25", "Small"), ("1.5", "Medium"), ("2", "Large")], words="scale zoom"),
-                Row("choice", "Refresh rate", "Automatic is 60 on battery and 120 on the charger",
-                    get=power("refresh"), set=tell("power", "refresh"),
-                    options=[("auto", "Automatic"), ("60", "60 Hz"), ("120", "120 Hz")]),
+                Row("list", "Size of everything", "Only sizes that stay sharp on this screen", get=power("scale"), set=tell("power", "scale"),
+                    options=lambda f: [(s, sized(s)) for s in f["power"]["scales"]], words="scale zoom"),
+                Row("list", "Refresh rate", "Automatic follows the charger", get=power("refresh"), set=tell("power", "refresh"),
+                    options=lambda f: [("auto", "Automatic")] + hertz(f)),
+                Row("list", "Automatic, on battery", get=lambda f: f["kept"].get("power", {}).get("hz_battery", 60),
+                    set=lambda v: hertz_on("hz_battery", v), options=lambda f: hertz(f), words="refresh hz"),
+                Row("list", "Automatic, on the charger", get=lambda f: f["kept"].get("power", {}).get("hz_charger", max(f["power"]["rates"])),
+                    set=lambda v: hertz_on("hz_charger", v), options=lambda f: hertz(f), words="refresh hz"),
                 Row("choice", "Effects", "Calm draws less and saves battery",
                     get=power("effects"), set=tell("power", "effects"),
                     options=[("auto", "Automatic"), ("rich", "Rich"), ("calm", "Calm")]),
@@ -513,6 +546,10 @@ def build(laptop: bool) -> list[Page]:
             ("Performance", [
                 Row("choice", "Mode", get=power("mode"), set=tell("power", "mode"),
                     options=[("quiet", "Quiet"), ("balanced", "Balanced"), ("turbo", "Turbo")]),
+                Row("choice", "On battery it starts with", get=lambda f: f["modes"].get("battery"), set=tell("power", "mode-on", "battery"),
+                    options=[("quiet", "Quiet"), ("balanced", "Balanced"), ("turbo", "Turbo")], words="mode profile"),
+                Row("choice", "On the charger it starts with", get=lambda f: f["modes"].get("charger"), set=tell("power", "mode-on", "charger"),
+                    options=[("quiet", "Quiet"), ("balanced", "Balanced"), ("turbo", "Turbo")], words="mode profile"),
                 Row("choice", "Local AI", get=power("ai", "policy"), set=tell("power", "ai"),
                     options=[("demand", "When needed"), ("keep", "Keep loaded")]),
                 Row("switch", "Keep awake", "No sleep or black screen; it still dims after 15 minutes and locks",
@@ -524,28 +561,35 @@ def build(laptop: bool) -> list[Page]:
             ("Using the processor now", [Row("items", "", options=busiest)]),
             ("Battery used while asleep", [Row("items", "Nothing yet. Every sleep longer than a minute shows up here.", options=sleeps)]),
             ("When the laptop is not touched", [
-                Row("slider", "Dim the screen, on battery", lo=0.5, hi=30, step=0.5, **minutes("dim")),
-                Row("slider", "Lock, on battery", lo=1, hi=60, step=0.5, **minutes("lock_battery")),
-                Row("slider", "Sleep, on battery", lo=2, hi=120, step=0.5, **minutes("sleep")),
-                Row("slider", "Lock, on the charger", "It never sleeps on the charger",
-                    lo=1, hi=120, step=0.5, **minutes("lock_charger")),
-                Row("slider", "Keyboard light off, on battery", get=lambda f: f["idle"].get("keys_off"),
-                    set=lambda v: store.set_idle("keys_off", v), lo=5, hi=300, step=5, unit=" s"),
+                Row("slider", "Dim the screen, on battery", "0 is never", hi=60, step=0.5, **minutes("dim")),
+                Row("slider", "Dim it to", lo=1, hi=80, unit="%", **kept("power", "dim_to", 10)),
+                Row("slider", "Lock, on battery", lo=1, hi=120, step=0.5, **minutes("lock_battery")),
+                Row("slider", "Sleep, on battery", "0 is never", hi=240, step=1, **minutes("sleep")),
+                Row("slider", "Lock, on the charger", lo=1, hi=240, step=1, **minutes("lock_charger")),
+                Row("slider", "Sleep, on the charger", "0 is never", hi=480, step=5, **minutes("sleep_charger")),
+                Row("slider", "Keyboard light off, on battery", "0 is never", get=lambda f: f["idle"].get("keys_off"),
+                    set=lambda v: store.set_idle("keys_off", v), hi=600, step=5, unit=" s"),
             ]),
             ("When the battery runs low", [
+                Row("text", "Tell me at", "Percent, as many as you like", **kept("power", "warn", "20, 10, 5"), words="warning notification"),
                 Row("slider", "Save hard below", "Blur, shadows and keyboard light off, screen dimmer. 0 never does it",
                     hi=60, step=5, unit="%", **kept("power", "saver", 25)),
                 Row("slider", "Screen not brighter than", lo=10, hi=100, step=5, unit="%",
                     **kept("power", "saver_brightness", 40)),
             ]),
             ("Battery care", [
-                Row("choice", "Charge to", "100% is for the next charge only",
-                    get=lambda f: str(f["power"].get("battery", {}).get("limit")), set=tell("power", "charge"),
-                    options=[("80", "80%"), ("100", "100%")]),
+                Row("slider", "Stop charging at", "80% or less keeps the battery healthy for years",
+                    get=lambda f: f["power"]["battery"]["limit"], set=tell("power", "charge"), lo=20, hi=100, step=1, unit="%",
+                    words="limit"),
+                Row("button", "Charge to 100% once", "The next charge only, then the limit is back", options="Once",
+                    set=lambda _: store.script("power", "charge", "full"), words="full"),
             ]),
             ("Keyboard light", [
                 Row("choice", "Colour", get=power("keys"), set=tell("power", "keyboard"),
                     options=[("wallpaper", "Wallpaper"), ("white", "White")]),
+                Row("text", "Its own colour", "For example #ff8800", get=lambda f: f["power"]["keys"] if f["power"]["keys"][0] == "#" else "",
+                    set=lambda v: store.script("power", "keyboard", v if v.startswith("#") else "#" + v)),
+                Row("slider", "Brightness", "0 is off", get=power("light"), set=lambda v: store.script("power", "keyboard", "level", int(v)), hi=3),
             ]),
             ("Login", [
                 Row("switch", "Straight to the desktop", "After the disk password",
@@ -560,6 +604,10 @@ SECTIONS = {"general": "Windows", "decoration": "Decoration", "input": "Input", 
             "render": "Drawing", "dwindle": "Tiling", "master": "Master layout", "scrolling": "Row layout",
             "group": "Window groups", "gestures": "Gestures", "animations": "Animations", "debug": "Debugging",
             "ecosystem": "Hyprland itself", "opengl": "OpenGL", "layout": "Layout", "quirks": "Workarounds"}
+
+
+def short(value: float) -> float:
+    return struct.unpack("f", struct.pack("f", value))[0]
 
 
 def everything(options: dict[str, dict]) -> list[tuple[str, list[Row]]]:
@@ -577,7 +625,11 @@ def everything(options: dict[str, dict]) -> list[tuple[str, list[Row]]]:
             row = Row("switch", title, hint, opt=name)
         elif isinstance(value, (int, float)) and d.get("max") is not None and d["max"] - (d.get("min") or 0) <= 5000:
             whole = isinstance(d.get("default"), int)
-            row = Row("slider", title, hint, opt=name, lo=d.get("min") or 0, hi=d["max"], step=1 if whole else 0.01)
+            lo, hi, step = d.get("min") or 0, d["max"], 1 if whole else 0.01
+            # Hyprland keeps its limits as short floats: its 1.9 is a hair below 1.9.
+            hi -= step * (short(hi) < hi)
+            lo += step * (short(lo) > lo)
+            row = Row("slider", title, hint, opt=name, lo=lo, hi=hi, step=step)
         else:
             row = Row("text", title, hint, opt=name)
         row.words = name

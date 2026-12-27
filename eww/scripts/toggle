@@ -1,32 +1,40 @@
 #!/bin/bash
 # Open an eww window, or close it when it is open. One panel at a time.
 #
-# Two things used to leave a panel open after a click. eww answers slowly while
-# it starts a panel's scripts, and no answer was read as "not open", so the
-# click opened it again. And a second click ran beside the first, one opening
-# while the other closed. Now a click during a change is ignored, and the
-# question is asked again until eww answers it.
+# What used to leave a panel stuck on the screen, and what stops it now:
+#  - eww answers slowly while it starts a panel's scripts, and no answer was read
+#    as "not open". The question is asked again until eww answers.
+#  - a second click ran beside the first. A click during a change is ignored.
+#  - one `eww open` waited for ever and kept the lock, so every later click was
+#    ignored. No command here may take longer than a few seconds, and none of
+#    them inherits the lock.
+#  - eww forgot a window that was still drawn. A panel on the screen that eww
+#    does not know is taken away by starting eww again.
 name="${1:?window name}"
+here="$(dirname "$(readlink -f "$0")")"
 run="${XDG_RUNTIME_DIR:-/tmp}/blackwall"
 mkdir -p "$run"
 exec 9>"$run/eww-toggle.lock"
 flock -n 9 || exit 0
 
+E() { timeout -k 1 3 eww "$@" 9>&-; }
 windows() {
     local try out
     for try in 1 2 3 4; do
-        out="$(timeout 2 eww active-windows 2>/dev/null)" && { printf '%s\n' "$out"; return 0; }
+        out="$(E active-windows 2>/dev/null)" && { printf '%s\n' "$out"; return 0; }
         sleep 0.15
     done
     return 1
 }
 is_open() { grep -q "^$name:" <<<"$1"; }
-on_screen() { hyprctl layers 2>/dev/null | grep -qE "namespace: eww"; }
+# The volume display has its own namespace (bw_osd) and does not count.
+on_screen() { timeout 2 hyprctl layers 2>/dev/null 9>&- | grep -qE "namespace: eww"; }
 
 restart() {
-    pkill -x eww; sleep 0.3
-    hyprctl dispatch 'hl.dsp.exec_cmd("eww daemon")' >/dev/null 9>&-
-    for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; eww ping >/dev/null 2>&1 && break; done
+    pkill -x eww 9>&-; sleep 0.3
+    pkill -9 -x eww 9>&-
+    timeout 2 hyprctl dispatch 'hl.dsp.exec_cmd("eww daemon")' >/dev/null 9>&-
+    for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; E ping >/dev/null 2>&1 && break; done
 }
 
 if ! now="$(windows)"; then
@@ -35,25 +43,31 @@ if ! now="$(windows)"; then
     restart
     ((shown == 0)) && exit 0
     now=""
+elif [[ -z "${now//[[:space:]]/}" ]] && on_screen; then
+    # Left behind, or still fading out after the last click: look twice.
+    sleep 0.6
+    on_screen && { restart; exit 0; }
 fi
 
 if is_open "$now"; then
     for _ in 1 2 3; do
-        eww close "$name" >/dev/null 2>&1
+        E close "$name" >/dev/null 2>&1
         now="$(windows)" && ! is_open "$now" && break
     done
-    eww update "is_${name}_open=false"
-    # eww forgot the window but it is still drawn: only a restart removes it.
+    E update "is_${name}_open=false"
     sleep 0.5; [[ -z "$(windows)" ]] && on_screen && restart
 else
-    "$(dirname "$(readlink -f "$0")")/../../scripts/blackwall-panels" close 9>&-
-    eww open "$name" >/dev/null
-    high="$(hyprctl monitors -j 2>/dev/null | jq -r '[.[]|select(.id==0)][0] // .[0] | (if .transform % 2 == 1 then .width else .height end) / .scale | floor' 2>/dev/null)"
-    eww update "is_${name}_open=true" ${high:+"screen_height=$high"}
+    "$here/../../scripts/blackwall-panels" close 9>&-
+    if ! E open "$name" >/dev/null 2>&1 && now="$(windows)" && ! is_open "$now"; then
+        restart
+        E open "$name" >/dev/null 2>&1
+    fi
+    high="$(timeout 2 hyprctl monitors -j 2>/dev/null 9>&- | jq -r '[.[]|select(.id==0)][0] // .[0] | (if .transform % 2 == 1 then .width else .height end) / .scale | floor' 2>/dev/null)"
+    E update "is_${name}_open=true" ${high:+"screen_height=$high"}
     # The calendar holds pushed state, so opening it has to refresh that state
     # or it shows whatever month was last paged to, with stale reminders.
     if [[ "$name" == calendar ]]; then
-        ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh
+        timeout 5 ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh 9>&-
     fi
 fi
 exit 0

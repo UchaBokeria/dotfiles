@@ -1,0 +1,10 @@
+#!/bin/bash
+# Reload the panels' files. Always through here, never plain `eww reload`: a
+# reload while a panel was opening left that panel on the screen for good, with
+# the command that opened it waiting for ever.
+run="${XDG_RUNTIME_DIR:-/tmp}/blackwall"
+mkdir -p "$run"
+exec 9>"$run/eww-toggle.lock"
+flock -w 12 9
+"$(dirname "$(readlink -f "$0")")/../../scripts/blackwall-panels" close eww 9>&-
+timeout 8 eww reload 9>&- >/dev/null 2>&1

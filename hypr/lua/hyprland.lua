@@ -38,6 +38,8 @@ require("laptop")
 if named then shortcuts.own() end
 -- What was chosen in the Settings app on this machine. Last, so it wins.
 pcall(dofile, os.getenv("HOME") .. "/.local/state/blackwall/settings.lua")
+-- After the choices, because it reads one of them.
+pcall(require, "doubleclick")
 
 -- Whatever this machine wants on top of the standard set. Defined in
 -- machine.lua; called here so it binds last and therefore wins.

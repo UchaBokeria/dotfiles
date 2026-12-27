@@ -1,6 +1,7 @@
 """The window: a sidebar of pages, cards of rows, and a search across all."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -113,7 +114,8 @@ class Window(Gtk.ApplicationWindow):
         self.book = book            # the module with the pages: pages.py or system.py
         name = getattr(book, "TITLE", "Settings")
         super().__init__(application=app, title=name, default_width=1000, default_height=700, decorated=False)
-        self.facts: dict = {}
+        self.facts: dict = self.remembered()
+        self.fresh: set[str] = set()        # what was asked in this window, not remembered
         self.tokens = tokens(palette())
         self.loading = False
         self.field: Gtk.Text | None = None
@@ -197,22 +199,48 @@ class Window(Gtk.ApplicationWindow):
         self.ask(lambda: self.show(next(p for p in self.pages if p.key == key)))
 
     def ask(self, then) -> None:
-        """Read the state of the machine off the main loop, then draw."""
-        def work():
-            slow = self.book.ONLY.get(page, {})
-            for asks in (self.book.COMMON, slow):
-                facts = self.book.facts(asks)
-                GLib.idle_add(lambda f=facts: (self.facts.update(f), then()) and False)
-        page = self.now
+        """Draw what is known, ask the machine off the main loop, draw again.
+
+        The page's own questions and the common ones go out side by side: one
+        slow answer, a VPN for example, must not hold back the rest."""
+        def work(asks):
+            facts = self.book.facts(asks)
+            GLib.idle_add(lambda: (self.learn(facts), then()) and False)
         if self.facts:
             then()
-        threading.Thread(target=work, daemon=True).start()
+        for asks in (self.book.COMMON, self.book.ONLY.get(self.now, {})):
+            if asks:
+                threading.Thread(target=work, args=(asks,), daemon=True).start()
+
+    # The last answers, so the next window has something to show at once.
+    def memory(self) -> Path:
+        return Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall" / f"window-{self.get_title().lower()}.json"
+
+    def remembered(self) -> dict:
+        try:
+            found = json.loads(self.memory().read_text())
+            return found if isinstance(found, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def learn(self, facts: dict) -> None:
+        self.facts.update(facts)
+        self.fresh.update(facts)
+        try:
+            path = self.memory()
+            path.parent.mkdir(mode=0o700, exist_ok=True)
+            fresh = path.with_suffix(".new")
+            fresh.touch(mode=0o600)
+            fresh.write_text(json.dumps(self.facts))
+            fresh.replace(path)
+        except (OSError, TypeError, ValueError):
+            pass
 
     def show(self, page: P.Page) -> None:
         if self.now != page.key or self.search.get_text():
             return
         groups = page.groups + (page.more(self.facts) if page.more else [])
-        self.put(page.title, self.book.everything(self.facts["hypr"]) if page.key == "all" else groups, page.key)
+        self.put(page.title, self.book.everything(self.facts.get("hypr", {})) if page.key == "all" else groups, page.key)
 
     def find(self, text: str) -> None:
         words = text.lower().split()
@@ -267,8 +295,10 @@ class Window(Gtk.ApplicationWindow):
     # ---- rows ------------------------------------------------------------
     def value(self, row: P.Row):
         if row.opt:
-            d = self.facts["hypr"].get(row.opt) or self.facts["hypr"].get(row.opt.replace(":", ".")) or {}
+            d = self.facts.get("hypr", {}).get(row.opt) or self.facts["hypr"].get(row.opt.replace(":", ".")) or {}
             now = d.get("current", d.get("default"))
+            if row.kind == "text":
+                return ", ".join(map(str, now)) if isinstance(now, list) else "" if now == store.EMPTY else now
             parts = str(now).split()
             return int(parts[0]) if row.kind == "slider" and len(parts) == 4 and len(set(parts)) == 1 else now
         try:
@@ -283,7 +313,7 @@ class Window(Gtk.ApplicationWindow):
         if row.hint:
             words.append(label(row.hint, "hint", wrap=True, max_width_chars=60))
         line.append(words)
-        if row.opt and row.opt in self.facts["chosen"]:
+        if row.opt and row.opt in self.facts.get("chosen", {}):
             reset = Gtk.Button(label="\U000f054c", css_classes=["reset"], valign=Gtk.Align.CENTER,
                                tooltip_text="Back to the rice's own value")
             reset.connect("clicked", lambda *_: self.do(lambda: store.reset_option(row.opt)))
@@ -326,7 +356,10 @@ class Window(Gtk.ApplicationWindow):
     def change(self, row: P.Row, value) -> None:
         if self.loading:
             return
-        self.do((lambda: store.set_option(row.opt, value)) if row.opt else (lambda: row.set(value)),
+        def turn():
+            facts = self.book.facts(self.book.COMMON | self.book.ONLY.get(self.now, {}))
+            return (True, "") if bool(row.get(facts)) == bool(value) else row.set(value)
+        self.do((lambda: store.set_option(row.opt, value)) if row.opt else turn if hasattr(row.set, "turns") else (lambda: row.set(value)),
                 self.confirm if row.trial else None)
 
     def confirm(self) -> None:
@@ -383,7 +416,7 @@ class Window(Gtk.ApplicationWindow):
             facts = self.book.facts(self.book.COMMON | self.book.ONLY.get(self.now, {}))
 
             def draw():
-                self.facts.update(facts)
+                self.learn(facts)
                 if self.search.get_text():
                     self.find(self.search.get_text())
                 else:
