@@ -274,12 +274,14 @@ start_script quiet-dnd "blackwall-quiet dnd-watch" "$BW/scripts/blackwall-quiet"
 
 # Clipboard: history for text and for images, and a keeper that holds a copy
 # after the window it came from has closed. Each is watched on its own, so one
-# that dies comes back without touching the others.
+# that dies comes back without touching the others. A copy that a password
+# manager marks as secret is left to that program, which clears it itself.
 start_script clip-text "wl-paste --type text --watch" "$BW/scripts/blackwall-clip" --watch text
 start_script clip-image "wl-paste --type image --watch" "$BW/scripts/blackwall-clip" --watch image
 command -v wl-clip-persist >/dev/null &&
     start_script clip-keep "wl-clip-persist --clipboard" \
-        wl-clip-persist --clipboard regular --reconnect-tries 5
+        wl-clip-persist --clipboard regular --reconnect-tries 5 \
+        --all-mime-type-regex '(?i)^(?!x-kde-passwordManagerHint).+'
 
 # Laptop only: power, screen, idle and lid. Both are pointless without a battery.
 if grep -qs Battery /sys/class/power_supply/BAT*/type; then

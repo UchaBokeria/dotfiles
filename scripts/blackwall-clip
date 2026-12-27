@@ -36,10 +36,19 @@ case "${1:-pick}" in
         file="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/clip.XXXXXX")" || exit 1
         trap 'rm -f "$file" "$file.webp"' EXIT
         cat > "$file"
-        if (($(stat -c %s "$file") > 5000000)) && [[ "$(file -b --mime-type "$file")" == image/* ]]; then
-            magick "$file" -define webp:lossless=true "$file.webp" 2>/dev/null
+        # The decoder is named, never guessed: a copied SVG could otherwise make
+        # ImageMagick open files or addresses of its choosing.
+        kind=
+        if (($(stat -c %s "$file") > 5000000)); then
+            case "$(file -b --mime-type "$file")" in
+                image/png) kind=png ;; image/jpeg) kind=jpeg ;; image/bmp | image/x-ms-bmp) kind=bmp ;;
+            esac
+        fi
+        if [[ -n "$kind" ]]; then
+            limits=(-limit memory 1GiB -limit map 1GiB -limit disk 1GiB -limit time 20)
+            magick "${limits[@]}" "$kind:$file" -define webp:lossless=true "webp:$file.webp" 2>/dev/null
             (($(stat -c %s "$file.webp" 2>/dev/null || echo 9999999) > 5000000)) &&
-                magick "$file" -quality 92 "$file.webp" 2>/dev/null
+                magick "${limits[@]}" "$kind:$file" -quality 92 "webp:$file.webp" 2>/dev/null
             [[ -s "$file.webp" ]] && mv "$file.webp" "$file"
         fi
         cliphist store < "$file"
@@ -72,7 +81,7 @@ trap 'rm -f "$file"' EXIT
 printf '%s\n' "$chosen" | cliphist decode > "$file"
 if [[ "$(file -b --mime-type "$file")" == image/webp ]]; then
     # See --store: programs that take a picture expect PNG.
-    magick "$file" png:- | wl-copy --type image/png >/dev/null 2>&1
+    magick "webp:$file" png:- | wl-copy --type image/png >/dev/null 2>&1
 else
     wl-copy < "$file" >/dev/null 2>&1
 fi
