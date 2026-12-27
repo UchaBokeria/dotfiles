@@ -243,7 +243,11 @@ class TestBackdrop:
     def test_glass_numbers_match_the_compositor_config(self):
         """backdrop.py predicts what glass.lua draws; they must not drift."""
         lua = (ROOT.parent / "hypr" / "lua" / "glass.lua").read_text()
-        blocks = re.findall(r'hg\.preset\("(\w+)".*?dark = \{(.*?)\}', lua, re.S)
+        # Only tables written inline in a preset call, so that a later
+        # per-machine override cannot be mistaken for the base numbers.
+        blocks = re.findall(
+            r'hg\.preset\("(\w+)",\s*\{(?:(?!hg\.preset).)*?dark = \{(.*?)\}',
+            lua, re.S)
         found = {name: {k: float(v) for k, v in
                         re.findall(r"(\w+)\s*=\s*([\d.]+)", body)}
                  for name, body in blocks}
