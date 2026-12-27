@@ -107,6 +107,49 @@ hg.preset("blackwall", {
     },
 })
 
+-- The laptop has a screen worth looking into: OLED, 243 dpi. Its glass is a
+-- clear lens instead of frost - the wallpaper stays sharp enough to recognise,
+-- bends and splits into colour in a narrow rim, and the rim mirrors what is
+-- next to it. Frost comes in only where another window lies behind, which is
+-- where text would fight text. The light comes from the top left everywhere.
+--
+-- A preset of the same name extends the first, so everything below that says
+-- `inherits = "blackwall"` follows.
+local laptop = require("hardware").laptop
+if laptop then
+    local lens = {
+        blur_strength        = 0.55,
+        blur_iterations      = 3,
+        frost                = 0.85,
+        frost_blur           = 2.4,
+        edge_thickness_px    = 26,
+        edge_height          = 44,
+        refraction_strength  = 0.90,
+        chromatic_aberration = 0.55,
+        fresnel_strength     = 0.50,
+        fresnel_tint         = 0.35,
+        fresnel_reflection   = 0.60,
+        specular_strength    = 0.90,
+        specular_angle       = 325,
+        bevel_strength       = 0.80,
+        bevel_size           = 2.5,
+        bevel_tint           = 0.30,
+        bevel_angle          = 325,
+        bevel_shadow         = 0.40,
+        focus_light          = 0.50,
+        lens_distortion      = 0.35,
+        dark = {
+            brightness   = 0.92,
+            contrast     = 1.12,
+            saturation   = 1.05,
+            vibrancy     = 0.45,
+            adaptive_dim = 0.42,
+        },
+    }
+    hg.preset("blackwall", lens)
+    hg.preset("blackwall_calm", { inherits = "blackwall", frost = 0, blur_strength = 0.9, blur_iterations = 2 })
+end
+
 -- Panels hold text read at a glance - the launcher, notifications, the
 -- control centre. More frost and more dimming behind them, and less movement
 -- at the rim, so the words never swim.
@@ -127,6 +170,18 @@ hg.preset("blackwall_panel", {
         adaptive_dim = 0.62,
     },
 })
+if laptop then
+    hg.preset("blackwall_panel", {
+        inherits             = "blackwall",
+        blur_strength        = 1.5,
+        frost                = 0,
+        edge_thickness_px    = 18,
+        edge_height          = 30,
+        refraction_strength  = 0.70,
+        chromatic_aberration = 0.35,
+        lens_distortion      = 0.10,
+    })
+end
 
 -- ---- layers ---------------------------------------------------------------
 -- Each call whitelists a namespace; anything not named here keeps Hyprland's

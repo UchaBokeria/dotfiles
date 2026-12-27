@@ -69,11 +69,12 @@ for _, c in ipairs({ "xdg-desktop-portal-gtk", "xdg-desktop-portal-kde" }) do
 end
 hl.window_rule({ match = { class = "^(xdg-desktop-portal-hyprland)$" }, float = true, center = true })
 
--- Every new window floats, centred, by request. This is mutually exclusive
--- with the scrolling layout - a tiling layout with nothing to tile arranges an
--- empty set - so general.layout stays dwindle. Drop these three and set
--- layout = "scrolling" in settings.lua to switch back.
-hl.window_rule({ match = { class = "^(.*)$" }, float = true, center = true, size = "1200 800" })
+-- Unless the windows scroll in a row (hardware.lua), every new one floats,
+-- centred, by request. A tiling layout with nothing to tile arranges nothing,
+-- so it is one or the other. Dialogs and small tools float in both.
+if require("hardware").windows == "float" then
+    hl.window_rule({ match = { class = "^(.*)$" }, float = true, center = true, size = "1200 800" })
+end
 
 -- ArchPilot sizes itself: it opens as a prompt box and grows with the answer,
 -- up to a cap. The blanket rule above was forcing it to 1200x800 at map time,

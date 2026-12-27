@@ -37,6 +37,8 @@ BW = Path(__file__).resolve().parent.parent
 STATE = HOME / ".local/state/blackwall"
 SETTINGS = STATE / "power.json"
 MONITOR = STATE / "monitor.lua"
+EFFECTS = STATE / "effects.lua"
+WINDOWS = STATE / "windows.lua"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
 WATCH_PID = RUN / "power-watch.pid"
 IDLE = RUN / "idle"                      # the furthest idle step reached, until input
@@ -44,7 +46,7 @@ AUTOLOGIN = Path("/etc/sddm.conf.d/10-autologin.conf")
 REPO_WATCH = HOME / ".config/repo-watch/config.json"
 SUPPLIES = Path("/sys/class/power_supply")
 
-DEFAULTS = {"scale": 1.5, "refresh": "auto", "awake": False}
+DEFAULTS = {"scale": 1.5, "refresh": "auto", "awake": False, "effects": "auto"}
 SCALES = (1.25, 1.5, 2.0)
 MODES = {"quiet": "Quiet", "balanced": "Balanced", "turbo": "Performance"}
 PLATFORM = {"quiet": "quiet", "low-power": "quiet", "balanced": "balanced", "performance": "turbo"}
@@ -222,6 +224,35 @@ def apply_screen() -> None:
         hyprctl("eval", line)
 
 
+def windows() -> str:
+    """How new windows are placed. The same rule as hypr/lua/hardware.lua."""
+    chosen = re.fullmatch(r'return "(scroll|float)"', read(WINDOWS))
+    return chosen[1] if chosen else "scroll" if battery() else "float"
+
+
+def arrange(how: str) -> None:
+    """Rules only meet new windows, so move the open ones over as well."""
+    try:
+        clients = json.loads(run("hyprctl", "clients", "-j"))
+    except ValueError:
+        return
+    for c in clients:
+        # Small ones are dialogs and tools; they float either way.
+        if c["floating"] == (how == "scroll") and min(c["size"]) > 420 and c["workspace"]["id"] > 0 and not c["pinned"]:
+            hyprctl("dispatch", f'hl.dsp.window.float({{ action = "{"disable" if how == "scroll" else "enable"}", window = "address:{c["address"]}" }})')
+
+
+def apply_effects() -> None:
+    """Rich effects on the charger, calm ones on battery (hypr/lua/laptop.lua)."""
+    level = settings()["effects"]
+    if level == "auto":
+        level = "rich" if supply_online() else "calm"
+    line = f'return "{level}"'
+    if read(EFFECTS) != line:
+        write(EFFECTS, line + "\n")
+        hyprctl("eval", f'blackwall_effects("{level}")')
+
+
 def backlight() -> str:
     """The panel's own backlight. The NVIDIA one exists but drives nothing here."""
     names = [p.name for p in Path("/sys/class/backlight").glob("*")]
@@ -318,6 +349,7 @@ def status() -> dict:
     bat = battery_info()
     return {"laptop": bat["present"], "battery": bat, "mode": mode(), "rtx": rtx(), "ai": ai(),
             "scale": f"{float(conf['scale']):g}", "refresh": str(conf["refresh"]),
+            "effects": conf["effects"], "windows": windows(),
             "awake": bool(conf["awake"]), "autologin": AUTOLOGIN.exists(),
             "autopull": bool(load_json(REPO_WATCH).get("auto_pull"))}
 
@@ -419,6 +451,7 @@ def watch() -> int:
     signal.signal(signal.SIGUSR1, lambda *_: None)
     keep_awake = None
     apply_screen()
+    apply_effects()
     monitor = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=power_supply"],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     events = event_socket()
@@ -457,6 +490,7 @@ def watch() -> int:
         if now != plugged:
             plugged, awake_since = now, None
             apply_screen()
+            apply_effects()
             idle("keyboard-on")
             unplugged = time.monotonic()
         if not plugged:
@@ -530,6 +564,15 @@ def main(argv: list[str]) -> int:
         elif what == "refresh" and arg in ("auto", "60", "120"):
             save(refresh=arg)
             apply_screen()
+        elif what == "windows" and arg in ("scroll", "float", "toggle"):
+            if arg == "toggle":
+                arg = "float" if windows() == "scroll" else "scroll"
+            write(WINDOWS, f'return "{arg}"\n')
+            hyprctl("reload")
+            arrange(arg)
+        elif what == "effects" and arg in ("auto", "rich", "calm"):
+            save(effects=arg)
+            apply_effects()
         elif what == "scale" and arg and float(arg) in SCALES:
             save(scale=float(arg))
             apply_screen()

@@ -34,10 +34,10 @@ hl.config({
         resize_on_border = false,
         allow_tearing = false,
 
-        -- `scrolling` is Hyprland's own niri-style layout. Floating windows
-        -- are on by request (see rules.lua), and the two are mutually
-        -- exclusive, so this stays dwindle.
-        layout = "dwindle",
+        -- `scrolling` is Hyprland's own niri-style layout: a row of columns
+        -- inside each workspace. It needs tiled windows, so rules.lua floats
+        -- them only when it is off. See hardware.lua for the choice.
+        layout = require("hardware").windows == "scroll" and "scrolling" or "dwindle",
     },
 
     decoration = {
@@ -111,11 +111,12 @@ hl.config({
         },
     },
 
-    -- Hyprland's own niri-style scrolling layout, kept configured so switching
-    -- `general.layout` to "scrolling" is the only change needed.
     scrolling = {
-        column_width = 0.5,
-        explicit_column_widths = "0.333, 0.5, 0.667, 1.0",
+        -- Two columns and the edge of a third, so it is visible that the row
+        -- goes on.
+        column_width = 0.485,
+        fullscreen_on_one_column = true,
+        explicit_column_widths = "0.333, 0.485, 0.667, 1.0",
         focus_fit_method = 1,
         -- How much of the focused column must be visible before the view
         -- scrolls. The default 0.4 lets a column sit 60% off-screen and only

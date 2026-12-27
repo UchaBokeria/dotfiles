@@ -113,6 +113,18 @@ hl.bind(SUPER .. " + bracketright",
 hl.bind(SUPER .. " + bracketleft",
         hl.dsp.window.resize({ x = -60, y = 0, relative = true }), { repeating = true })
 
+-- Windows in a scrolling row, or floating: hypr/lua/hardware.lua.
+hl.bind(SUPER .. " + Y", run(bw .. "/scripts/blackwall-power windows toggle"))
+if require("hardware").windows == "scroll" then
+    -- Wider and narrower in fixed steps; the whole row back in view; the
+    -- window to its own column or back; the column along the row.
+    hl.bind(SUPER .. " + period",         hl.dsp.layout("colresize +conf"))
+    hl.bind(SUPER .. " + comma",          hl.dsp.layout("colresize -conf"))
+    hl.bind(SUPER .. " + SHIFT + period", hl.dsp.layout("swapcol r"))
+    hl.bind(SUPER .. " + SHIFT + comma",  hl.dsp.layout("swapcol l"))
+    hl.bind(SUPER .. " + slash",          hl.dsp.layout("promote"))
+end
+
 -- ---- capture -------------------------------------------------------------
 -- SUPER+Print is flameshot (select, annotate, Ctrl+C to copy) - user choice.
 -- SUPER+N is blackwall-shot (grim/slurp/wl-copy): proven to land image/png on
