@@ -12,15 +12,17 @@
       (label :class "stat-label" :xalign 0 :text label))))
 
 (defwidget control_center_sys [?cpu ?ram ?storage ?net]
-  (eventbox :cursor "hand2"
-    (button :class "cc-card cc-gap cc-sys" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-menu &"
-      (box :orientation "v" :space-evenly false :spacing 10
-        (box :orientation "h" :space-evenly true
-          (stat_ring :label "Processor" :value cpu :warn {cpu > 90})
-          (stat_ring :label "Memory" :value ram :warn {ram > 90})
-          (stat_ring :label "Disk" :value storage :warn {storage > 90}))
-        (box :orientation "h" :space-evenly false :spacing 10
-          (graph :class "net-graph" :value {net.down + net.up} :time-range "90s" :thickness 2 :line-style "round"
-                 :dynamic true :height 26 :hexpand true)
-          (label :class "net-down" :text "↓ ${net.down}")
-          (label :class "net-up" :text "↑ ${net.up} KB/s"))))))
+  (box :class "cc-card cc-gap cc-sys" :orientation "v" :space-evenly false :spacing 6
+    (box :orientation "h" :space-evenly true
+      (eventbox :cursor "hand2" (button :class "cc-words" :tooltip "What uses the processor" :onclick "eww update cc_view=processes proc_sort=cpu proc_down=true"
+        (stat_ring :label "Processor" :value cpu :warn {cpu > 90})))
+      (eventbox :cursor "hand2" (button :class "cc-words" :tooltip "What uses the memory" :onclick "eww update cc_view=processes proc_sort=mem proc_down=true"
+        (stat_ring :label "Memory" :value ram :warn {ram > 90})))
+      (eventbox :cursor "hand2" (button :class "cc-words" :tooltip "What can be cleaned up" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-menu health &"
+        (stat_ring :label "Disk" :value storage :warn {storage > 90}))))
+    (eventbox :cursor "hand2" (button :class "cc-words" :tooltip "Network" :onclick "~/.config/eww/scripts/toggle network &"
+      (box :orientation "h" :space-evenly false :spacing 10
+        (graph :class "net-graph" :value {net.down + net.up} :time-range "90s" :thickness 2 :line-style "round"
+               :dynamic true :height 26 :hexpand true)
+        (label :class "net-down" :text "↓ ${net.down}")
+        (label :class "net-up" :text "↑ ${net.up} KB/s"))))))

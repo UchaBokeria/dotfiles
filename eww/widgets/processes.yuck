@@ -1,0 +1,61 @@
+;; What runs: a page inside the battery panel and the control center.
+
+(defvar proc_sort "cpu")
+(defvar proc_down true)
+;; The program whose ending waits for a second click.
+(defvar proc_arm "")
+
+(defpoll processes
+  :initial `{"ready":false,"cpu":0,"cores":[],"heat":0,"mem":0,"used":"","total":"","many":0,"list":[]}`
+  :interval "2s"
+  :run-while {(is_battery_open && battery_view == "processes") || (is_control_center_open && cc_view == "processes")}
+  `~/.config/.dotfiles/blackwall/scripts/blackwall-power processes`)
+
+(defwidget proc_sorter [id label]
+  (eventbox :cursor "hand2" :hexpand true
+    (button :class "choice ${proc_sort == id ? "on" : ""}" :tooltip {proc_sort == id ? "Turn the order around" : "Sort by it"}
+            :onclick {proc_sort == id ? "eww update proc_down=${!proc_down}" : "eww update proc_sort=${id} proc_down=${id != "name"}"}
+      (box :orientation "h" :space-evenly false :spacing 6 :halign "center"
+        (label :text label)
+        (label :class "arrow" :text {proc_sort != id ? "" : proc_down ? "󰁅" : "󰁝"})))))
+
+(defwidget proc_row [one]
+  (box :class "row" :orientation "h" :space-evenly false :spacing 12
+    (box :class "user-picture" :valign "center" :style "background-image: url('${one.icon}');")
+    (box :orientation "v" :space-evenly false :spacing 1 :width 172 :valign "center"
+      (label :class "cc-name" :xalign 0 :limit-width 24 :text {one.name})
+      (label :class "cc-about" :xalign 0 :text {proc_arm == one.name ? "End it now?" : one.about}))
+    (box :hexpand true :valign "center"
+      (progress :class "user-bar" :value {one.bar} :orientation "h" :hexpand true :valign "center"))
+    (label :class "proc-number num" :width 58 :xalign 1 :text "${one.cpu < 10 ? one.cpu : round(one.cpu, 0)}%")
+    (label :class "proc-number num ${one.mem > 2000 ? "much" : ""}" :width 66 :xalign 1 :text {one.mem >= 1000 ? "${round(one.mem / 1000, 1)} GB" : "${one.mem} MB"})
+    (box :orientation "h" :space-evenly false :spacing 5 :width 72 :halign "end" :valign "center"
+      (for act in {!one.mine ? [] : proc_arm == one.name
+                   ? [{"icon": "󰄬", "tip": "Yes, end it", "do": "~/.config/.dotfiles/blackwall/scripts/blackwall-power end '${one.name}' & eww update proc_arm='' &", "danger": true},
+                      {"icon": "󰅖", "tip": "Leave it running", "do": "eww update proc_arm=''", "danger": false}]
+                   : [{"icon": "󰅖", "tip": "End this program", "do": "eww update proc_arm='${one.name}'", "danger": false}]}
+        (round_btn :small true :icon {act.icon} :tip {act.tip} :danger {act.danger} :onclick {act.do})))))
+
+(defwidget processes_page [back]
+  (box :class "wide-page" :orientation "v" :space-evenly false :spacing 12
+    (page_head :title "Processes" :back back :about {processes.ready ? "${processes.many} running" : "Counting"}
+      (round_btn :small true :icon "󰆍" :tip "Open btop, with everything" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-panels close & kitty --class blackwall-job btop &"))
+    (box :class "cc-card proc-top" :orientation "h" :space-evenly false :spacing 18
+      (stat_ring :label "Processor" :value {processes.cpu} :warn {processes.cpu > 90})
+      (stat_ring :label "${processes.used} of ${processes.total} GB" :value {processes.mem} :warn {processes.mem > 90})
+      (box :orientation "v" :space-evenly false :valign "center" :visible {processes.heat > 0}
+        (label :class "gauge-value num ${processes.heat > 90 ? "hot" : ""}" :xalign 0 :text "${processes.heat} °C")
+        (label :class "stat-label" :xalign 0 :text "Heat"))
+      (box :class "cores" :orientation "h" :space-evenly true :spacing 4 :hexpand true
+        (for core in {processes.cores}
+          (progress :class "core ${core > 90 ? "hot" : ""}" :orientation "v" :flipped true :value core :halign "center"))))
+    (box :class "choices" :orientation "h" :space-evenly true
+      (proc_sorter :id "cpu" :label "Processor")
+      (proc_sorter :id "mem" :label "Memory")
+      (proc_sorter :id "name" :label "Name"))
+    (box :class "cc-card page-card" :orientation "v" :space-evenly false
+      (box :visible {!processes.ready} :vexpand true (waiting :text "Counting what runs"))
+      (scroll :vscroll true :hscroll false :visible {processes.ready} :height {screen_height > 1000 ? 560 : 480}
+        (box :orientation "v" :space-evenly false :spacing 2
+          (for one in {jq(processes.list, "sort_by(.${proc_sort}${proc_sort == "name" ? "|ascii_downcase" : ""})${proc_down ? "|reverse" : ""}")}
+            (proc_row :one one)))))))

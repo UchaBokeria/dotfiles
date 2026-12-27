@@ -23,7 +23,10 @@ weight:
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from .color import BLACK, WHITE, Colour
 from .palette import Palette
@@ -137,6 +140,7 @@ class Tokens:
     font_ui: str
     font_mono: str
     font_icon: str
+    text_scale: float
     t_xs: str
     t_sm: str
     t_md: str
@@ -177,6 +181,25 @@ class Tokens:
             f"{mid.css} 45%, {lo.css} 100%)"
         )
 
+    def size(self, pixels: float) -> str:
+        """A length that follows the chosen text size, for surfaces that need their own."""
+        return f"{pixels * self.text_scale:.4g}px"
+
+
+def chosen_text() -> dict:
+    """Family and size of the text, from Settings, Look. 100 is as designed."""
+    kept = Path(os.environ.get("BW_SETTINGS_DIR") or Path.home() / ".local/state/blackwall") / "settings.json"
+    try:
+        text = json.loads(kept.read_text()).get("text", {})
+    except (OSError, ValueError, AttributeError):
+        text = {}
+    family = str(text.get("family") or "Inter").replace('"', "").replace(";", "").replace("}", "")
+    try:
+        size = min(140, max(80, int(text.get("size", 100))))
+    except (TypeError, ValueError):
+        size = 100
+    return {"family": family, "size": size}
+
 
 def _dim(fg: Colour, percent: int, backgrounds, floor: float) -> Colour:
     """`fg` at `percent`, made more opaque if that would be too faint to read."""
@@ -192,6 +215,11 @@ def build(palette: Palette) -> Tokens:
     # hand back a foreground a shade off its own background. repair() fixes the
     # whole palette here, once, so every surface gets the same corrected one.
     fixed = repair(palette)
+    text = chosen_text()
+
+    def px(size: float) -> str:
+        return f"{size * text['size'] / 100:.4g}px"
+
     palette, s = fixed.palette, fixed.surfaces
     bg, fg = palette.bg, palette.fg
     accent = usable_accent(palette.accent, bg)
@@ -201,8 +229,8 @@ def build(palette: Palette) -> Tokens:
     status = ((bg, 4.5), (s.brightest, 3.0))
     warn, bad, good = (lift(c, status) for c in (WARN, BAD, GOOD))
     # Muted and faint are fg made see-through; measured on bg and on a panel.
-    muted = _dim(fg, 66, (bg, s.panel), 4.5)
-    faint = _dim(fg, 40, (bg, s.panel), 3.0)
+    muted = _dim(fg, 74, (bg, s.panel), 4.5)
+    faint = _dim(fg, 52, (bg, s.panel), 3.0)
     # The bar and the panels get more opaque only on a very bright wallpaper.
     thin_up = round((s.bar_alpha - BAR_ALPHA) * 100)
     glass_up = round((s.panel_alpha - PANEL_ALPHA) * 100)
@@ -298,7 +326,7 @@ def build(palette: Palette) -> Tokens:
         # codepoint. Anything that renders an icon must set `font_icon`
         # explicitly on that element - see waybar's icon rules and eww's
         # .vol-icon.
-        font_ui='"Inter", "SF Pro Text", "Noto Sans", '
+        font_ui=f'"{text["family"]}", "Inter", "Noto Sans", '
                 '"JetBrainsMono Nerd Font", "Symbols Nerd Font", sans-serif',
         font_mono='"JetBrainsMono Nerd Font", "MesloLGS Nerd Font", '
                   '"MesloLGS NF", monospace',
@@ -311,11 +339,12 @@ def build(palette: Palette) -> Tokens:
         # works, and keep it a single name - a comma list only makes it harder
         # to tell which member actually answered.
         font_icon='"Symbols Nerd Font"',
-        t_xs="10px",
-        t_sm="11px",
-        t_md="13px",
-        t_lg="15px",
-        t_xl="24px",
+        text_scale=text["size"] / 100,
+        t_xs=px(12),
+        t_sm=px(13),
+        t_md=px(14),
+        t_lg=px(16),
+        t_xl=px(24),
 
         ease="cubic-bezier(0.32, 0.72, 0, 1)",  # iOS-ish: quick out, long settle
         quick="150ms",

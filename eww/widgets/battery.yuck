@@ -24,8 +24,8 @@
 (defwidget power_row [label ?tip]
   (box :tooltip {tip ?: ""} :orientation "v" :space-evenly false :spacing 6
     (box :orientation "h" :space-evenly false :spacing 8
-      (label :class "list-name" :text label :xalign 0)
-      (label :class "stat-label" :text {tip ?: ""} :xalign 1 :hexpand true :limit-width 44))
+      (label :class "cc-name" :text label :xalign 0)
+      (label :class "cc-about" :text {tip ?: ""} :xalign 1 :hexpand true :limit-width 44))
     (box :class "choices" :orientation "h" :space-evenly true
       (children))))
 
@@ -35,43 +35,44 @@
   :windowtype "dialog"
   :namespace "eww_ios"
   :geometry (geometry :anchor "top right" :x "20px" :y "20px" :width "410px")
-  (box :class "bar-window"
-    (battery_panel)))
+  (box :class "cc panel" :orientation "v" :space-evenly false
+    (for _ in {battery_view == "" ? [1] : []} (battery_panel))
+    (for _ in {battery_view == "processes" ? [1] : []} (processes_page :back "eww update battery_view=''"))))
 
 (defwidget battery_panel []
-  (box :class "bar-widget" :orientation "v" :space-evenly false :spacing 0
+  (box :orientation "v" :space-evenly false :spacing 12
 
-    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 10
+    (box :class "cc-card" :orientation "v" :space-evenly false :spacing 10
       (box :orientation "h" :space-evenly false :spacing 11
         (label :class "power-icon ${power.battery.plugged != "" ? "good" : power.battery.percent <= 20 ? "warn" : ""}"
                :text {power.battery.icon})
         (label :class "power-percent" :text "${power.battery.percent}%")
         (box :orientation "v" :space-evenly false :valign "center" :hexpand true
-          (label :class "list-name" :xalign 0
+          (label :class "cc-name" :xalign 0
                  :text {power.battery.left != ""
                         ? "${power.battery.left} ${power.battery.status == "Charging" ? "to ${power.battery.limit}%" : "left"}"
-                        : power.battery.plugged != "" ? "plugged in" : "on battery"})
-          (label :class "stat-label" :xalign 0 :limit-width 30
+                        : power.battery.plugged != "" ? "Plugged in" : "On battery"})
+          (label :class "cc-about" :xalign 0 :limit-width 30
                  :text {power.rtx.awake
                         ? "RTX awake${arraylength(power.rtx.holders) > 0 ? ", ${power.rtx.holders[0]}" : ""}"
                         : "RTX asleep"}))
-        (label :class "stat-label" :valign "center"
+        (label :class "cc-about" :valign "center"
                :text {power.battery.watts > 0 ? "${power.battery.watts} W" : ""}))
       (image :visible {battery_history.chart != ""} :path {battery_history.chart}
              :image-width 350 :image-height 122))
 
-    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 8
+    (box :class "cc-card" :orientation "v" :space-evenly false :spacing 8
       (box :orientation "h" :space-evenly true :spacing 8
-        (power_mode :value "quiet"    :icon "󰌪" :label "Silent"   :about "cool, long battery")
-        (power_mode :value "balanced" :icon "󰾅" :label "Balanced" :about "everyday")
-        (power_mode :value "turbo"    :icon "󰓅" :label "Turbo"    :about "fast and loud")))
+        (power_mode :value "quiet"    :icon "󰌪" :label "Silent"   :about "Long battery")
+        (power_mode :value "balanced" :icon "󰾅" :label "Balanced" :about "Every day")
+        (power_mode :value "turbo"    :icon "󰓅" :label "Turbo"    :about "Fast, loud")))
 
-    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 12
-      (power_row :label "Refresh rate" :tip "auto: 120 on the charger"
+    (box :class "cc-card" :orientation "v" :space-evenly false :spacing 12
+      (power_row :label "Refresh rate" :tip "Auto: 120 on the charger"
         (power_choice :value "auto" :label "Auto"   :current {power.refresh} :command "refresh")
         (power_choice :value "60"   :label "60 Hz"  :current {power.refresh} :command "refresh")
         (power_choice :value "120"  :label "120 Hz" :current {power.refresh} :command "refresh"))
-      (power_row :label "Effects" :tip "auto: calm on battery"
+      (power_row :label "Effects" :tip "Auto: calm on battery"
         (power_choice :value "auto" :label "Auto" :current {power.effects} :command "effects")
         (power_choice :value "rich" :label "Rich" :current {power.effects} :command "effects")
         (power_choice :value "calm" :label "Calm" :current {power.effects} :command "effects"))
@@ -81,37 +82,43 @@
         (power_choice :value "+5"   :label "+5"        :current "" :command "charge")
         (power_choice :value "full" :label "100% once" :current "" :command "charge")))
 
-    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 7
-      (label :class "section-title" :xalign 0 :text "Using the processor now, of 100%")
-      ;; In a box of its own: eww puts what a `for` makes after its siblings.
-      (box :orientation "v" :space-evenly false :spacing 7
-        (label :class "stat-label" :xalign 0 :visible {arraylength(battery_history.users) == 0} :text "Nothing much")
-        (for one in {battery_history.users}
-          (box :class "user" :orientation "h" :space-evenly false :spacing 12
-            (box :class "user-picture" :valign "center" :style "background-image: url('${one.icon}');")
-            (box :orientation "v" :space-evenly false :spacing 6 :hexpand true :valign "center"
-              (box :orientation "h" :space-evenly false
-                (label :class "user-name" :xalign 0 :hexpand true :limit-width 28 :text {one.name})
-                (label :class "user-much" :text "${one.cpu < 10 ? round(one.cpu, 1) : round(one.cpu, 0)}%"))
-              (progress :class "user-bar" :value {one.bar} :orientation "h" :hexpand true))))))
+    ;; The whole card is a button to the full list.
+    (eventbox :cursor "hand2"
+      (button :class "cc-card press" :tooltip "Everything that runs" :onclick "eww update battery_view=processes"
+        (box :orientation "v" :space-evenly false :spacing 9
+          (box :orientation "h" :space-evenly false :spacing 4
+            (label :class "cc-title" :xalign 0 :hexpand true :text "Processes")
+            (label :class "link" :text "Show all")
+            (label :class "arrow" :valign "center" :text "󰅂"))
+          (label :class "cc-about" :xalign 0 :visible {arraylength(battery_history.users) == 0} :text "Nothing much is running")
+          ;; In a box of its own: eww puts what a `for` makes after its siblings.
+          (box :orientation "v" :space-evenly false :spacing 8
+            (for one in {battery_history.users}
+              (box :class "user" :orientation "h" :space-evenly false :spacing 12
+                (box :class "user-picture" :valign "center" :style "background-image: url('${one.icon}');")
+                (box :orientation "v" :space-evenly false :spacing 6 :hexpand true :valign "center"
+                  (box :orientation "h" :space-evenly false
+                    (label :class "cc-name" :xalign 0 :hexpand true :limit-width 28 :text {one.name})
+                    (label :class "cc-name num" :text "${one.cpu < 10 ? round(one.cpu, 1) : round(one.cpu, 0)}%"))
+                  (progress :class "user-bar" :value {one.bar} :orientation "h" :hexpand true))))))))
 
-    (box :class "bar-widget-section" :orientation "v" :space-evenly false :spacing 7
+    (box :class "cc-card" :orientation "v" :space-evenly false :spacing 7
          :visible {arraylength(battery_history.sleeps) > 0}
-      (label :class "section-title" :xalign 0 :text "Used while asleep")
+      (label :class "cc-title" :xalign 0 :text "Used while asleep")
       (box :orientation "v" :space-evenly false :spacing 7
         (for one in {battery_history.sleeps}
           (box :orientation "h" :space-evenly false :spacing 9
             (box :orientation "v" :space-evenly false :hexpand true
-              (label :class "list-name" :xalign 0 :text {one.when})
-              (label :class "stat-label" :xalign 0 :text {one.text}))
-            (label :class "stat-label" :valign "center" :text {one.rate})))))
+              (label :class "cc-name" :xalign 0 :text {one.when})
+              (label :class "cc-about" :xalign 0 :text {one.text}))
+            (label :class "cc-about" :valign "center" :text {one.rate})))))
 
-    (box :class "bar-widget-section" :orientation "h" :space-evenly true :spacing 6
-      (shortcut :icon "󰅶" :label "keep awake" :tip "No black screen or sleep, even with the lid closed. It dims after 15 minutes and still locks"
+    (box :class "cc-card" :orientation "h" :space-evenly true :spacing 6
+      (shortcut :icon "󰅶" :label "Keep awake" :tip "No black screen or sleep, even with the lid closed. It dims after 15 minutes and still locks"
                 :active {power.awake}
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power awake toggle &")
       (box :visible {power.ai.running}
-        (shortcut :icon "󰚩" :label "stop AI" :tip "Local AI is running and keeps the RTX awake" :active true
+        (shortcut :icon "󰚩" :label "Stop AI" :tip "Local AI is running and keeps the RTX awake" :active true
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ai stop &"))
-      (shortcut :icon "󰒓" :label "all settings" :tip "Limits, idle times, keyboard light and the rest"
+      (shortcut :icon "󰒓" :label "All settings" :tip "Limits, idle times, keyboard light and the rest"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings power &"))))

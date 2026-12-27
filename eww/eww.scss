@@ -41,114 +41,6 @@ button:active {
   -gtk-outline-radius: 0;
 }
 
-/* ---- the panel ------------------------------------------------------ *
- * `.bar-window` is the outer surface a defwindow carries; `.bar-widget` is the
- * pane inside it. They are separate so the window can own the rim and the drop
- * while the pane owns the padding.
- * -------------------------------------------------------------------- */
-
-/* The layer surface itself is transparent and only supplies breathing room.
-   The glass sits on the pane inside it, because an outer box-shadow drawn on
-   the outermost widget has nowhere to go - GTK paints within the surface, so
-   the drop is clipped inward and reads as a dark band around the inside of the
-   edge. Giving the shadow a transparent margin to fall into is what makes it a
-   shadow rather than a vignette. Hyprland does not shadow layer surfaces, so
-   unlike a real window this one has to draw its own. */
-.bar-window {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  /* No padding. This was a 16px transparent margin for a drop shadow the pane
-     inside no longer draws (see .bar-widget below), and it pushed the
-     calendar, clocks, audio and network panels 16px further from the screen
-     edge than the control centre, which never had this class applied at all.
-     The gutter is each panel's own x/y in the yuck, and it is 20 everywhere. */
-  padding: 0;
-  min-width: 380px;
-}
-
-.bar-widget {
-  background: $glass_fill;
-  /* Rim only. $ring_drop ends in `0 30px 80px` - an 80px blur offset 30px
-     down - and .bar-window only leaves 16px of margin for it, so it was
-     clipped into a hard smear and then blurred again by the compositor's
-     layerrule. The same call was already made for the waybar capsules and
-     ArchPilot: the blur behind a panel already separates it from the
-     wallpaper, and a drop shadow on top of that reads as dirt. */
-  box-shadow: $ring;
-  border: none;
-  border-radius: $r_lg;
-  padding: 18px;
-}
-
-/* A raised pane within the panel: one step forward, its own hairline. */
-.bar-widget-section {
-  /* Glass with a lit top edge, not a flat fill inside a hairline ring.
-     
-     The ring was a second border a few pixels inside the panel's own, and two
-     concentric outlines around the same content read as a box someone forgot
-     to remove. Depth does the separating instead: a soft vertical gradient and
-     a single highlight along the top, so the section sits *in* the panel
-     rather than being drawn on it.
-     
-     This is a container, which is why it gets a gradient while the controls
-     stay flat - the quick action tiles were flattened for the opposite reason,
-     that a control lit like a surface reads as a different design. */
-  background: linear-gradient(160deg, $glass_hi 0%, $glass 55%, $glass_lo 100%);
-  box-shadow: inset 0 1px 0 $rim_top;
-  border: none;
-  border-radius: $r_md;
-  padding: 10px;
-  margin-top: 10px;
-}
-
-/* ---- controls -------------------------------------------------------- */
-
-.icon-btn {
-  background: $raised_hi;
-  box-shadow: inset 0 0 0 1px $edge;
-  border: none;
-  border-radius: $r_md;
-  padding: 9px 11px;
-  color: $muted;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-
-.icon-btn:hover {
-  background: $hover;
-  color: $fg;
-}
-
-.icon-btn:active,
-.icon-btn.active {
-  background: $accent;
-  color: $on_accent;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-}
-
-.list-item {
-  background: $raised_lo;
-  box-shadow: inset 0 0 0 1px $edge;
-  border: none;
-  border-radius: $r_md;
-  padding: 11px;
-  transition: background-color $quick $ease;
-}
-
-.list-item:hover {
-  background: $hover;
-}
-
-.badge {
-  background: $accent_hi;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-  border: none;
-  border-radius: $r_pill;
-  padding: 2px 9px;
-  font-size: $t_sm;
-  font-weight: 700;
-}
-
 /* ---- type ------------------------------------------------------------ */
 
 .big {
@@ -207,605 +99,9 @@ scale {
   margin-left: 10px;
   margin-right: 10px;
 }
-
-/* ---- audio rows ------------------------------------------------------- */
-/* icon | level | slider | device. The icon is a button, not decoration.
-
-   When a device is silent the highlight drops to muted as well as the icon:
-   a full accent-blue bar sitting next to a crossed-out speaker contradicts
-   itself, and the bar is the larger of the two so it is the one believed. */
-
-/* The selector has to name the label, not just the button.
-   `* { font-family: $font_ui }` at the top of this file sets the family
-   DIRECTLY on every element including the label inside this button, and a
-   directly-set value beats an inherited one - so styling only the button
-   leaves the glyph on the UI font, which has no Private Use Area coverage.
-   waybar has no universal rule, which is why the same declaration works
-   there and quietly did nothing here. */
-.vol-icon { font-family: $font_icon; }
-.vol-icon label { font-family: $font_icon; }
-/* The label must be named explicitly, not just the button.
-   `* { font-family: $font_ui }` at the top of this file sets the family
-   DIRECTLY on every element - including the label inside this button - and a
-   directly-set value beats an inherited one, so styling only the button
-   leaves the glyph on the UI font, which has no Private Use Area coverage. */
-.vol-icon { font-family: $font_icon; }
-.vol-icon label { font-family: $font_icon; }
-.vol-icon {
-  min-width: 30px;
-  min-height: 30px;
-  padding: 0;
-  border-radius: $r_pill;
-  background: transparent;
-  color: $fg;
-  font-size: 16px;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.vol-icon label { font-size: 16px; }
-.vol-icon:hover { background: $hover; }
-.vol-icon.silent { color: $faint; }
-.vol-icon.silent label { color: $faint; }
-.vol-icon.flat { color: $muted; }
-.vol-icon.flat label { color: $muted; }
-.vol-icon.flat:hover { background: transparent; }
-
-.vol-level {
-  font-size: $t_sm;
-  color: $muted;
-  font-feature-settings: "tnum";
-}
-
-.vol.silent .vol-level { color: $faint; }
-.vol.silent scale highlight { background: $faint; }
-
-.vol-device {
-  padding: 3px 9px;
-  border-radius: $r_pill;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px transparent;
-  transition: background-color $quick $ease, box-shadow $quick $ease;
-}
-.vol-device:hover { background: $hover; }
-.vol-device.on {
-  background: $raised_lo;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-
-.vol-device-label {
-  font-size: $t_xs;
-  color: $faint;
-}
-.vol-device.on .vol-device-label { color: $fg; }
-
-.cava-bar {
-  background: $accent;
-  border-radius: $r_pill;
-  min-width: 6px;
-}
-
-/* ---- calendar ----------------------------------------------------------- */
-/* Today is a ring, the selected day is a fill, a day with unfinished plans
-   carries a dot and one with a note carries a second. Four states on three
-   channels, because colour alone cannot carry four. */
-
-.cal-panel { padding: 16px; }
-
-.cal-nav { font-size: 16px; color: $muted; }
-.cal-nav label { font-size: 16px; color: $muted; }
-.cal-nav {
-  min-width: 30px;
-  min-height: 30px;
-  border-radius: $r_pill;
-  background: transparent;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.cal-nav:hover { background: $accent; color: $on_accent; }
-.cal-nav:hover label { color: $on_accent; }
-.cal-title {
-  border-radius: $r_sm;
-  padding: 4px 10px;
-  font-size: $t_md;
-  font-weight: 600;
-  background: transparent;
-  transition: background-color $quick $ease;
-}
-.cal-title:hover { background: $hover; }
-
-.cal-title-static { font-size: $t_md; font-weight: 600; color: $fg; }
-
-.cal-dow label {
-  font-size: $t_xs;
-  color: $faint;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-.cal-day {
-  min-width: 36px;
-  min-height: 34px;
-  border-radius: $r_sm;
-  background: transparent;
-  color: $fg;
-  font-size: $t_sm;
-  font-feature-settings: "tnum";
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.cal-day label { color: inherit; }
-.cal-day:hover { background: $hover; }
-
-/* Neighbouring months stay visible but recede - removing them leaves ragged
-   holes at the corners of the grid. */
-.cal-day.out { color: $faint; }
-.cal-day.out label { color: $faint; }
-.cal-day.today {
-  box-shadow: inset 0 0 0 1.5px $accent;
-  color: $accent;
-  font-weight: 700;
-}
-.cal-day.today label { color: $accent; font-weight: 700; }
-
-.cal-day.sel { background: $accent; color: $on_accent; font-weight: 700; }
-.cal-day.sel label { color: $on_accent; font-weight: 700; }
-.cal-day.sel:hover { background: $accent; }
-
-.cal-day.pending {
-  background-image: radial-gradient(circle at 50% 88%, $accent 1.5px, transparent 1.7px);
-}
-.cal-day.noted {
-  background-image: radial-gradient(circle at 50% 88%, $warn 1.5px, transparent 1.7px);
-}
-.cal-day.pending.noted {
-  background-image:
-    radial-gradient(circle at 38% 88%, $accent 1.5px, transparent 1.7px),
-    radial-gradient(circle at 62% 88%, $warn 1.5px, transparent 1.7px);
-}
-.cal-day.sel.pending {
-  background-image: radial-gradient(circle at 50% 88%, $on_accent 1.5px, transparent 1.7px);
-}
-
-.cal-foot { margin-top: 4px; }
-.cal-foot-btn { font-size: $t_xs; color: $muted; }
-.cal-foot-btn label { font-size: $t_xs; color: $muted; }
-.cal-foot-btn {
-  padding: 6px 14px;
-  border-radius: $r_pill;
-  background: $raised_lo;
-  box-shadow: inset 0 0 0 1px $edge;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.cal-foot-btn:hover { background: $hover; color: $fg; }
-.cal-foot-btn:hover label { color: $fg; }
-/* ---- month / year picker ------------------------------------------------ */
-
-.cal-pick-grid { margin-bottom: 4px; }
-.cal-pick { font-size: $t_xs; color: $muted; }
-.cal-pick label { font-size: $t_xs; color: $muted; }
-.cal-pick {
-  min-height: 30px;
-  padding: 4px 2px;
-  border-radius: $r_sm;
-  background: $raised_lo;
-  box-shadow: inset 0 0 0 1px $edge;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.cal-pick:hover { background: $hover; }
-/* `.now` marks the current year, `.on` the selected one - and the current
-   year is usually also the selected one. Equal specificity means source order
-   decides, so `.now` was overriding `.on`'s text colour and painting accent
-   text on an accent fill: 2026 rendered as a blank pill. Selection wins. */
-.cal-pick.now { color: $accent; }
-.cal-pick.now label { color: $accent; }
-.cal-pick.on { background: $accent; color: $on_accent; font-weight: 700; }
-.cal-pick.on label { color: $on_accent; font-weight: 700; }
-/* ---- a day -------------------------------------------------------------- */
-
-.cal-item-body {
-  padding: 6px 8px;
-  border-radius: $r_sm;
-  background: transparent;
-  transition: background-color $quick $ease;
-}
-.cal-item-body:hover { background: $hover; }
-
-.cal-check, .cal-item-body .cal-check {
-  font-family: $font_icon;
-  font-size: 15px;
-  color: $accent;
-}
-.cal-item-body.done .cal-check { color: $faint; }
-
-.cal-item-text { font-size: $t_sm; color: $fg; }
-.cal-item-text.done { color: $faint; }
-
-.cal-item-del, .cal-item-del label { font-size: $t_sm; color: $faint; }
-.cal-item-del {
-  min-width: 24px;
-  min-height: 24px;
-  border-radius: $r_pill;
-  background: transparent;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.cal-item-del:hover { background: $bad_hi; color: $bad; }
-.cal-item-del:hover label { color: $bad; }
-/* An empty day should invite rather than apologise: "nothing planned" over a
-   blank strip was the most common thing this panel showed. */
-.cal-empty-invite {
-  padding: 22px 12px;
-  border-radius: $r_md;
-  background: $sunken;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-.cal-empty-icon { font-family: $font_icon; font-size: 26px; color: $faint; }
-.cal-empty-text { font-size: $t_sm; color: $muted; }
 .cal-empty-hint { font-size: $t_xs; color: $faint; }
-
-.cal-empty { font-size: $t_sm; color: $faint; padding: 4px 2px; }
-
-/* Adding a plan and editing the note are buttons that open rofi, not inputs -
-   see the note in calendar.yuck. They keep the field look because that is what
-   they replace; only the keyboard handling is different.
-
-   The label selectors are not redundant. eww.scss opens with
-   `* { all: unset; font-family: ...; color: ... }`, which sets both directly
-   on the label eww creates inside a button, and a directly-set value beats an
-   inherited one - so a rule on the button alone never reaches its own text. */
-.cal-add, .cal-note {
-  padding: 8px 12px;
-  border-radius: $r_sm;
-  background: $sunken;
-  box-shadow: inset 0 0 0 1px $edge;
-  transition: background-color $quick $ease, box-shadow $quick $ease;
-}
-.cal-add:hover, .cal-note:hover {
-  background: $hover;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-}
-
-.cal-add-icon, .cal-add .cal-add-icon {
-  font-family: $font_icon;
-  font-size: $t_sm;
-  color: $accent;
-}
-.cal-add-text, .cal-add .cal-add-text { font-size: $t_sm; color: $muted; }
-
-.cal-note-text, .cal-note .cal-note-text { font-size: $t_sm; color: $fg; }
-.cal-note.empty .cal-note-text, .cal-note.empty label { color: $faint; }
-
-.cal-input {
-  padding: 8px 12px;
-  border-radius: $r_sm;
-  background: $sunken;
-  color: $fg;
-  font-size: $t_sm;
-  box-shadow: inset 0 0 0 1px $edge;
-  transition: box-shadow $quick $ease;
-}
-.cal-input:focus { box-shadow: inset 0 0 0 1.5px $accent; }
-
-/* ---- world clocks ------------------------------------------------------- */
-
-.clock-local {
-  padding: 14px 4px 6px;
-}
-.clock-local-time {
-  font-size: 38px;
-  font-weight: 300;
-  color: $fg;
-  font-feature-settings: "tnum";
-}
-.clock-local-date { font-size: $t_sm; color: $faint; }
-
-.clock-row {
-  padding: $pad_row;
-  border-radius: $r_md;
-  transition: background-color $quick $ease;
-}
-.clock-row:hover { background: $hover; }
-.clock-name { font-size: $t_sm; color: $fg; }
-.clock-meta { font-size: $t_xs; color: $faint; }
-.clock-time {
-  font-size: $t_lg;
-  color: $muted;
-  font-feature-settings: "tnum";
-}
-.clock-del { font-size: $t_sm; color: $faint; }
-.clock-del label { font-size: $t_sm; color: $faint; }
-/* Equal width and height, and padding zeroed - otherwise the label's own
-   advance widens the button and the "circle" comes out an oval. */
-.clock-del {
-  min-width: 24px;
-  min-height: 24px;
-  padding: 0;
-  border-radius: $r_pill;
-  background: transparent;
-}
-.clock-del:hover { background: $bad_hi; color: $bad; }
-.clock-del:hover label { color: $bad; }
-/* ---- audio rows ------------------------------------------------------- */
-/* icon | level | slider | device. The icon is a button, not decoration.
-
-   When a device is silent the highlight drops to muted as well as the icon:
-   a full accent-blue bar sitting next to a crossed-out speaker contradicts
-   itself, and the bar is the larger of the two so it is the one believed. */
-
-/* The selector has to name the label, not just the button.
-   `* { font-family: $font_ui }` at the top of this file sets the family
-   DIRECTLY on every element including the label inside this button, and a
-   directly-set value beats an inherited one - so styling only the button
-   leaves the glyph on the UI font, which has no Private Use Area coverage.
-   waybar has no universal rule, which is why the same declaration works
-   there and quietly did nothing here. */
-.vol-icon { font-family: $font_icon; }
-.vol-icon label { font-family: $font_icon; }
-/* The label must be named explicitly, not just the button.
-   `* { font-family: $font_ui }` at the top of this file sets the family
-   DIRECTLY on every element - including the label inside this button - and a
-   directly-set value beats an inherited one, so styling only the button
-   leaves the glyph on the UI font, which has no Private Use Area coverage. */
-.vol-icon { font-family: $font_icon; }
-.vol-icon label { font-family: $font_icon; }
-.vol-icon {
-  min-width: 30px;
-  min-height: 30px;
-  padding: 0;
-  border-radius: $r_pill;
-  background: transparent;
-  color: $fg;
-  font-size: 16px;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.vol-icon label { font-size: 16px; }
-.vol-icon:hover { background: $hover; }
-.vol-icon.silent { color: $faint; }
-.vol-icon.silent label { color: $faint; }
-.vol-icon.flat { color: $muted; }
-.vol-icon.flat label { color: $muted; }
-.vol-icon.flat:hover { background: transparent; }
-
-.vol-level {
-  font-size: $t_sm;
-  color: $muted;
-  font-feature-settings: "tnum";
-}
-
-.vol.silent .vol-level { color: $faint; }
-.vol.silent scale highlight { background: $faint; }
-
-.vol-device {
-  padding: 3px 9px;
-  border-radius: $r_pill;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px transparent;
-  transition: background-color $quick $ease, box-shadow $quick $ease;
-}
-.vol-device:hover { background: $hover; }
-.vol-device.on {
-  background: $raised_lo;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-
-.vol-device-label {
-  font-size: $t_xs;
-  color: $faint;
-}
-.vol-device.on .vol-device-label { color: $fg; }
-
-.cava-bar {
-  background: $accent;
-  border-radius: $r_pill;
-  min-width: 6px;
-}
-
-/* ---- calendar --------------------------------------------------------- */
-/* Today and "selected" have to be distinguishable at a glance even when they
-   are the same cell, so today is a ring and selection is a fill. A ring inside
-   a fill still reads as "today, and you are looking at it". */
-
-.cal-panel { padding: 14px; }
-
-.cal-head { margin-bottom: 2px; }
-
-.cal-nav {
-  min-width: 26px;
-  min-height: 26px;
-  border-radius: $r_pill;
-  color: $muted;
-  background: transparent;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.cal-nav:hover { background: $hover; color: $fg; }
-.cal-nav:hover label { color: $fg; }
-.cal-title {
-  border-radius: $r_sm;
-  padding: 3px 8px;
-  font-size: $t_md;
-  font-weight: 600;
-  background: transparent;
-  transition: background-color $quick $ease;
-}
-.cal-title:hover { background: $hover; }
-
-.cal-dow label {
-  font-size: $t_xs;
-  color: $faint;
-  font-weight: 600;
-}
-
-.cal-day {
-  min-width: 34px;
-  min-height: 30px;
-  border-radius: $r_sm;
-  background: transparent;
-  color: $fg;
-  font-size: $t_sm;
-  font-feature-settings: "tnum";
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.cal-day:hover { background: $hover; }
-
-/* Days from the neighbouring month stay visible but recede - removing them
-   leaves ragged holes at the corners of the grid. */
-.cal-day.out { color: $faint; }
-.cal-day.out label { color: $faint; }
-.cal-day.today {
-  box-shadow: inset 0 0 0 1.5px $accent;
-  color: $accent;
-  font-weight: 700;
-}
-.cal-day.today label { color: $accent; font-weight: 700; }
-
-.cal-day.sel {
-  background: $accent;
-  color: $on_accent;
-  font-weight: 700;
-}
-.cal-day.sel label { color: $on_accent; font-weight: 700; }
-.cal-day.sel:hover { background: $accent; }
-
-/* A dot under the number, not a colour change: colour is already carrying
-   today/selected and a third meaning on the same channel is unreadable. */
-.cal-day.pending {
-  background-image: radial-gradient(circle at 50% 86%, $accent 1.4px, transparent 1.6px);
-}
-.cal-day.sel.pending {
-  background-image: radial-gradient(circle at 50% 86%, $on_accent 1.4px, transparent 1.6px);
-}
-
-.cal-day-panel { margin-top: 4px; }
-
-.cal-item-body {
-  padding: 5px 8px;
-  border-radius: $r_md;
-  background: transparent;
-  transition: background-color $quick $ease;
-}
-.cal-item-body:hover { background: $hover; }
-
-.cal-check { color: $accent; font-size: $t_xs; }
-.cal-item-body.done .cal-check { color: $faint; }
-
-.cal-item-text { font-size: $t_sm; color: $fg; }
-.cal-item-text.done { color: $faint; }
-
-.cal-item-del {
-  min-width: 22px;
-  min-height: 22px;
-  border-radius: $r_pill;
-  color: $faint;
-  background: transparent;
-  font-size: $t_sm;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.cal-item-del label { color: inherit; }
-.cal-item-del:hover { background: $bad_hi; color: $bad; }
-.cal-item-del:hover label { color: $bad; }
 .cal-empty { font-size: $t_sm; color: $faint; padding: 4px 8px; }
-
-.cal-input {
-  padding: 6px 10px;
-  border-radius: $r_sm;
-  background: $sunken;
-  color: $fg;
-  font-size: $t_sm;
-  box-shadow: inset 0 0 0 1px $edge;
-  transition: box-shadow $quick $ease;
-}
-.cal-input:focus { box-shadow: inset 0 0 0 1.5px $accent; }
-
-.cal-zones { margin-top: 2px; }
-
-.cal-zone { padding: 3px 2px; }
-.cal-zone-name { font-size: $t_sm; color: $fg; }
-.cal-zone-meta { font-size: $t_xs; color: $faint; }
-.cal-zone-time {
-  font-size: $t_sm;
-  color: $muted;
-  font-feature-settings: "tnum";
-}
-
-/* ---- audio rows ------------------------------------------------------- */
-/* icon | level | slider | device. The icon is a button, not decoration.
-
-   When a device is silent the highlight drops to muted as well as the icon:
-   a full accent-blue bar sitting next to a crossed-out speaker contradicts
-   itself, and the bar is the larger of the two so it is the one believed. */
-
-/* The selector has to name the label, not just the button.
-   `* { font-family: $font_ui }` at the top of this file sets the family
-   DIRECTLY on every element including the label inside this button, and a
-   directly-set value beats an inherited one - so styling only the button
-   leaves the glyph on the UI font, which has no Private Use Area coverage.
-   waybar has no universal rule, which is why the same declaration works
-   there and quietly did nothing here. */
-.vol-icon { font-family: $font_icon; }
-.vol-icon label { font-family: $font_icon; }
-/* The label must be named explicitly, not just the button.
-   `* { font-family: $font_ui }` at the top of this file sets the family
-   DIRECTLY on every element - including the label inside this button - and a
-   directly-set value beats an inherited one, so styling only the button
-   leaves the glyph on the UI font, which has no Private Use Area coverage. */
-.vol-icon { font-family: $font_icon; }
-.vol-icon label { font-family: $font_icon; }
-.vol-icon {
-  min-width: 30px;
-  min-height: 30px;
-  padding: 0;
-  border-radius: $r_pill;
-  background: transparent;
-  color: $fg;
-  font-size: 16px;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.vol-icon label { font-size: 16px; }
-.vol-icon:hover { background: $hover; }
-.vol-icon.silent { color: $faint; }
-.vol-icon.silent label { color: $faint; }
-.vol-icon.flat { color: $muted; }
-.vol-icon.flat label { color: $muted; }
-.vol-icon.flat:hover { background: transparent; }
-
-.vol-level {
-  font-size: $t_sm;
-  color: $muted;
-  font-feature-settings: "tnum";
-}
-
-.vol.silent .vol-level { color: $faint; }
 .vol.silent scale highlight { background: $faint; }
-
-.vol-device {
-  padding: 3px 9px;
-  border-radius: $r_pill;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px transparent;
-  transition: background-color $quick $ease, box-shadow $quick $ease;
-}
-.vol-device:hover { background: $hover; }
-.vol-device.on {
-  background: $raised_lo;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-
-.vol-device-label {
-  font-size: $t_xs;
-  color: $faint;
-}
-.vol-device.on .vol-device-label { color: $fg; }
-
-.cava-bar {
-  background: $accent;
-  border-radius: $r_pill;
-  min-width: 6px;
-}
-
-/* ---- calendar --------------------------------------------------------- */
-/* This used to be the one opaque surface in the chrome layer, with
-   `layerrule = blur off` set against it. It is a panel like the rest now. */
-
-.calendar-widget {
-  background: transparent;
-  padding: 8px;
-}
 
 calendar {
   background: transparent;
@@ -824,11 +120,6 @@ calendar.header,
 calendar.button {
   background: transparent;
   color: $muted;
-  font-weight: 700;
-}
-
-calendar.highlight {
-  color: $link;
   font-weight: 700;
 }
 
@@ -879,10 +170,6 @@ calendar:indeterminate {
   color: $fg;
 }
 
-.stat {
-  padding: 2px;
-}
-
 /* The gauge needs a sized container: eww's circular-progress reports no
    natural size and ignores min-width on itself, so it collapses to a dot. */
 .gauge-slot {
@@ -895,63 +182,6 @@ calendar:indeterminate {
   color: $faint;
 }
 
-/* The network sparkline is a text glyph run, not a widget; it needs a box the
-   size of a gauge so the four columns line up. */
-.net-spark {
-  font-family: $font_mono;
-  font-size: $t_md;
-  color: $accent;
-}
-
-/* ---- network rows ------------------------------------------------------ */
-/* Two targets per row, and they do different things: the left pill toggles the
-   radio, the body opens the list. Making the whole row one button would mean
-   you cannot turn wifi off without also opening a scan. */
-
-.net-row {
-  padding: 2px 0;
-}
-
-.net-toggle {
-  min-width: 38px;
-  min-height: 38px;
-  border-radius: $r_pill;
-  background: $raised_lo;
-  color: $muted;
-  font-size: $t_xs;
-  font-weight: 700;
-  box-shadow: inset 0 0 0 1px $edge;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-
-.net-toggle.on {
-  background: $accent;
-  color: $on_accent;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-}
-
-.net-toggle:hover { background: $hover; }
-.net-toggle.on:hover { background: $accent; }
-
-.net-body {
-  background: transparent;
-  padding: 4px 2px;
-  border-radius: $r_md;
-}
-
-.net-body:hover { background: $hover; }
-
-.net-title {
-  font-size: $t_md;
-  font-weight: 600;
-  color: $fg;
-}
-
-.net-sub {
-  font-size: $t_xs;
-  color: $faint;
-}
-
 /* ---- expandable lists --------------------------------------------------- */
 
 .net-list {
@@ -959,11 +189,6 @@ calendar:indeterminate {
      is what the audio device lists want. */
   padding: 4px 0 4px 50px;
 }
-
-/* A list that is not disclosed by an icon row - the tailnets and the wireguard
-   interfaces sit under a section title, so the 50px gutter above only pushed
-   them out of alignment with everything else in the panel. */
-.net-list.flush { padding-left: 0; }
 
 .list-row {
   padding: $pad_row;
@@ -1037,35 +262,6 @@ calendar:indeterminate {
   border-radius: $r_lg;
 }
 
-
-/* The app badge. It replaced a 7px dot that carried urgency and nothing else;
-   this says which application sent the notification as well, so the app name
-   stops having to be the first thing read on every row. Urgency is the
-   badge's colour, so nothing was lost.
-
-   The label selector is required - eww.scss sets font-family and colour
-   directly on every label through `*`, and a directly-set value beats an
-   inherited one, so putting the icon font on the badge alone would leave the
-   glyph rendering in the UI font. */
-.notif-badge {
-  min-width: 32px;
-  min-height: 32px;
-  margin-top: 1px;
-  border-radius: $r_md;
-  background: $accent_lo;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-}
-.notif-badge-icon, .notif-badge .notif-badge-icon {
-  font-family: $font_icon;
-  font-size: 15px;
-  color: $accent;
-}
-.notif-badge.critical {
-  background: $bad_hi;
-  box-shadow: inset 0 0 0 1px $bad_edge;
-}
-.notif-badge.critical .notif-badge-icon { color: $bad; }
-
 .notif-meta { margin-bottom: 1px; }
 
 .notif-app {
@@ -1116,8 +312,6 @@ calendar:indeterminate {
 /* Left padding lines the actions up with the text, not the card edge: 15px of
    card padding, plus the 32px badge and the 11px beside it. */
 .notif-actions { padding: 0 15px 13px 58px; }
-
-.notif-act { font-size: $t_xs; color: $muted; }
 .notif-act label { font-size: $t_xs; color: $muted; }
 .notif-act {
   padding: 4px 12px;
@@ -1130,7 +324,6 @@ calendar:indeterminate {
 .notif-act:hover label { color: $fg; }
 .notif-act.danger:hover { background: $bad; color: $bg; }
 .notif-act.danger:hover label { color: $bg; }
-.notif-tool { font-family: $font_icon; font-size: 14px; color: $faint; }
 .notif-tool label { font-family: $font_icon; font-size: 14px; color: $faint; }
 .notif-tool {
   min-width: 30px;
@@ -1150,8 +343,6 @@ calendar:indeterminate {
    it. */
 
 .net-back-row { padding: 0 0 4px 0; }
-
-.net-back { font-size: 17px; color: $muted; }
 .net-back label { font-size: 17px; color: $muted; }
 .net-back {
   min-width: 28px;
@@ -1168,58 +359,6 @@ calendar:indeterminate {
   letter-spacing: 0.09em;
   color: $muted;
 }
-
-/* ---- vpn ---------------------------------------------------------------- */
-
-/* One well holding three segments, rather than three wells - the tabs are a
-   single control with three positions, and drawing them as separate inputs
-   said otherwise. */
-.vpn-tabs {
-  margin-bottom: 2px;
-  padding: 3px;
-  border-radius: $r_md;
-  background: $sunken;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-
-.vpn-tab { font-size: $t_xs; color: $faint; }
-.vpn-tab label { font-size: $t_xs; color: $faint; }
-.vpn-tab {
-  padding: 6px 8px;
-  border-radius: $r_sm;
-  background: transparent;
-  box-shadow: none;
-  transition: background-color $quick $ease, color $quick $ease;
-}
-.vpn-tab:hover { background: $hover; }
-.vpn-tab.on { background: $accent_lo; color: $fg; box-shadow: inset 0 0 0 1px $accent_edge; }
-.vpn-tab.on label { color: $fg; }
-/* A backend that is not installed is shown but dimmed: the panel says what it
-   could do rather than pretending the option does not exist. */
-.vpn-tab.off { color: $faint; background: transparent; box-shadow: none; }
-.vpn-tab.off label { color: $faint; }
-.vpn-head { padding: 2px 0 6px 0; }
-
-/* Glass with a lit top edge, like .bar-widget-section and .net-strip. It was
-   a flat fill inside a 1px ring - the same border-within-a-border that made
-   the sections look like a box nobody removed. */
-.vpn-stats {
-  padding: 12px 6px;
-  border-radius: $r_md;
-  background: linear-gradient(160deg, $glass_hi 0%, $glass 55%, $glass_lo 100%);
-  box-shadow: inset 0 1px 0 $rim_top;
-}
-.vpn-stat-value {
-  font-size: $t_sm;
-  color: $fg;
-  font-weight: 600;
-  font-feature-settings: "tnum";
-}
-.vpn-stat-label { font-size: $t_xs; color: $faint; }
-
-.vpn-opt { padding: 5px 2px; }
-
-.vpn-switch { font-size: $t_xs; color: $faint; }
 .vpn-switch label { font-size: $t_xs; color: $faint; }
 .vpn-switch {
   padding: 3px 12px;
@@ -1230,7 +369,6 @@ calendar:indeterminate {
 }
 .vpn-switch.on { background: $accent; color: $on_accent; }
 .vpn-switch.on label { color: $on_accent; }
-.list-meta.mono { font-feature-settings: "tnum"; }
 
 .silenced-row {
   padding: 7px 8px;
@@ -1258,84 +396,6 @@ tooltip.background,
 tooltip label,
 tooltip.background label { color: $fg; font-size: $t_xs; padding: 2px 6px; }
 .tooltip label { color: $fg; font-size: $t_xs; }
-/* The tailscale header's power control. A pill that says on/off, matching the
-   option rows under it - it was a 38px disc containing the word "vpn", which
-   named the section instead of reporting state.
-
-   The label selectors are required: eww.scss sets colour directly on every
-   label via `*`, and a directly-set value beats an inherited one, so a rule on
-   the button alone never reaches its own text. */
-.vpn-power, .vpn-power label {
-  font-size: $t_xs;
-  font-weight: 700;
-  color: $muted;
-}
-.vpn-power {
-  min-width: 56px;
-  min-height: 28px;
-  padding: 0 12px;
-  border-radius: $r_pill;
-  background: $raised_lo;
-  box-shadow: inset 0 0 0 1px $edge;
-  transition: background-color $quick $ease, box-shadow $quick $ease;
-}
-.vpn-power:hover { background: $raised_hi; }
-.vpn-power.on, .vpn-power.on label { color: $on_accent; }
-.vpn-power.on {
-  background: $accent;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-}
-.vpn-power.busy, .vpn-power.busy label { color: $faint; }
-
-/* One row is ever ticked, so the mark sits on the right where it needs no
-   reserved gutter, and the names align to the same edge as everything else. */
-.vpn-profile-mark, .vpn-profile .vpn-profile-mark {
-  font-family: $font_icon;
-  font-size: $t_sm;
-  color: $accent;
-}
-.vpn-profile { padding: 8px 10px; }
-.vpn-profile.on {
-  background: $accent_lo;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-}
-.vpn-profile.on:hover { background: $accent_lo; }
-
-/* A setting you read rather than switch - exit node - kept on the same rhythm
-   as the switch rows beside it. */
-/* Same pill as .vpn-switch, minus the interaction: a value you read rather
-   than press, ending on the same right-hand edge as the switches above it. */
-.vpn-value {
-  padding: 3px 12px;
-  border-radius: $r_pill;
-  background: $sunken;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-.vpn-value-text, .vpn-value .vpn-value-text {
-  font-size: $t_xs;
-  color: $muted;
-  font-feature-settings: "tnum";
-}
-.vpn-stat-icon, .vpn-stat-icon label {
-  font-family: $font_icon;
-  font-size: $t_xs;
-  color: $faint;
-}
-
-.vpn-notice {
-  padding: 10px 12px;
-  border-radius: $r_md;
-  background: $sunken;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-
-/* The network cell reads as a number, matching the three gauges beside it. */
-
-/* The per-app rows hold a slider now that troughs are 14px; without the extra
-   room the handle was clipped by the row's own padding. */
-.app-row {
-  padding: 10px 12px 12px;
-}
 
 /* ---- quick actions ----------------------------------------------------- */
 /* Bigger targets and a real piece of glass rather than a flat tint: these are
@@ -1416,62 +476,10 @@ scrollbar, scrollbar * {
   opacity: 0;
 }
 scrollbar slider { background: transparent; }
-
-
-/* ---- network strip ------------------------------------------------------ */
-/* A rate has no percentage, so it gets a shape over time instead of a ring. */
-.net-strip {
-  padding: 10px 12px 8px 12px;
-  border-radius: $r_md;
-  background: $sunken;
-  box-shadow: inset 0 1px 0 $rim_top;
-  margin-top: 2px;
-}
 .net-down, .net-up, .net-unit {
   font-size: $t_xs;
   font-feature-settings: "tnum";
 }
-.net-down { color: $accent; }
-.net-up   { color: $muted; }
-.net-unit { color: $faint; }
-.net-graph {
-  color: $accent;
-  background: transparent;
-}
-
-
-/* ---- wifi and bluetooth rows -------------------------------------------- */
-/* The signal glyph carries strength and, via the padlock variant, security -
-   see wifi_glyph in blackwall-wifi.py. Sizing it like text keeps the four
-   levels distinguishable; a badge around it would flatten them. */
-.wifi-sig, .list-row .wifi-sig {
-  font-family: $font_icon;
-  font-size: 17px;
-  color: $muted;
-  min-width: 22px;
-}
-.wifi-sig.on, .list-row .wifi-sig.on { color: $accent; }
-
-/* Bluetooth gets a badge rather than bare glyph: the device icons vary in
-   width far more than the wifi ladder does, and without a fixed frame the
-   names beside them stop lining up. */
-.bt-badge {
-  min-width: 28px;
-  min-height: 28px;
-  border-radius: $r_sm;
-  background: $sunken;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-.bt-badge-icon, .bt-badge .bt-badge-icon {
-  font-family: $font_icon;
-  font-size: 14px;
-  color: $muted;
-}
-.bt-badge.on {
-  background: $accent_lo;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-}
-.bt-badge.on .bt-badge-icon { color: $accent; }
 
 .list-tick, .list-row .list-tick {
   font-family: $font_icon;
@@ -1479,30 +487,6 @@ scrollbar slider { background: transparent; }
   color: $accent;
   min-width: 16px;
 }
-
-
-/* A small round action at the end of a row: reconnect, copy, remove. */
-.row-act, .row-act label {
-  font-family: $font_icon;
-  font-size: 14px;
-  color: $muted;
-}
-.row-act {
-  min-width: 28px;
-  min-height: 28px;
-  padding: 0;
-  border-radius: $r_pill;
-  background: transparent;
-  transition: background-color $quick $ease;
-}
-.row-act:hover { background: $raised_hi; }
-.row-act:hover label { color: $fg; }
-.row-act.danger:hover label { color: $bad; }
-.row-act.busy label { color: $accent; }
-
-/* Is that machine there: lit or not. */
-.net-dot { font-size: $t_xs; color: $faint; }
-.net-dot.on { color: $accent; }
 
 .wg-card { padding: 8px 6px 8px 12px; }
 .wg-card.on { box-shadow: inset 0 0 0 1px $accent_edge; }
@@ -1516,27 +500,6 @@ scrollbar slider { background: transparent; }
   background: linear-gradient(160deg, $glass_hi 0%, $glass 55%, $glass_lo 100%);
   box-shadow: inset 0 1px 0 $rim_top;
 }
-
-/* A tailnet has no icon of its own, so the badge carries its initial - the
-   same frame the bluetooth devices use, so the lists in this panel line up
-   with each other. */
-.ts-badge {
-  min-width: 28px;
-  min-height: 28px;
-  border-radius: $r_sm;
-  background: $sunken;
-  box-shadow: inset 0 0 0 1px $edge;
-}
-.ts-badge-text, .ts-badge .ts-badge-text {
-  font-size: $t_xs;
-  font-weight: 700;
-  color: $muted;
-}
-.ts-badge.on {
-  background: $accent_lo;
-  box-shadow: inset 0 0 0 1px $accent_edge;
-}
-.ts-badge.on .ts-badge-text { color: $accent; }
 
 
 /* ---- notification settings ---------------------------------------------- */
@@ -1697,8 +660,6 @@ scrollbar slider { background: transparent; }
 /* ---- who uses the processor ------------------------------------------------ */
 .user { padding: 3px 0; }
 .user-picture { min-width: 32px; min-height: 32px; background-size: contain; background-repeat: no-repeat; background-position: center; }
-.user-name { font-size: $t_md; font-weight: 600; color: $fg; }
-.user-much { font-size: $t_md; font-weight: 600; color: $fg; font-feature-settings: "tnum"; }
 .user-bar trough { min-height: 6px; border-radius: $r_pill; background: $sunken_deep; }
 .user-bar progress { min-height: 6px; min-width: 6px; border-radius: $r_pill; background: linear-gradient(90deg, $accent_deep, $accent); }
 
@@ -1707,13 +668,6 @@ scrollbar slider { background: transparent; }
   from { background-position: -160px 0; }
   to   { background-position: 380px 0; }
 }
-.wait-bar {
-  min-height: 4px;
-  border-radius: $r_pill;
-  background-color: $sunken;
-  background-image: linear-gradient(90deg, transparent, $accent, transparent);
-  background-size: 160px 4px;
-  background-repeat: no-repeat;
-  animation: wait-slide 1.3s linear infinite;
-}
-.wait-icon { font-family: $font_icon; font-size: 20px; color: $accent; }
+
+/* Last, so that it decides. */
+@import './scss/panels.scss';

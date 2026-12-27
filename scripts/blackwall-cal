@@ -9,6 +9,7 @@
     blackwall-cal zones             configured timezones with their current time
     blackwall-cal zone-add TZ [LABEL]
     blackwall-cal zone-remove TZ
+    blackwall-cal cities            every city to pick from, with its time
     blackwall-cal due               reminders due today, for the notifier
 
 Reminders live in one JSON keyed by ISO date rather than a file per day, so the
@@ -20,7 +21,7 @@ import os
 import subprocess
 import sys
 from calendar import Calendar
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -54,6 +55,30 @@ def save(data: dict) -> None:
     tmp.replace(NOTES)
 
 
+COLOURS = ("#ff9f0a", "#0a84ff", "#ff453a", "#30d158", "#bf5af2", "#64d2ff")      # the Reminders window's
+REMINDERS = Path.home() / ".local/state/blackwall/reminders"
+
+
+def colour(about: str) -> str:
+    return COLOURS[sum(map(ord, about)) % len(COLOURS)]
+
+
+def reminders() -> dict[str, list[tuple[datetime, str]]]:
+    """What the Reminders window has set, by day."""
+    out: dict[str, list] = {}
+    for note in REMINDERS.glob("blackwall-remind-*"):
+        try:
+            at = datetime.strptime(note.name.split("-")[2], "%Y%m%d%H%M")
+            out.setdefault(at.date().isoformat(), []).append((at, note.read_text().strip()))
+        except (OSError, ValueError, IndexError):
+            continue
+    return {day: sorted(found) for day, found in out.items()}
+
+
+def plans(data: dict, day: str) -> list[str]:
+    return [i.get("text", "") for i in data.get(day, []) if not i.get("done")]
+
+
 def read_zones() -> list[tuple[str, str]]:
     if not ZONES.exists():
         return list(DEFAULT_ZONES)
@@ -83,71 +108,65 @@ def cmd_month(arg: str | None) -> None:
     else:
         year, month = today.year, today.month
 
-    data = load()
-    notes = data.get("_notes", {})
+    data, timed, notes = load(), reminders(), load().get("_notes", {})
     weeks = []
     for week in CAL.monthdatescalendar(year, month):
         row = []
         for day in week:
             iso = day.isoformat()
-            items = data.get(iso, [])
-            row.append({
-                "iso": iso,
-                "day": day.day,
-                "in_month": day.month == month,
-                "today": day == today,
-                "count": len(items),
-                "note": bool(notes.get(iso)),
-                # A date is only "pending" if something on it is unticked -
-                # a day of finished reminders should not keep shouting.
-                "pending": any(not i.get("done") for i in items),
-            })
+            things = [f"{at:%H:%M} {about}" for at, about in timed.get(iso, [])] + plans(data, iso) + ([notes[iso]] if notes.get(iso) else [])
+            dots = [colour(about) for _, about in timed.get(iso, [])] + [colour(about) for about in plans(data, iso)]
+            row.append({"iso": iso, "day": day.day, "in_month": day.month == month, "today": day == today, "weekend": day.weekday() > 4,
+                        "dots": dots[:3], "tip": "\n".join(things[:6])})
         weeks.append(row)
 
-    # monthdatescalendar returns 4-6 weeks; pad to 6 so the panel does not
-    # change height as you page through months.
+    # 4 to 6 weeks; always 6 rows, so the panel keeps its height from month to month.
     while len(weeks) < 6:
-        weeks.append([{"iso": "", "day": 0, "in_month": False, "today": False,
-                       "count": 0, "pending": False, "note": False}
-                      for _ in range(7)])
+        last = date.fromisoformat(weeks[-1][-1]["iso"])
+        weeks.append([{"iso": (last + timedelta(days=n)).isoformat(), "day": (last + timedelta(days=n)).day, "in_month": False, "today": False,
+                       "weekend": n > 5, "dots": [], "tip": ""} for n in range(1, 8)])
 
-    # Every day's plans travel with the month.
-    #
-    # eww polls cannot reference variables at all ("we cannot access variables
-    # here"), so a per-day fetch has to be pushed by a script - and a script in
-    # a click handler is a thing that can fail silently. Shipping the whole
-    # month means opening a day is a pure `eww update`, which is the one thing
-    # in this stack that demonstrably always works.
-    days = []
-    for week in weeks:
-        for cell in week:
-            iso = cell["iso"]
-            if not iso:
-                continue
-            days.append({
-                "iso": iso,
-                "pretty": date.fromisoformat(iso).strftime("%A %d %B").lower(),
-                "items": [
-                    {"i": i, "text": it.get("text", ""), "done": bool(it.get("done"))}
-                    for i, it in enumerate(data.get(iso, []))
-                ],
-                "note": notes.get(iso, ""),
-            })
+    def named(day: date) -> str:
+        gap = (day - today).days
+        return "Today" if gap == 0 else "Tomorrow" if gap == 1 else f"{day:%A}" if gap < 7 else f"{day:%A, %-d %B}"
+
+    now, coming = datetime.now(), []
+    for iso in sorted({*timed, *(d for d in data if d != "_notes")}):
+        day = date.fromisoformat(iso)
+        if day < today:
+            continue
+        for at, about in timed.get(iso, []):
+            if at >= now:
+                coming.append((iso, about, f"{named(day)} at {at:%H:%M}"))
+        coming += [(iso, about, named(day)) for about in plans(data, iso)]
+    here = len([c for c in coming if c[0] == today.isoformat()])
 
     prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
     next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
-
     print(json.dumps({
-        "year": year,
-        "month": month,
-        "label": date(year, month, 1).strftime("%B %Y").lower(),
+        "name": f"{date(year, month, 1):%B}",
+        "year": str(year),
         "prev": f"{prev_y:04d}-{prev_m:02d}",
         "next": f"{next_y:04d}-{next_m:02d}",
         "this": f"{today.year:04d}-{today.month:02d}",
         "today": today.isoformat(),
+        "now": {"day": str(today.day), "weekday": f"{today:%A}",
+                "about": f"{here} thing{'s' if here > 1 else ''} to do today" if here else "Nothing planned today"},
         "weeks": weeks,
-        "days": days,
+        "next_up": [{"iso": iso, "month": iso[:7], "text": about, "when": when, "colour": colour(about)} for iso, about, when in coming[:3]],
     }))
+
+
+def cmd_cities() -> None:
+    """Every city of the time zone database with the time there, to pick from."""
+    from zoneinfo import available_timezones
+    now = datetime.now().astimezone()
+    out = []
+    for tz in available_timezones():
+        area, _, city = tz.partition("/")
+        if city and area not in ("Etc", "SystemV", "US", "Brazil", "Canada", "Chile", "Mexico", "posix", "right"):
+            out.append(f"{city.rsplit('/', 1)[-1].replace('_', ' ')}\t{now.astimezone(ZoneInfo(tz)):%H:%M}\t{tz}")
+    print("\n".join(sorted(out)))
 
 
 def cmd_zone_find(query: str) -> None:
@@ -182,43 +201,13 @@ def cmd_zone_find(query: str) -> None:
 
 
 def cmd_picker(arg: str | None) -> None:
-    """Months and a decade of years, ready to render.
-
-    Built here rather than in the widget because eww's `for` iterates a flat
-    list and has no index; expressing a 4x3 month grid in the widget means
-    nested arrays and subscripting, which it handles badly."""
+    """The months of a year, in rows. Built here: eww's `for` has no index."""
     today = date.today()
-    if arg:
-        year, month = (int(x) for x in arg.split("-"))
-    else:
-        year, month = today.year, today.month
-    base = year - (year % 10)
-    months = [
-        {"num": f"{m:02d}",
-         "label": date(2000, m, 1).strftime("%b").lower(),
-         "active": m == month}
-        for m in range(1, 13)
-    ]
-    years = [
-        {"y": str(y), "active": y == year, "now": y == today.year}
-        for y in range(base - 1, base + 11)
-    ]
-
-    def rows(seq, per):
-        """Emitted as rows rather than one flat list. Twelve four-digit years
-        across a 380px panel leaves ~28px each, which GTK ellipsizes to
-        nothing - the selected year rendered as a blank pill."""
-        return [seq[i:i + per] for i in range(0, len(seq), per)]
-
-    print(json.dumps({
-        "year": year,
-        "month": month,
-        # Zero-padded here so the widget does not have to pad it inside a loop
-        # body, which needs a binding eww has no clean form for.
-        "month_pad": f"{month:02d}",
-        "month_rows": rows(months, 4),
-        "year_rows": rows(years, 4),
-    }))
+    year, month = (int(x) for x in arg.split("-")) if arg else (today.year, today.month)
+    months = [{"num": f"{m:02d}", "label": date(2000, m, 1).strftime("%B"), "active": m == month, "now": (year, m) == (today.year, today.month)}
+              for m in range(1, 13)]
+    print(json.dumps({"year": year, "prev": f"{year - 1:04d}-{month:02d}", "next": f"{year + 1:04d}-{month:02d}",
+                      "month_rows": [months[i:i + 3] for i in range(0, 12, 3)]}))
 
 
 def cmd_note(iso: str, text: str | None) -> None:
@@ -299,14 +288,11 @@ def cmd_zones() -> None:
         # timezone - "is it still yesterday there" - so state it plainly
         # rather than making them subtract two clock faces.
         delta = (there.date() - now.date()).days
-        out.append({
-            "tz": tz,
-            "label": label,
-            "time": there.strftime("%H:%M"),
-            "day": there.strftime("%a").lower(),
-            "offset": "today" if delta == 0 else ("tomorrow" if delta > 0 else "yesterday"),
-            "hours": round((there.utcoffset() - now.utcoffset()).total_seconds() / 3600, 1),
-        })
+        gap = (there.utcoffset() - now.utcoffset()).total_seconds() / 3600
+        day = {0: "Today", 1: "Tomorrow", -1: "Yesterday"}[delta]
+        out.append({"tz": tz, "label": label[:1].upper() + label[1:] if label.islower() and " " not in label else label.title() if label.islower() else label,
+                    "time": there.strftime("%H:%M"), "night": there.hour < 6 or there.hour >= 20,
+                    "about": f"{day}, same time" if not gap else f"{day}, {abs(gap):g} h {'ahead' if gap > 0 else 'behind'}"})
     print(json.dumps(out))
 
 
@@ -342,6 +328,8 @@ def main() -> int:
             cmd_note(args[0], "")
         elif cmd == "zones":
             cmd_zones()
+        elif cmd == "cities":
+            cmd_cities()
         elif cmd == "due":
             cmd_due()
         elif cmd == "zone-add":

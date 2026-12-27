@@ -5,8 +5,8 @@
 ;; *whose* network you are on, and the one thing you need to do is change it.
 
 (defwidget vpn_tab_btn [id label enabled]
-  (eventbox :cursor {enabled ? "hand2" : "default"}
-    (button :class "vpn-tab ${vpn_tab == id ? "on" : ""} ${enabled ? "" : "off"}"
+  (eventbox :cursor {enabled ? "hand2" : "default"} :hexpand true
+    (button :class "choice ${vpn_tab == id ? "on" : ""} ${enabled ? "" : "off"}"
             :onclick {enabled ? "eww update vpn_tab=${id}" : ""}
       label)))
 
@@ -26,18 +26,18 @@
   ;; with the names pushed away from the edge they align to. Only one row is
   ;; ever marked, so nothing needs reserving on the left.
   (eventbox :cursor "hand2"
-    (button :class "list-row vpn-profile ${entry.active ? "on" : ""}"
+    (button :class "row ${entry.active ? "on" : ""}"
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-switch ${entry.id}"
       (box :orientation "h" :space-evenly false :spacing 11
         ;; The same badge the wifi and bluetooth rows carry, so the three lists
         ;; in this panel scan the same way. A tailnet has no icon of its own,
         ;; so it gets its initial.
-        (box :class "ts-badge ${entry.active ? "on" : ""}" :valign "center"
-          (label :class "ts-badge-text"
-                 :text {net_busy == "vpn:${entry.id}" ? "·" : entry.initial}))
+        (box :class "sign ${entry.active ? "on" : ""}" :valign "center"
+          (label :class "sign-text" :hexpand true :visible {net_busy != "vpn:${entry.id}"} :text {entry.initial})
+          (box :hexpand true :halign "center" :visible {net_busy == "vpn:${entry.id}"} (spin)))
         (box :orientation "v" :space-evenly false :hexpand true
-          (label :class "list-name" :text {entry.label} :xalign 0 :limit-width 28)
-          (label :class "list-meta" :text {entry.sub} :xalign 0 :limit-width 32))
+          (label :class "cc-name" :text {entry.label} :xalign 0 :limit-width 28)
+          (label :class "cc-about" :text {entry.sub} :xalign 0 :limit-width 32))
         (label :class "list-tick" :valign "center"
                :text {entry.active ? "󰄬" : ""})))))
 
@@ -46,16 +46,14 @@
   ;; it ended at a different x from every "on"/"off" in the same card, so the
   ;; right-hand edge of the group stepped in and out by a few pixels.
   (box :class "vpn-opt" :orientation "h" :space-evenly false :spacing 8
-    (label :class "list-name" :text label :xalign 0 :hexpand true)
+    (label :class "cc-name" :text label :xalign 0 :hexpand true)
     (box :class "vpn-value" :valign "center"
       (label :class "vpn-value-text" :text value))))
 
 (defwidget vpn_toggle_row [label state onclick]
   (box :class "vpn-opt" :orientation "h" :space-evenly false :spacing 8
-    (label :class "list-name" :text label :xalign 0 :hexpand true)
-    (eventbox :cursor "hand2"
-      (button :class "vpn-switch ${state ? "on" : ""}" :onclick onclick
-        {state ? "on" : "off"}))))
+    (label :class "cc-name" :text label :xalign 0 :hexpand true)
+    (sw :on state :onclick onclick)))
 
 (defwidget vpn_more_row [label value id]
   (eventbox :cursor "hand2" :onclick "eww update vpn_more=${vpn_more == id ? "-" : id}"
@@ -64,43 +62,39 @@
 
 (defwidget vpn_exit [name sub active target]
   (eventbox :cursor "hand2"
-    (button :class "list-row ${active ? "on" : ""}"
+    (button :class "row ${active ? "on" : ""}"
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-exit ${target}"
       (box :orientation "h" :space-evenly false :spacing 11
         (box :orientation "v" :space-evenly false :hexpand true
-          (label :class "list-name" :text name :xalign 0 :limit-width 28)
-          (label :class "list-meta" :text sub :xalign 0 :limit-width 36))
+          (label :class "cc-name" :text name :xalign 0 :limit-width 28)
+          (label :class "cc-about" :text sub :xalign 0 :limit-width 36))
         (label :class "list-tick" :valign "center" :text {active ? "󰄬" : ""})))))
 
 ;; Another machine, on either network: is it there, and its address.
 (defwidget vpn_machine [name sub ip online]
-  (box :class "list-row" :orientation "h" :space-evenly false :spacing 10
+  (box :class "row" :orientation "h" :space-evenly false :spacing 10
     (label :class "net-dot ${online ? "on" : ""}" :valign "center" :text {online ? "●" : "○"})
     (box :orientation "v" :space-evenly false :hexpand true
-      (label :class "list-name" :text name :xalign 0 :limit-width 24)
-      (label :class "list-meta" :text sub :xalign 0 :limit-width 40))
+      (label :class "cc-name" :text name :xalign 0 :limit-width 24)
+      (label :class "cc-about" :text sub :xalign 0 :limit-width 40))
     (row_act :icon "󰓅" :tip "Test the connection" :busy {net_busy == "ping:${ip}"}
              :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-test ${ip}")
     (row_act :icon "󰆏" :tip "Copy ${ip}"
              :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn copy ${ip} &")))
 
 (defwidget wg_tunnel [tunnel]
-  (box :class "vpn-settings wg-card ${tunnel.up ? "on" : ""}" :orientation "v" :space-evenly false :spacing 4
+  (box :class "cc-card wg-card ${tunnel.up ? "on" : ""}" :orientation "v" :space-evenly false :spacing 4
     (box :orientation "h" :space-evenly false :spacing 6
       (box :orientation "v" :space-evenly false :hexpand true
-        (label :class "net-title" :text {tunnel.name} :xalign 0 :limit-width 18)
-        (label :class "net-sub" :xalign 0 :limit-width 30
+        (label :class "cc-name" :text {tunnel.name} :xalign 0 :limit-width 18)
+        (label :class "cc-about" :xalign 0 :limit-width 30
                :text "${tunnel.address}${tunnel.up ? "" : " · off"}"))
       (box :visible {tunnel.up}
         (row_act :icon "󰑐" :tip "Restart the tunnel" :busy {net_busy == "wg:${tunnel.name}"}
                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-restart ${tunnel.name}"))
       (row_act :icon "󰏫" :tip "Its settings"
                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn-form wg ${tunnel.name} &")
-      (eventbox :cursor "hand2" :valign "center"
-        (button :class "vpn-power ${tunnel.up ? "on" : ""} ${net_busy == "wg:${tunnel.name}" ? "busy" : ""}"
-                :tooltip {tunnel.up ? "Turn the tunnel off" : "Turn the tunnel on"}
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-toggle ${tunnel.name}"
-          {net_busy == "wg:${tunnel.name}" ? "···" : (tunnel.up ? "on" : "off")})))
+      (sw :on {tunnel.up} :busy {net_busy == "wg:${tunnel.name}"} :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-toggle ${tunnel.name}"))
     (for peer in {tunnel.up ? tunnel.peers : []}
       (vpn_machine :name {peer.name} :ip {peer.ip} :online {peer.online}
                    :sub "${peer.seen} · 󰁅 ${peer.rx} 󰁝 ${peer.tx}"))))
@@ -110,130 +104,123 @@
 
     ;; Tabs. A backend that is not installed is shown but dimmed, so the panel
     ;; says what it could do rather than hiding it.
-    (box :class "vpn-tabs" :orientation "h" :space-evenly true :spacing 4
-      (vpn_tab_btn :id "tailscale" :label "tailscale" :enabled {vpn_status.ts.present})
-      (vpn_tab_btn :id "forti" :label "fortinet" :enabled {vpn_status.forti.present})
-      (vpn_tab_btn :id "wg" :label "wireguard" :enabled {vpn_status.wg.present}))
+    (box :class "choices" :orientation "h" :space-evenly true
+      (vpn_tab_btn :id "tailscale" :label "Tailscale" :enabled {vpn_status.ts.present})
+      (vpn_tab_btn :id "forti" :label "Fortinet" :enabled {vpn_status.forti.present})
+      (vpn_tab_btn :id "wg" :label "WireGuard" :enabled {vpn_status.wg.present}))
 
     ;; ---- tailscale ----
     (box :orientation "v" :space-evenly false :spacing 10
          :visible {vpn_tab == "tailscale" && vpn_status.ts.present}
 
-      (box :class "vpn-head" :orientation "h" :space-evenly false :spacing 10
+      (box :class "cc-card" :orientation "h" :space-evenly false :spacing 10
         (box :orientation "v" :space-evenly false :hexpand true
-          (label :class "net-title" :text {vpn_status.ts.tailnet != ""
-                                            ? vpn_status.ts.tailnet : "signed out"}
+          (label :class "cc-name" :text {vpn_status.ts.tailnet != ""
+                                            ? vpn_status.ts.tailnet : "Signed out"}
                  :xalign 0 :limit-width 26)
-          (label :class "net-sub" :text {vpn_status.ts.up
+          (label :class "cc-about" :text {vpn_status.ts.up
                                           ? "${vpn_status.ts.host} · ${vpn_status.ts.ip}"
-                                          : "not connected"} :xalign 0 :limit-width 32))
+                                          : "Not connected"} :xalign 0 :limit-width 32))
         ;; A pill reading on/off, matching the option rows below. It used to be
         ;; a 38px disc with the word "vpn" in it, which named the section
         ;; rather than saying what the control does or what state it is in.
-        (eventbox :cursor "hand2" :valign "center"
-          (button :class "vpn-power ${vpn_status.ts.up ? "on" : ""} ${net_busy == "vpn" ? "busy" : ""}"
-                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-toggle"
-            {net_busy == "vpn" ? "···" : (vpn_status.ts.up ? "on" : "off")})))
+        (sw :on {vpn_status.ts.up} :busy {net_busy == "vpn"} :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-toggle"))
 
       ;; Tailscale authenticates in a browser. The CLI prints a URL and
       ;; nothing was surfacing it, so a signed-out machine looked simply
       ;; broken.
-      (box :class "vpn-notice" :orientation "v" :space-evenly false :spacing 8
+      (box :class "cc-card notice" :orientation "v" :space-evenly false :spacing 8
            :visible {vpn_status.ts.logged_out && ts_add == ""}
-        (label :class "net-sub" :xalign 0 :hexpand true :wrap true :show-truncated false
-               :text "this machine is signed out of tailscale")
+        (label :class "cc-about" :xalign 0 :hexpand true :wrap true :show-truncated false
+               :text "This machine is signed out of Tailscale")
         (eventbox :cursor "hand2"
-          (button :class "cal-foot-btn"
+          (button :class "plain-btn"
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-login >/dev/null 2>&1 &"
-            "sign in with a browser")))
+            "Sign in with a browser")))
 
       ;; A sign-in takes as long as the person needs in the browser, and the
       ;; present account is away meanwhile. So it says where it stands and
       ;; offers the way back.
-      (box :class "vpn-notice waiting" :orientation "v" :space-evenly false :spacing 10
+      (box :class "cc-card notice" :orientation "v" :space-evenly false :spacing 10
            :visible {ts_add != ""}
         (box :orientation "h" :space-evenly false :spacing 11
-          (label :class "wait-icon" :text "󰑐")
+          (spin :size 22)
           (box :orientation "v" :space-evenly false :hexpand true
-            (label :class "list-name" :xalign 0
+            (label :class "cc-name" :xalign 0
                    :text {ts_add == "open" ? "Opening the sign-in page"
                           : ts_add == "back" ? "Going back to your account" : "Waiting for you in the browser"})
-            (label :class "net-sub" :xalign 0 :wrap true :show-truncated false
+            (label :class "cc-about" :xalign 0 :wrap true :show-truncated false
                    :text {ts_add == "wait" ? "Finish signing in there. This panel may be closed."
                           : "A few seconds"})))
-        (box :class "wait-bar")
         (box :orientation "h" :space-evenly true :spacing 8 :visible {ts_add == "wait"}
           (eventbox :cursor "hand2"
-            (button :class "cal-foot-btn" :onclick "xdg-open '${vpn_status.ts.login_url}' &" "open the page again"))
+            (button :class "plain-btn" :onclick "xdg-open '${vpn_status.ts.login_url}' &" "Open the page again"))
           (eventbox :cursor "hand2"
-            (button :class "cal-foot-btn" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-cancel >/dev/null 2>&1 &" "cancel"))))
+            (button :class "plain-btn" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-cancel >/dev/null 2>&1 &" "Cancel"))))
 
-      ;; Three, not four. "exit node" was the odd one out - a setting you can
+      ;; Three, not four. "Exit node" was the odd one out - a setting you can
       ;; change, sitting among numbers you cannot - and at this width the four
       ;; columns collided. It moved down to the rows with the other settings.
-      (box :class "vpn-stats" :orientation "h" :space-evenly true
+      (box :class "cc-card vpn-stats" :orientation "h" :space-evenly true
            :visible {vpn_status.ts.up}
-        (vpn_stat :label "peers"    :icon "󰀉"
+        (vpn_stat :label "Online"    :icon "󰀉"
                   :value "${vpn_status.ts.online}/${vpn_status.ts.peers}")
-        (vpn_stat :label "sent"     :icon "󰁝" :value {vpn_status.ts.tx})
-        (vpn_stat :label "received" :icon "󰁅" :value {vpn_status.ts.rx}))
+        (vpn_stat :label "Sent"     :icon "󰁝" :value {vpn_status.ts.tx})
+        (vpn_stat :label "Received" :icon "󰁅" :value {vpn_status.ts.rx}))
 
       ;; Grouped, rather than three rows floating between the stats and the
       ;; tailnets with nothing to say they belong together.
-      (box :class "vpn-settings" :orientation "v" :space-evenly false :spacing 2
+      (box :class "cc-card" :orientation "v" :space-evenly false :spacing 2
            :visible {vpn_status.ts.up}
-        (vpn_toggle_row :label "use tailnet DNS" :state {vpn_status.ts.dns}
+        (vpn_toggle_row :label "Use its DNS" :state {vpn_status.ts.dns}
                         :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-dns ${vpn_status.ts.dns ? "off" : "on"}")
-        (vpn_toggle_row :label "accept subnet routes" :state {vpn_status.ts.routes}
+        (vpn_toggle_row :label "Reach its networks" :state {vpn_status.ts.routes}
                         :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-routes ${vpn_status.ts.routes ? "off" : "on"}")
-        (vpn_more_row :label "exit node" :id "exit"
+        (vpn_more_row :label "Exit node" :id "exit"
                       :value {vpn_status.ts.exit_node != "" ? vpn_status.ts.exit_node : "none"})
         ;; Every `for` has a box of its own: eww puts its rows after all the
         ;; fixed children of the box around it.
         (box :orientation "v" :space-evenly false
           (for _ in {vpn_more == "exit" ? [1] : []}
-            (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
-              (vpn_exit :name "none" :sub "use this network directly" :active {vpn_status.ts.exit_node == ""} :target "none")
+            (box :orientation "v" :space-evenly false :spacing 2 :class "cc-list"
+              (vpn_exit :name "None" :sub "Use this network directly" :active {vpn_status.ts.exit_node == ""} :target "none")
               (for node in {vpn_status.ts.exits}
                 (vpn_exit :name {node.name} :active {node.active} :target {node.ip}
-                          :sub {node.online ? "all internet traffic goes through it" : "offline"})))))
-        (vpn_more_row :label "machines" :id "devices"
+                          :sub {node.online ? "All internet traffic goes through it" : "Offline"})))))
+        (vpn_more_row :label "Machines" :id "devices"
                       :value "${vpn_status.ts.online} online")
         (box :orientation "v" :space-evenly false
          (for _ in {vpn_more == "devices" ? [1] : []}
           (scroll :height 190 :vscroll true :hscroll false
-            (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
+            (box :orientation "v" :space-evenly false :spacing 2 :class "cc-list"
               (for d in {vpn_status.ts.devices}
                 (vpn_machine :name {d.name} :sub {d.sub} :ip {d.ip} :online {d.online})))))))
 
-      (label :class "section-title" :xalign 0 :text "Tailnets" :hexpand true
+      (label :class "cc-title" :xalign 0 :text "Accounts" :hexpand true
              :visible {arraylength(vpn_status.ts.profiles) > 0})
-      (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
+      (box :orientation "v" :space-evenly false :spacing 2 :class "cc-card"
         (box :orientation "v" :space-evenly false :spacing 2
           (for entry in {vpn_status.ts.profiles} (vpn_profile :entry entry)))
         (eventbox :cursor "hand2"
-          (button :class "list-row" :tooltip "Opens the sign-in page in the browser"
+          (button :class "row" :tooltip "Opens the sign-in page in the browser"
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-add >/dev/null 2>&1 &"
             (box :orientation "h" :space-evenly false :spacing 11
-              (box :class "ts-badge" :valign "center" (label :class "ts-badge-text" :text "+"))
-              (label :class "list-name" :xalign 0 :hexpand true :text "add an account"))))))
+              (box :class "sign" :valign "center" (label :class "sign-icon" :hexpand true :text "󰐕"))
+              (label :class "cc-name" :xalign 0 :hexpand true :text "Add an account"))))))
 
     ;; ---- openfortivpn ----
     (box :orientation "v" :space-evenly false :spacing 8
          :visible {vpn_tab == "forti" && vpn_status.forti.present}
-      (box :class "vpn-head" :orientation "h" :space-evenly false :spacing 10
+      (box :class "cc-card" :orientation "h" :space-evenly false :spacing 10
         (box :orientation "v" :space-evenly false :hexpand true
-          (label :class "net-title" :text {vpn_status.forti.host != ""
+          (label :class "cc-name" :text {vpn_status.forti.host != ""
                                             ? vpn_status.forti.host : "openfortivpn"}
                  :xalign 0 :limit-width 28)
-          (label :class "net-sub" :xalign 0
-                 :text {vpn_status.forti.up ? "connected" : "not connected"}))
-        (eventbox :cursor "hand2"
-          (button :class "vpn-power ${vpn_status.forti.up ? "on" : ""} ${net_busy == "forti" ? "busy" : ""}"
-                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn forti-toggle"
-            {net_busy == "forti" ? "···" : (vpn_status.forti.up ? "on" : "off")})))
+          (label :class "cc-about" :xalign 0
+                 :text {vpn_status.forti.up ? "Connected" : "Not connected"}))
+        (sw :on {vpn_status.forti.up} :busy {net_busy == "forti"} :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn forti-toggle"))
       (eventbox :cursor "hand2"
-        (button :class "cal-foot-btn" :halign "start"
+        (button :class "plain-btn" :halign "start"
                 :tooltip "Server, user name, password and the rest"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn-form forti &"
           "Configuration")))
@@ -244,21 +231,21 @@
     (box :orientation "v" :space-evenly false :spacing 10
          :visible {vpn_tab == "wg" && vpn_status.wg.present}
 
-      (label :class "section-title" :xalign 0 :text "This machine")
-      (label :class "net-sub" :xalign 0 :visible {vpn_status.wg.readable && arraylength(vpn_status.wg.tunnels) == 0}
-             :text "no tunnel is set up here yet")
-      (label :class "net-sub" :xalign 0 :wrap true :show-truncated false :visible {!vpn_status.wg.readable}
-             :text "the small root helper is missing: run the installer step net-helper")
+      (label :class "cc-title" :xalign 0 :text "This machine")
+      (label :class "cc-about" :xalign 0 :visible {vpn_status.wg.readable && arraylength(vpn_status.wg.tunnels) == 0}
+             :text "No tunnel is set up here yet")
+      (label :class "cc-about" :xalign 0 :wrap true :show-truncated false :visible {!vpn_status.wg.readable}
+             :text "The small root helper is missing: run the installer step net-helper")
       (box :orientation "v" :space-evenly false :spacing 6
         (for tunnel in {vpn_status.wg.tunnels} (wg_tunnel :tunnel tunnel)))
 
       (box :orientation "h" :space-evenly false :spacing 6
-        (label :class "section-title" :xalign 0 :hexpand true :text "Hub · ${wg_hub.host}")
-        (label :class "list-meta" :valign "center"
-               :text {wg_hub.ok ? "${wg_hub.online} online" : "asking"}))
-      (box :class "vpn-settings" :orientation "v" :space-evenly false :spacing 2
-        (label :class "net-sub" :xalign 0 :visible {!wg_hub.ok} :text "no answer from the hub yet")
-        (label :class "list-meta mono" :xalign 0 :visible {wg_hub.ok}
+        (label :class "cc-title" :xalign 0 :hexpand true :text "Hub · ${wg_hub.host}")
+        (label :class "cc-about" :valign "center"
+               :text {wg_hub.ok ? "${wg_hub.online} online" : "Asking"}))
+      (box :class "cc-card" :orientation "v" :space-evenly false :spacing 2
+        (label :class "cc-about" :xalign 0 :visible {!wg_hub.ok} :text "No answer from the hub yet")
+        (label :class "cc-about num" :xalign 0 :visible {wg_hub.ok}
                :text "${wg_hub.address} · port ${wg_hub.port}")
         (for peer in {wg_hub.peers}
           (vpn_machine :name {peer.me ? "${peer.name} (this one)" : peer.name}

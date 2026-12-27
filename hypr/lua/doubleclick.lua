@@ -58,3 +58,35 @@ hl.bind("mouse:272", function()
         end, { timeout = BLACKWALL_DRAG.ms, type = "oneshot" })
     end, { timeout = 15, type = "oneshot" })
 end, { release = true, non_consuming = true })
+
+-- A click beside a panel puts the panel away. The bar's right end is left out:
+-- its icons open and close the panels themselves. The Reminders window belongs
+-- to the calendar beside it, and a menu lies over everything.
+function BLACKWALL_PUT_AWAY()
+    local p = hl.get_cursor_pos()
+    if not p then return end
+    local open, calendar = false, false
+    for _, layer in ipairs(hl.get_layers()) do
+        local name = layer.namespace or ""
+        local over = layer.mapped and inside(p, layer.x, layer.y, layer.w, layer.h)
+        if name:sub(1, 4) == "eww_" and layer.mapped then
+            if over then return end
+            open, calendar = true, calendar or name == "eww_calendar"
+        elseif over and (layer.layer == 3 or name == "waybar" and p.x > layer.x + layer.w * 0.6) then
+            return
+        end
+    end
+    if not open then return end
+    if calendar then
+        for _, win in ipairs(hl.get_windows()) do
+            if win.class == "dev.blackwall.reminders" and win.mapped then
+                local x, y = win.at.x or win.at[1], win.at.y or win.at[2]
+                if inside(p, x, y, win.size.x or win.size[1], win.size.y or win.size[2]) then return end
+            end
+        end
+    end
+    hl.exec_cmd(os.getenv("HOME") .. "/.config/.dotfiles/blackwall/scripts/blackwall-panels close eww")
+end
+for _, button in ipairs({ "mouse:272", "mouse:273" }) do
+    hl.bind(button, function() pcall(BLACKWALL_PUT_AWAY) end, { non_consuming = true })
+end

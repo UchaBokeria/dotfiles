@@ -11,6 +11,9 @@
 ;; record, and what you can do to an application because of it.
 
 (defvar notif_open "")
+;; How many are drawn. Each one costs eww about 25 ms, and all forty at once kept
+;; the whole panel off the screen for more than a second.
+(defvar notif_show 6)
 ;; "list" | "settings"
 (defvar notif_view "list")
 
@@ -72,12 +75,12 @@
         (button :class "seg-btn"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet mute '${entry.app}' 1d"
                 :tooltip "Mute for one day"
-          "1d"))
+          "A day"))
       (eventbox :cursor "hand2"
         (button :class "seg-btn danger"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet ignore '${entry.app}' forever"
                 :tooltip "Never show notifications of this app"
-          "never")))))
+          "Always")))))
 
 (defwidget notif_settings []
   ;; Everything fits without scrolling now. It did not before: a heading and an
@@ -158,28 +161,29 @@
     (revealer :transition "slidedown" :duration "180ms"
               :reveal {notif_open == "${index}"}
       (box :class "notif-actions" :orientation "h" :space-evenly false :spacing 6
+       (for _ in {notif_open == "${index}" ? [1] : []} (box :orientation "h" :space-evenly false :spacing 6
         (eventbox :cursor "hand2"
           (button :class "notif-act"
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-notify drop ${index} && eww update notif_open='' notif_history=\"$(~/.config/.dotfiles/blackwall/scripts/blackwall-notify history 40)\""
-            "dismiss"))
+            "Remove"))
         (eventbox :cursor "hand2"
           (button :class "notif-act"
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet mute '${entry.app}' 1h"
-            "mute 1h"))
+            "Quiet for an hour"))
         (eventbox :cursor "hand2"
           (button :class "notif-act"
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet mute '${entry.app}' 1d"
-            "1d"))
+            "A day"))
         (eventbox :cursor "hand2"
           (button :class "notif-act danger"
                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet ignore '${entry.app}' forever"
-            "never"))))))
+            "Always"))))))))
 
 (defwidget control_center_notifications []
   (box :orientation "v" :space-evenly false :spacing 6
        :class "cc-notes cc-gap"
 
-    (box :visible {notif_view == "settings"} (notif_settings))
+    (for _ in {notif_view == "settings" ? [1] : []} (notif_settings))
 
     (box :visible {notif_view == "list"} :orientation "v"
          :space-evenly false :spacing 6
@@ -211,5 +215,10 @@
             :hscroll false
             :visible {arraylength(notif_history) > 0}
       (box :orientation "v" :space-evenly false :spacing 6
-        (for entry in notif_history
-          (notif_entry :entry entry :index {entry.i})))))))
+        (box :orientation "v" :space-evenly false :spacing 6
+          (for entry in {jq(notif_history, ".[0:${notif_show}]")}
+            (notif_entry :entry entry :index {entry.i})))
+        (box :visible {arraylength(notif_history) > notif_show} :halign "center"
+          (eventbox :cursor "hand2"
+            (button :class "plain-btn" :onclick "eww update notif_show=${notif_show + 12} &"
+              "Older, ${arraylength(notif_history) - notif_show} more"))))))))

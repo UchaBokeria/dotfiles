@@ -28,7 +28,7 @@ _LENGTHS = (
     "s_xs", "s_sm", "s_md", "s_lg", "s_xl", "gutter", "pad_row", "pad_field",
     "lift_soft", "lift", "lift_high", "drop",
     "font_ui", "font_mono", "font_icon",
-    "t_xs", "t_sm", "t_md", "t_lg", "t_xl",
+    "text_scale", "t_xs", "t_sm", "t_md", "t_lg", "t_xl",
     "ease", "quick", "normal", "slow",
 )
 

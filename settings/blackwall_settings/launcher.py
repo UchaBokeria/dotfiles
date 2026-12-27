@@ -53,7 +53,7 @@ LAYOUTS = {     # columns, icon size, width, height
 def css(t) -> str:
     return f"""
 * {{ outline: none; }}
-window.menu {{ background: transparent; color: {t.fg.css}; font-family: {t.font_ui}; font-size: 13px; }}
+window.menu {{ background: transparent; color: {t.fg.css}; font-family: {t.font_ui}; font-size: {t.size(14)}; }}
 @keyframes come {{ from {{ opacity: 0; transform: scale(0.965); }} to {{ opacity: 1; transform: none; }} }}
 @keyframes rise {{ from {{ opacity: 0; transform: translateY(22px) scale(0.94); }} to {{ opacity: 1; transform: none; }} }}
 /* GTK tells the compositor which parts to blur, and without a filter that is none. */
@@ -61,21 +61,21 @@ window.menu {{ background: transparent; color: {t.fg.css}; font-family: {t.font_
 .scrim {{ background: linear-gradient(180deg, {t.bg.alpha(52).css}, {t.bg.alpha(68).css}); }}
 .sheet {{ background: linear-gradient(158deg, {t.glass_hi.css}, {t.glass.css} 45%, {t.glass_lo.css}); border-radius: 26px; padding: 14px;
           box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; animation: come 190ms {EASE}; }}
-.find {{ min-height: 34px; padding: 6px 18px; font-size: 17px; color: {t.fg.css}; }}
+.find {{ min-height: 34px; padding: 6px 18px; font-size: {t.size(17)}; color: {t.fg.css}; }}
 .field {{ background: {t.sunken.css}; border-radius: 999px; padding: 2px 8px 2px 18px; box-shadow: inset 0 0 0 1px {t.edge.css};
           transition: box-shadow 200ms {EASE}; }}
 .scrim .field {{ background: {t.raised_hi.css}; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; }}
 .field:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .find > placeholder {{ color: {t.faint.css}; }}
 .find selection {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
-.glyph {{ font-family: {t.font_icon}; font-size: 17px; color: {t.muted.css}; }}
-.what {{ color: {t.accent.css}; font-weight: 600; font-size: 13px; }}
+.glyph {{ font-family: {t.font_icon}; font-size: {t.size(17)}; color: {t.muted.css}; }}
+.what {{ color: {t.accent.css}; font-weight: 600; font-size: {t.size(14)}; }}
 .path {{ padding: 2px 4px; }}
-.step {{ background: transparent; border: none; box-shadow: none; padding: 3px 9px; min-height: 0; border-radius: 999px; font-size: 12px;
+.step {{ background: transparent; border: none; box-shadow: none; padding: 3px 9px; min-height: 0; border-radius: 999px; font-size: {t.size(13)};
          font-weight: 500; color: {t.muted.css}; transition: background 160ms, color 160ms; }}
 .step:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
 .step:last-child {{ color: {t.fg.css}; }}
-.slash {{ color: {t.faint.css}; font-size: 11px; }}
+.slash {{ color: {t.faint.css}; font-size: {t.size(12)}; }}
 gridview {{ background: transparent; padding: 4px; }}
 gridview > child, gridview > child:selected, gridview > child:hover {{ background: transparent; border: none; box-shadow: none; padding: 0; }}
 .line {{ border-radius: 14px; padding: 8px 14px; margin: 1px 4px; transition: background 140ms {EASE}; }}
@@ -89,17 +89,17 @@ gridview > child:selected .tile {{ background: {t.accent_lo.css}; box-shadow: in
 .fresh {{ animation: rise 340ms {EASE} both; }}
 {"".join(f".late{n} {{ animation-delay: {n * 22}ms; }}" for n in range(14))}
 .name {{ font-weight: 500; }}
-.tile .name {{ font-size: 13px; }}
-.sub {{ font-size: 11px; color: {t.muted.css}; }}
+.tile .name {{ font-size: {t.size(14)}; }}
+.sub {{ font-size: {t.size(12)}; color: {t.muted.css}; }}
 .shot {{ border-radius: 16px; background: {t.sunken.css}; }}
 .tabs {{ background: {t.sunken.css}; border-radius: 999px; padding: 4px; }}
 .tab {{ background: transparent; border: none; box-shadow: none; border-radius: 999px; padding: 7px 16px; min-height: 0; color: {t.muted.css};
-        font-weight: 600; font-size: 12px; transition: background 200ms {EASE}, color 200ms; }}
-.tab .glyph {{ font-size: 14px; color: inherit; }}
+        font-weight: 600; font-size: {t.size(13)}; transition: background 200ms {EASE}, color 200ms; }}
+.tab .glyph {{ font-size: {t.size(15)}; color: inherit; }}
 .tab:hover {{ color: {t.fg.css}; }}
 .tab.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
 .empty {{ color: {t.muted.css}; padding: 40px; }}
-.empty .glyph {{ font-size: 38px; color: {t.faint.css}; }}
+.empty .glyph {{ font-size: {t.size(38)}; color: {t.faint.css}; }}
 scrollbar {{ background: transparent; border: none; }}
 scrollbar slider {{ background: {t.edge.css}; border: none; border-radius: 999px; min-width: 5px; }}
 """

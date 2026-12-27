@@ -1,93 +1,54 @@
-;; Network, VPN and bluetooth as one pane.
+;; Network, VPN and bluetooth as one panel: an overview, and a page for each.
 ;;
-;; This replaces four labels that showed state and did nothing when clicked.
-;; Each row is now a control: the left button toggles the radio, the body
-;; expands a list you can act on. Only one section is open at a time - two open
-;; lists make the panel taller than the screen and neither is easier to read.
-;;
-;; VPN here is Tailscale, because that is what is actually running on this
-;; machine; NetworkManager has no VPN profiles configured at all.
+;; The round sign switches, the words beside it open the page. Two targets, so
+;; choosing a network never turns the radio off by accident.
 
 (include "state/net.yuck")
 
-(defwidget net_row [icon title subtitle active ?onclick ?section]
-  (box :class "net-row ${active ? "on" : ""}"
-       :orientation "h"
-       :space-evenly false
-       :spacing 12
-
-    (eventbox :cursor "hand2"
-      (button :class "net-toggle ${active ? "on" : ""} ${net_busy == (section != "" ? section : icon) ? "busy" : ""}"
-              :onclick {onclick ?: ""}
-              :tooltip {(onclick ?: "") != "" ? "Turn ${active ? "off" : "on"}" : ""}
-        icon))
-
-    (eventbox :cursor "hand2" :hexpand true
-      (button :class "net-body"
-              :hexpand true
-              :onclick {section != "" ? "eww update net_view=${section}" : ""}
-              :tooltip {section != "" ? "Show the list" : ""}
-        (box :orientation "v" :space-evenly false :halign "start"
-          (label :class "net-title" :text title :halign "start" :limit-width 26)
-          (label :class "net-sub" :text subtitle :halign "start"
-                 :limit-width 30))))))
-
 (defwidget wifi_entry [entry]
-  ;; Left click connects, right click opens the actions menu - show or copy the
-  ;; saved password, share by QR, copy the MAC, forget the network. "locked"
-  ;; told you nothing you could not guess; the security generation and band do.
-  (eventbox :cursor "hand2"
-            :onrightclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-menu '${entry.ssid}'"
-    (button :class "list-row ${entry.active ? "on" : ""}"
-            :tooltip "${entry.sec_detail} · channel ${entry.chan} · ${entry.bssid}"
-            :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui wifi-connect '${entry.ssid}'"
-      ;; The leading mark used to be a bare circle - filled when connected,
-      ;; hollow otherwise - which spent a whole column saying one bit. It is
-      ;; the network's own signal strength now, padlocked when the network is
-      ;; closed, so the column that was one bit is four levels and a security
-      ;; state. Connection moved to a tick on the right, where only one row
-      ;; ever needs it.
-      (box :orientation "h" :space-evenly false :spacing 11
-        (label :class "wifi-sig ${entry.active ? "on" : ""}" :valign "center"
-               :text {net_busy == "wifi:${entry.ssid}" ? "󰑐" : entry.glyph})
-        (box :orientation "v" :space-evenly false :hexpand true
-          (label :class "list-name" :text {entry.ssid} :xalign 0 :limit-width 24)
-          (label :class "list-meta" :xalign 0
-                 :text {entry.saved ? "${entry.sec} · ${entry.band} · saved"
-                                    : "${entry.sec} · ${entry.band}"}))
-        (label :class "list-meta mono" :text "${entry.signal}%" :valign "center")
-        (label :class "list-tick" :valign "center"
-               :text {entry.active ? "󰄬" : ""})))))
+  ;; Left click connects; the dots, or a right click, open the rest: show or copy
+  ;; the saved password, share by QR, copy the MAC, forget the network.
+  (box :class "row ${entry.active ? "on" : ""}" :orientation "h" :space-evenly false :spacing 6
+    (eventbox :cursor "hand2" :hexpand true
+              :onrightclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-menu '${entry.ssid}' &"
+      (button :class "row-body" :tooltip "${entry.sec_detail} · channel ${entry.chan} · ${entry.bssid}"
+              :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui wifi-connect '${entry.ssid}'"
+        (box :orientation "h" :space-evenly false :spacing 12
+          (box :class "sign ${entry.active ? "on" : ""}" :valign "center"
+            (label :class "sign-icon" :hexpand true :visible {net_busy != "wifi:${entry.ssid}"} :text {entry.glyph})
+            (box :hexpand true :halign "center" :visible {net_busy == "wifi:${entry.ssid}"} (spin)))
+          (box :orientation "v" :space-evenly false :hexpand true :valign "center"
+            (label :class "cc-name" :text {entry.ssid} :xalign 0 :limit-width 22)
+            (label :class "cc-about" :xalign 0
+                   :text {net_busy == "wifi:${entry.ssid}" ? "Connecting" : entry.active ? "Connected · ${entry.band}"
+                          : entry.saved ? "Saved · ${entry.band}" : "${entry.sec} · ${entry.band}"})))))
+    (label :class "cc-about num" :text "${entry.signal}%" :valign "center")
+    (round_btn :small true :icon "󰇘" :tip "Password, share by QR code, forget"
+               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-menu '${entry.ssid}' &")))
 
-;; A small round action at the end of a row. Its own click, never the row's.
 (defwidget row_act [icon tip onclick ?danger ?busy]
   (eventbox :cursor "hand2" :valign "center"
-    (button :class "row-act ${danger ?: false ? "danger" : ""} ${busy ?: false ? "busy" : ""}"
-            :tooltip tip :onclick onclick
-      icon)))
+    (button :class "cc-round small ${(danger ?: false) ? "danger" : ""}" :tooltip tip :onclick onclick
+      (box :space-evenly false :halign "center" (label :visible {!(busy ?: false)} :text icon) (box :visible {busy ?: false} (spin :size 15))))))
 
 (defwidget bt_entry [entry]
-  (box :class "list-row ${entry.connected ? "on" : ""}"
-       :orientation "h" :space-evenly false :spacing 6
-    ;; The glyph is the device's own kind, from bluetoothctl's Icon property -
-    ;; headphones, a mouse, a keyboard - so a list of five devices stops
-    ;; being five identical runes and a column of names.
+  (box :class "row ${entry.connected ? "on" : ""}" :orientation "h" :space-evenly false :spacing 6
     (eventbox :cursor "hand2" :hexpand true
               :onclick {entry.connected ? "" : "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-connect ${entry.mac}"}
-      (box :orientation "h" :space-evenly false :spacing 11
-        (box :class "bt-badge ${entry.connected ? "on" : ""}" :valign "center"
-          (label :class "bt-badge-icon"
-                 :text {net_busy == "bt:${entry.mac}" ? "󰑐" : entry.glyph}))
-        (box :orientation "v" :space-evenly false :hexpand true
-          (label :class "list-name" :text {entry.name} :xalign 0 :limit-width 20)
-          (label :class "list-meta" :xalign 0
-                 :text {bt_arm == entry.mac ? "remove this device?"
-                        : net_busy == "bt:${entry.mac}" ? "working"
-                        : entry.connected ? (entry.battery != "" ? "connected · battery ${entry.battery}%" : "connected")
-                        : entry.paired ? "not connected" : "new device, click to pair"}))))
+      (box :class "row-body" :orientation "h" :space-evenly false :spacing 12
+        (box :class "sign ${entry.connected ? "on" : ""}" :valign "center"
+          (label :class "sign-icon" :hexpand true :visible {net_busy != "bt:${entry.mac}"} :text {entry.glyph})
+          (box :hexpand true :halign "center" :visible {net_busy == "bt:${entry.mac}"} (spin)))
+        (box :orientation "v" :space-evenly false :hexpand true :valign "center"
+          (label :class "cc-name" :text {entry.name} :xalign 0 :limit-width 20)
+          (label :class "cc-about" :xalign 0
+                 :text {bt_arm == entry.mac ? "Remove this device?"
+                        : net_busy == "bt:${entry.mac}" ? "One moment"
+                        : entry.connected ? (entry.battery != "" ? "Connected · battery ${entry.battery}%" : "Connected")
+                        : entry.paired ? "Not connected" : "New, click to pair"}))))
     ;; Removing asks once more in the same place: it forgets the pairing.
     ;; One list of actions per state; hiding single buttons left them squeezed.
-    (box :orientation "h" :space-evenly false :spacing 4
+    (box :orientation "h" :space-evenly false :spacing 6
       (for act in {bt_arm == entry.mac
                    ? [{"icon": "󰄬", "tip": "Yes, remove it", "do": "forget", "danger": true},
                       {"icon": "󰅖", "tip": "Keep it", "do": "", "danger": false}]
@@ -104,99 +65,78 @@
                            : act.do == "" ? "eww update bt_arm=''"
                            : "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-${act.do} ${entry.mac}"})))))
 
-(defwidget net_back [title]
-  (box :class "net-back-row" :orientation "h" :space-evenly false :spacing 8
-    (eventbox :cursor "hand2"
-      (button :class "net-back" :onclick "eww update net_view=''" "‹"))
-    (label :class "net-back-title" :text title :xalign 0 :hexpand true)))
+(defwidget control_center_net []
+  (box :orientation "v" :space-evenly false
 
-(defwidget control_center_net [?class]
-  (box :orientation "v"
-       :space-evenly false
-       :spacing 8
-       :class {class ?: "bar-widget-section"}
-
-    ;; ---- the list of rows, when nothing is drilled into ----
-    (box :orientation "v" :space-evenly false :spacing 8
-         :visible {net_view == ""}
-
-      (label :class "section-title" :xalign 0 :text "Network" :hexpand true)
-
-      (net_row :icon "wifi"
-               :title {net_status.wifi.ssid != "" ? net_status.wifi.ssid : "wi-fi"}
-               :subtitle {net_status.wifi.on
-                          ? (net_status.wifi.ssid != ""
-                             ? "connected · ${net_status.wifi.signal}%"
-                             : "on · not connected")
-                          : "off"}
-               :active {net_status.wifi.on}
-               :section "wifi"
-               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui wifi-toggle")
-
-      (net_row :icon "eth"
-               :title {net_status.eth.on ? net_status.eth.name : "ethernet"}
-               :subtitle {net_status.eth.on ? "connected" : "unplugged"}
-               :active {net_status.eth.on}
-               :section "")
-
-      (net_row :icon "vpn"
-               :title {vpn_status.ts.up && vpn_status.ts.tailnet != ""
-                       ? vpn_status.ts.tailnet : "vpn"}
-               :subtitle {(vpn_status.ts.up ? "tailscale ${vpn_status.ts.online}/${vpn_status.ts.peers}" : "tailscale off")
-                          + (vpn_status.wg.up ? " · wireguard ${vpn_status.wg.names}" : "")}
-               :active {vpn_status.ts.up || vpn_status.wg.up}
-               :section "vpn")
-
-      (net_row :icon "bt"
-               :title "bluetooth"
-               :subtitle {net_status.bt.on
-                          ? (net_status.bt.connected != ""
-                             ? net_status.bt.connected : "on · nothing connected")
-                          : "off"}
-               :active {net_status.bt.on}
-               :section "bt"
-               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-toggle"))
+    ;; ---- overview ----
+    (box :orientation "v" :space-evenly false :spacing 12 :visible {net_view == ""}
+      (page_head :title "Network"
+        (round_btn :small true :icon "󰒓" :tip "Network settings"
+                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings net &"))
+      (box :class "cc-card" :orientation "v" :space-evenly false :spacing 4
+        (go_row :icon {net_status.wifi.on ? "󰖩" : "󰖪"} :name "Wi-Fi" :on {net_status.wifi.on} :busy {net_busy == "wifi"}
+                :about {net_status.wifi.on ? (net_status.wifi.ssid != "" ? "${net_status.wifi.ssid} · ${net_status.wifi.signal}%" : "Not connected") : "Off"}
+                :tip {net_status.wifi.on ? "Turn off" : "Turn on"}
+                :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui wifi-toggle" :open "eww update net_view=wifi")
+        (go_row :icon {net_status.bt.on ? "󰂯" : "󰂲"} :name "Bluetooth" :on {net_status.bt.on} :busy {net_busy == "bt"}
+                :about {net_status.bt.on ? (net_status.bt.connected != "" ? net_status.bt.connected : "Nothing connected") : "Off"}
+                :tip {net_status.bt.on ? "Turn off" : "Turn on"}
+                :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-toggle" :open "eww update net_view=bt")
+        (go_row :icon {vpn_status.ts.up || vpn_status.wg.up ? "󰦝" : "󰦞"} :name "VPN" :on {vpn_status.ts.up || vpn_status.wg.up}
+                :about {vpn_status.ts.up ? "${vpn_status.ts.tailnet} · ${vpn_status.ts.online} online" : vpn_status.wg.up ? "WireGuard ${vpn_status.wg.names}" : "Off"}
+                :open "eww update net_view=vpn")
+        (go_row :icon "󰈀" :name "Cable" :on {net_status.eth.on} :open ""
+                :about {net_status.eth.on ? net_status.eth.name : "Not plugged in"}))
+      (box :class "cc-card net-now" :orientation "v" :space-evenly false :spacing 6
+        (box :orientation "h" :space-evenly true
+          (box :orientation "h" :space-evenly false :spacing 8
+            (label :class "net-way down" :text "󰁅")
+            (label :class "net-much num" :text "${net_rate.down < 1000 ? "${net_rate.down} KB/s" : "${round(net_rate.down / 1000, 1)} MB/s"}"))
+          (box :orientation "h" :space-evenly false :spacing 8
+            (label :class "net-way" :text "󰁝")
+            (label :class "net-much num" :text "${net_rate.up < 1000 ? "${net_rate.up} KB/s" : "${round(net_rate.up / 1000, 1)} MB/s"}")))
+        (graph :class "net-graph" :value {net_rate.down + net_rate.up} :time-range "90s" :thickness 2 :line-style "round"
+               :dynamic true :height 46 :hexpand true)))
 
     ;; ---- wi-fi ----
-    (box :orientation "v" :space-evenly false :spacing 6 :visible {net_view == "wifi"}
-      (net_back :title "Wi-Fi")
-      (scroll :height 420 :vscroll true :hscroll false
-        (box :orientation "v" :space-evenly false :spacing 2
-          (for entry in net_wifi_list (wifi_entry :entry entry)))))
+    (box :orientation "v" :space-evenly false :spacing 12 :visible {net_view == "wifi"}
+      (page_head :title "Wi-Fi" :back "eww update net_view=''"
+                 :about {net_busy == "wifi-scan" ? "Looking around" : net_status.wifi.on ? "${arraylength(net_wifi_list)} networks nearby" : "Off"}
+        (box :visible {net_status.wifi.on}
+          (row_act :icon "󰑐" :tip "Look again" :busy {net_busy == "wifi-scan"}
+                   :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui wifi-scan"))
+        (sw :on {net_status.wifi.on} :busy {net_busy == "wifi"} :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui wifi-toggle"))
+      (box :class "cc-card page-card" :orientation "v" :space-evenly false
+        (box :visible {!net_status.wifi.on} :vexpand true (nothing :icon "󰖪" :title "Wi-Fi is off" :about "Turn it on to see networks"))
+        (box :visible {net_status.wifi.on && arraylength(net_wifi_list) == 0} :vexpand true (waiting :text "Looking for networks"))
+        (scroll :height 440 :vscroll true :hscroll false :visible {net_status.wifi.on && arraylength(net_wifi_list) > 0}
+          (box :orientation "v" :space-evenly false :spacing 3
+            (for entry in net_wifi_list (wifi_entry :entry entry))))))
 
     ;; ---- bluetooth ----
-    (box :orientation "v" :space-evenly false :spacing 6 :visible {net_view == "bt"}
-      (net_back :title "Bluetooth")
-
-      ;; The radio switch belongs in here too, not only on the row you came
-      ;; from - turning bluetooth off is the reason you opened this pane as
-      ;; often as connecting something is.
-      (box :class "vpn-opt" :orientation "h" :space-evenly false :spacing 8
-        (box :orientation "v" :space-evenly false :hexpand true
-          (label :class "list-name" :text "bluetooth" :xalign 0)
-          (label :class "list-meta" :xalign 0
-                 :text {net_status.bt.on ? "on" : "off"}))
-        (eventbox :cursor "hand2"
-          (button :class "vpn-switch ${net_status.bt.on ? "on" : ""} ${net_busy == "bt" ? "busy" : ""}"
-                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-toggle"
-            {net_status.bt.on ? "on" : "off"})))
-      (scroll :height 380 :vscroll true :hscroll false
-        (box :orientation "v" :space-evenly false :spacing 2
-          (for entry in net_bt_list (bt_entry :entry entry))
-          ;; Carries a badge like the device rows so its text starts on the
-          ;; same edge; without one it sat a badge-width to the left of
-          ;; everything above it.
-          (eventbox :cursor "hand2"
-            (button :class "list-row"
-                    :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-scan"
-              (box :orientation "h" :space-evenly false :spacing 11
-                (box :class "bt-badge" :valign "center"
-                  (label :class "bt-badge-icon"
-                         :text {net_busy == "scan" ? "󰑐" : "󰍉"}))
-                (label :class "list-name" :xalign 0 :hexpand true
-                       :text {net_busy == "scan" ? "scanning for devices" : "scan for devices"})))))))
+    (box :orientation "v" :space-evenly false :spacing 12 :visible {net_view == "bt"}
+      (page_head :title "Bluetooth" :back "eww update net_view=''"
+                 :about {net_busy == "scan" ? "Looking for devices nearby" : net_status.bt.on ? "${arraylength(net_bt_list)} ${arraylength(net_bt_list) == 1 ? "device" : "devices"}" : "Off"}
+        (sw :on {net_status.bt.on} :busy {net_busy == "bt"} :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-toggle"))
+      (box :class "cc-card page-card" :orientation "v" :space-evenly false
+        (box :visible {!net_status.bt.on} :vexpand true (nothing :icon "󰂲" :title "Bluetooth is off" :about "Turn it on to see devices"))
+        (box :visible {net_status.bt.on && arraylength(net_bt_list) == 0 && net_busy != "scan"} :vexpand true
+          (nothing :icon "󰂯" :title "No devices yet" :about "Put yours in pairing mode, then look for it"))
+        (box :visible {net_status.bt.on && arraylength(net_bt_list) == 0 && net_busy == "scan"} :vexpand true
+          (waiting :text "Looking for devices"))
+        (scroll :height 380 :vscroll true :hscroll false :visible {net_status.bt.on && arraylength(net_bt_list) > 0}
+          (box :orientation "v" :space-evenly false :spacing 3
+            (for entry in net_bt_list (bt_entry :entry entry)))))
+      (box :visible {net_status.bt.on}
+        (eventbox :cursor "hand2" :hexpand true
+          (button :class "wide-btn ${net_busy == "scan" ? "live" : ""}" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-scan"
+            (box :orientation "h" :space-evenly false :spacing 10 :halign "center"
+              (label :class "wide-sign" :visible {net_busy != "scan"} :text "󰍉")
+              (box :visible {net_busy == "scan"} (spin))
+              (label :class "wide-label" :text {net_busy == "scan" ? "Looking for devices" : "Look for devices"}))))))
 
     ;; ---- vpn ----
-    (box :orientation "v" :space-evenly false :spacing 6 :visible {net_view == "vpn"}
-      (net_back :title "VPN")
+    (box :orientation "v" :space-evenly false :spacing 12 :visible {net_view == "vpn"}
+      (page_head :title "VPN" :back "eww update net_view=''" :about {vpn_status.ts.up ? "On through ${vpn_status.ts.tailnet}" : vpn_status.wg.up ? "On through WireGuard" : "Off"}
+        (round_btn :small true :icon "󰒓" :tip "Network settings" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings net &"))
       (vpn_panel))))

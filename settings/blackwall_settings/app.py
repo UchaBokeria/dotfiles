@@ -35,10 +35,10 @@ def css(t) -> str:
     return f"""
 * {{ outline: none; }}
 window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(54).css}); color: {t.fg.css};
-          font-family: {t.font_ui}; font-size: 13px;
+          font-family: {t.font_ui}; font-size: {t.size(14)};
           box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; }}
 .side {{ background: {t.sunken.css}; padding: 18px 12px; min-width: 212px; box-shadow: inset -1px 0 0 {t.edge.css}; }}
-.brand {{ font-size: 15px; font-weight: 700; margin: 2px 10px 12px 10px; }}
+.brand {{ font-size: {t.size(16)}; font-weight: 700; margin: 2px 10px 12px 10px; }}
 .search {{ background: {t.sunken_deep.css}; border: none; border-radius: 999px; padding: 4px 12px; min-height: 28px;
            color: {t.fg.css}; box-shadow: inset 0 0 0 1px {t.edge.css}; margin-bottom: 10px; }}
 .search:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
@@ -46,19 +46,19 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
         font-weight: 500; transition: background 200ms {move}, color 200ms; }}
 .tab:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
 .tab.on {{ background: {t.accent_lo.css}; color: {t.fg.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
-.icon {{ font-family: {t.font_icon}; font-size: 16px; }}
+.icon {{ font-family: {t.font_icon}; font-size: {t.size(17)}; }}
 .tab.on .icon {{ color: {t.accent.css}; }}
 .page {{ padding: 26px 30px 30px 30px; }}
-.title {{ font-size: 24px; font-weight: 700; margin-bottom: 6px; }}
-.group {{ font-size: 11px; font-weight: 600; color: {t.muted.css}; margin: 16px 4px 7px 4px; }}
+.title {{ font-size: {t.size(24)}; font-weight: 700; margin-bottom: 6px; }}
+.group {{ font-size: {t.size(12)}; font-weight: 600; color: {t.muted.css}; margin: 16px 4px 7px 4px; }}
 .card {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: {t.r_lg};
          box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .row {{ padding: 11px 16px; min-height: 32px; }}
 switch:disabled, scale:disabled, .pills:disabled, dropdown:disabled {{ opacity: 0.35; }}
 .row + .row {{ box-shadow: inset 0 1px 0 {t.edge.css}; }}
 .name {{ font-weight: 500; }}
-.hint {{ font-size: 11px; color: {t.muted.css}; }}
-.value {{ color: {t.muted.css}; font-size: 12px; font-feature-settings: "tnum"; }}
+.hint {{ font-size: {t.size(12)}; color: {t.muted.css}; }}
+.value {{ color: {t.muted.css}; font-size: {t.size(13)}; font-feature-settings: "tnum"; }}
 switch {{ background: {t.sunken_deep.css}; border: none; border-radius: 999px; min-width: 42px; min-height: 22px;
           box-shadow: inset 0 0 0 1px {t.edge.css}; transition: background 220ms {move}; }}
 switch:checked {{ background: {t.accent.css}; }}
@@ -84,13 +84,13 @@ popover listview {{ background: transparent; }}
 popover row {{ border-radius: {t.r_md}; padding: 6px 10px; }}
 popover row:hover, popover row:selected {{ background: {t.accent_lo.css}; }}
 .field {{ background: {t.sunken_deep.css}; color: {t.fg.css}; border: none; border-radius: {t.r_md}; min-height: 28px; padding: 2px 10px;
-          box-shadow: inset 0 0 0 1px {t.edge.css}; font-family: {t.font_mono}; font-size: 12px; }}
+          box-shadow: inset 0 0 0 1px {t.edge.css}; font-family: {t.font_mono}; font-size: {t.size(13)}; }}
 .field:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .reset {{ font-family: {t.font_icon}; background: transparent; border: none; box-shadow: none; color: {t.accent.css}; padding: 0;
           min-width: 26px; min-height: 26px; border-radius: 999px; }}
 .reset.quiet {{ color: {t.faint.css}; }}
 .keycap {{ background: {t.sunken_deep.css}; color: {t.fg.css}; border: none; border-radius: {t.r_sm}; padding: 3px 12px; min-height: 26px;
-           font-family: {t.font_mono}; font-size: 12px; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 -2px 0 {t.edge.css};
+           font-family: {t.font_mono}; font-size: {t.size(13)}; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 -2px 0 {t.edge.css};
            transition: background 200ms {move}; }}
 .keycap:hover {{ background: {t.hover.css}; }}
 .keycap.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}

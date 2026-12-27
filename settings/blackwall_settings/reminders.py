@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import os
+import json
 import re
+import subprocess
 import sys
 import threading
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
@@ -27,6 +29,7 @@ T = module_from_spec(spec_from_loader(_loader.name, _loader))
 _loader.exec_module(T)
 
 QUICK = [("10 min", "10m"), ("30 min", "30m"), ("1 hour", "1h"), ("Tonight", "20:00"), ("Tomorrow", "tomorrow 9:00")]
+HOURS = [("9:00", "9:00"), ("12:00", "12:00"), ("15:00", "15:00"), ("18:00", "18:00"), ("21:00", "21:00")]
 COLOURS = ("#ff9f0a", "#0a84ff", "#ff453a", "#30d158", "#bf5af2", "#64d2ff")
 
 
@@ -34,36 +37,37 @@ def css(t) -> str:
     return f"""
 * {{ outline: none; }}
 window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(54).css}); color: {t.fg.css};
-          font-family: {t.font_ui}; font-size: 13px; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; }}
+          font-family: {t.font_ui}; font-size: {t.size(14)}; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; }}
 .all {{ padding: 24px 24px 10px 24px; }}
-.title {{ font-size: 28px; font-weight: 700; }}
-.count {{ font-size: 28px; font-weight: 300; color: {t.accent.css}; }}
+.title {{ font-size: {t.size(28)}; font-weight: 700; }}
+.count {{ font-size: {t.size(28)}; font-weight: 300; color: {t.accent.css}; }}
 .write {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: 18px; padding: 6px 8px 6px 16px;
           box-shadow: inset 0 0 0 1px {t.edge.css}; transition: box-shadow 200ms {EASE}; }}
 .write:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
-.write text {{ font-size: 15px; min-height: 32px; }}
+.write text {{ font-size: {t.size(16)}; min-height: 32px; }}
 .write placeholder {{ color: {t.faint.css}; }}
-.add {{ font-family: {t.font_icon}; font-size: 17px; border: none; box-shadow: none; border-radius: 999px; min-width: 32px; min-height: 32px; padding: 0;
+.add {{ font-family: {t.font_icon}; font-size: {t.size(17)}; border: none; box-shadow: none; border-radius: 999px; min-width: 32px; min-height: 32px; padding: 0;
         background: {t.accent.css}; color: {t.on_accent.css}; transition: opacity 200ms, transform 200ms {EASE}; }}
 .add:disabled {{ opacity: 0.25; transform: scale(0.86); }}
-.meant {{ font-size: 12px; color: {t.muted.css}; margin: 0 6px; }}
+.meant {{ font-size: {t.size(13)}; color: {t.muted.css}; margin: 0 6px; }}
 .meant.good {{ color: {t.accent.css}; font-weight: 600; }}
-.chip {{ background: {t.sunken.css}; color: {t.fg.css}; border: none; border-radius: 999px; padding: 5px 13px; min-height: 0; font-size: 12px;
+.chip {{ background: {t.sunken.css}; color: {t.fg.css}; border: none; border-radius: 999px; padding: 5px 13px; min-height: 0; font-size: {t.size(13)};
          font-weight: 500; box-shadow: inset 0 0 0 1px {t.edge.css}; transition: background 180ms {EASE}; }}
 .chip:hover {{ background: {t.accent_lo.css}; }}
-.day {{ font-size: 13px; font-weight: 700; color: {t.accent.css}; margin: 14px 4px 6px 4px; }}
+.day {{ font-size: {t.size(14)}; font-weight: 700; color: {t.accent.css}; margin: 14px 4px 6px 4px; }}
 .card {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: 18px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .row {{ padding: 11px 10px 11px 14px; }}
 .row + .row {{ box-shadow: inset 0 1px 0 {t.edge.css}; }}
 .ring {{ background: transparent; border: none; box-shadow: none; padding: 0; min-width: 24px; min-height: 24px; border-radius: 999px; }}
-.about {{ font-size: 14px; font-weight: 500; }}
-.at {{ font-size: 12px; color: {t.muted.css}; }}
-.left {{ font-size: 12px; color: {t.muted.css}; font-feature-settings: "tnum"; }}
-.tool {{ font-family: {t.font_icon}; font-size: 14px; background: transparent; border: none; box-shadow: none; color: {t.faint.css}; padding: 0;
+.about {{ font-size: {t.size(15)}; font-weight: 500; }}
+.about.done {{ color: {t.faint.css}; text-decoration: line-through; }}
+.at {{ font-size: {t.size(13)}; color: {t.muted.css}; }}
+.left {{ font-size: {t.size(13)}; color: {t.muted.css}; font-feature-settings: "tnum"; }}
+.tool {{ font-family: {t.font_icon}; font-size: {t.size(15)}; background: transparent; border: none; box-shadow: none; color: {t.faint.css}; padding: 0;
          min-width: 28px; min-height: 28px; border-radius: 999px; transition: background 160ms, color 160ms; }}
 .tool:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
-.none .glyph {{ font-family: {t.font_icon}; font-size: 46px; color: {t.faint.css}; }}
-.none .big {{ font-size: 16px; font-weight: 600; }}
+.none .glyph {{ font-family: {t.font_icon}; font-size: {t.size(46)}; color: {t.faint.css}; }}
+.none .big {{ font-size: {t.size(17)}; font-weight: 600; }}
 .toast {{ background: {t.bg.css}; border-radius: 999px; padding: 7px 8px 7px 18px; margin: 16px; box-shadow: inset 0 0 0 1px {t.rim.css}, 0 6px 20px rgba(0,0,0,0.4); }}
 scrollbar {{ background: transparent; border: none; }}
 scrollbar slider {{ background: {t.edge.css}; border: none; border-radius: 999px; min-width: 5px; }}
@@ -79,6 +83,14 @@ def coming() -> list[tuple[datetime, str, str]]:
         except (OSError, ValueError, IndexError):
             continue
     return sorted(out)
+
+
+CAL = Path(__file__).resolve().parents[2] / "scripts/blackwall-cal"
+BESIDE = "Reminders beside the calendar"        # the title hypr/lua/rules.lua places it by
+
+
+def cal(*args) -> str:
+    return subprocess.run([CAL, *args], capture_output=True, text=True, timeout=5).stdout
 
 
 def day_of(at: datetime, now: datetime) -> str:
@@ -99,8 +111,12 @@ def left(at: datetime, now: datetime) -> str:
 
 
 class Window(Gtk.ApplicationWindow):
-    def __init__(self, app):
-        super().__init__(application=app, title="Reminders", default_width=480, default_height=620, decorated=False)
+    """All reminders, or one day of the calendar with its plans (things without a time)."""
+
+    def __init__(self, app, day: date | None = None):
+        super().__init__(application=app, title=BESIDE if day else "Reminders", default_width=440 if day else 480,
+                         default_height=560 if day else 620, decorated=False)
+        self.day = day
         self.shown = None
         self.taken: tuple | None = None
         self.gone: set[str] = set()
@@ -108,13 +124,14 @@ class Window(Gtk.ApplicationWindow):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["all"])
 
         head = Gtk.Box()
-        head.append(Gtk.Label(label="Reminders", css_classes=["title"], xalign=0, hexpand=True))
+        self.name = Gtk.Label(label="Reminders", css_classes=["title"], xalign=0, hexpand=True)
+        head.append(self.name)
         self.count = Gtk.Label(css_classes=["count"])
         head.append(self.count)
         page.append(head)
 
         write = Gtk.Box(css_classes=["write"], spacing=8, margin_top=6)
-        self.text = Gtk.Text(placeholder_text="20m tea", hexpand=True)
+        self.text = Gtk.Text(placeholder_text="15:30 call, or just what to do" if day else "20m tea", hexpand=True)
         self.text.connect("changed", lambda *_: self.read())
         self.text.connect("activate", lambda *_: self.add())
         self.go = Gtk.Button(label="󰁝", css_classes=["add"], valign=Gtk.Align.CENTER, sensitive=False, can_focus=False)
@@ -126,7 +143,7 @@ class Window(Gtk.ApplicationWindow):
         page.append(self.meant)
 
         chips = Gtk.Box(spacing=6)
-        for name, words in QUICK:
+        for name, words in HOURS if day else QUICK:
             chip = Gtk.Button(label=name, css_classes=["chip"], can_focus=False)
             chip.connect("clicked", lambda _b, w=words: self.time(w))
             chips.append(chip)
@@ -137,8 +154,8 @@ class Window(Gtk.ApplicationWindow):
         glide(scroller)
         none = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, valign=Gtk.Align.CENTER, css_classes=["none"])
         none.append(Gtk.Label(label="󰂚", css_classes=["glyph"]))
-        none.append(Gtk.Label(label="Nothing to come", css_classes=["big"]))
-        none.append(Gtk.Label(label="Write a time and what it is about", css_classes=["at"]))
+        none.append(Gtk.Label(label="Nothing on this day" if day else "Nothing to come", css_classes=["big"]))
+        none.append(Gtk.Label(label="With a time it reminds you, without one it is a plan" if day else "Write a time and what it is about", css_classes=["at"]))
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=180, vexpand=True)
         self.stack.add_named(scroller, "list")
         self.stack.add_named(none, "none")
@@ -164,6 +181,12 @@ class Window(Gtk.ApplicationWindow):
         GLib.timeout_add_seconds(5, self.draw)
         self.text.grab_focus()
 
+    def show_day(self, day: date) -> None:
+        self.day, self.shown, self.changing = day, None, ""
+        self.text.set_text("")
+        self.read()
+        self.draw()
+
     def key(self, _c, key, _code, state) -> bool:
         if key == Gdk.KEY_Escape:
             self.changing = ""
@@ -175,19 +198,28 @@ class Window(Gtk.ApplicationWindow):
         return False
 
     # ---- writing ---------------------------------------------------------
+    def words(self) -> str:
+        """What was written, with the day put in front when the window is about one."""
+        words = self.text.get_text().strip()
+        return f"{self.day:%Y-%m-%d} {words}" if self.day and re.match(r"\d{1,2}[:.]\d\d\b", words) else words
+
     def understood(self):
         try:
-            return T.when(self.text.get_text(), datetime.now())
+            return T.when(self.words(), datetime.now())
         except ValueError:
             return None
 
     def read(self) -> None:
         found, typed = self.understood(), self.text.get_text().strip()
-        self.go.set_sensitive(bool(found))
+        self.go.set_sensitive(bool(found or self.day and typed))
         (self.meant.add_css_class if found else self.meant.remove_css_class)("good")
         if found:
             now = datetime.now()
             self.meant.set_text(f"{day_of(found[0], now)} at {found[0]:%H:%M}, {left(found[0], now)}")
+        elif typed and self.day:
+            self.meant.set_text("A plan for the day. Put a time first to be reminded: 15:30")
+        elif self.day:
+            self.meant.set_text("15:30 call   ·   buy milk")
         elif typed:
             self.meant.set_text("Start with a time: 20m, 1h30m, 15:30, tomorrow 9:00, fri 10:00")
         else:
@@ -202,9 +234,14 @@ class Window(Gtk.ApplicationWindow):
         self.text.set_position(-1)
 
     def add(self) -> None:
+        typed = self.text.get_text().strip()
+        if self.day and typed and not self.understood():
+            self.text.set_text("")
+            iso = self.day.isoformat()
+            return self.work(lambda: cal("add", iso, typed))
         if self.understood():
             old, self.changing = self.changing, ""
-            words = self.text.get_text()
+            words = self.words()
             self.text.set_text("")
             self.work(lambda: (T.set_reminder(words), old and T.drop(old)))
 
@@ -216,6 +253,8 @@ class Window(Gtk.ApplicationWindow):
             except (OSError, ValueError, SystemExit) as why:
                 T.tell("Reminder", str(why))
             GLib.idle_add(lambda: self.draw() and False)
+            if self.day:        # the dots in the calendar beside it
+                subprocess.run([CAL.with_name("blackwall-cal-ui"), "again"], timeout=5)
         threading.Thread(target=run, daemon=False).start()
 
     def take(self, at: datetime, about: str, name: str) -> None:
@@ -242,17 +281,29 @@ class Window(Gtk.ApplicationWindow):
     # ---- the list --------------------------------------------------------
     def draw(self) -> bool:
         now = datetime.now()
-        found = [one for one in coming() if one[2] not in self.gone]
+        found = [one for one in coming() if one[2] not in self.gone and (not self.day or one[0].date() == self.day)]
         shown = [(at, about, name, left(at, now)) for at, about, name in found]
+        plans = json.loads(cal("items", self.day.isoformat()) or "[]") if self.day else []
+        if self.day:
+            self.name.set_text(f"{self.day:%A} {self.day.day}")
+            shown += [(None, one["text"], one["i"], one["done"]) for one in plans]
         if shown != self.shown:
             self.shown = shown
             while child := self.list.get_first_child():
                 self.list.remove(child)
             card, day = None, ""
             for at, about, name, rest in shown:
+                if at is None:
+                    if day != "Plans":
+                        day = "Plans"
+                        self.list.append(Gtk.Label(label="Plans", css_classes=["day"], xalign=0))
+                        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
+                        self.list.append(card)
+                    card.append(self.plan(about, name, rest))
+                    continue
                 if day_of(at, now) != day:
                     day = day_of(at, now)
-                    self.list.append(Gtk.Label(label=day, css_classes=["day"], xalign=0))
+                    self.list.append(Gtk.Label(label="Reminders" if self.day else day, css_classes=["day"], xalign=0))
                     card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
                     self.list.append(card)
                 card.append(self.row(at, about, name, rest))
@@ -260,25 +311,39 @@ class Window(Gtk.ApplicationWindow):
             self.stack.set_visible_child_name("list" if shown else "none")
         return True
 
-    def row(self, at, about, name, rest) -> Gtk.Widget:
-        row = Gtk.Box(css_classes=["row"], spacing=12)
+    def ring(self, about: str, tip: str, act, full: bool = False) -> Gtk.Widget:
         colour = Gdk.RGBA()
         colour.parse(COLOURS[sum(map(ord, about)) % len(COLOURS)])
-        ring = Gtk.DrawingArea(content_width=22, content_height=22)
+        area = Gtk.DrawingArea(content_width=22, content_height=22)
 
         def paint(area, cr, w, h):
             cr.set_source_rgba(colour.red, colour.green, colour.blue, 1)
             cr.set_line_width(2)
             cr.arc(w / 2, h / 2, w / 2 - 2, 0, 6.2832)
             cr.stroke()
-            if area.get_state_flags() & Gtk.StateFlags.PRELIGHT:
+            if full or area.get_state_flags() & Gtk.StateFlags.PRELIGHT:
                 cr.arc(w / 2, h / 2, w / 2 - 5.5, 0, 6.2832)
                 cr.fill()
-        ring.set_draw_func(paint)
-        ring.connect("state-flags-changed", lambda a, _f: a.queue_draw())
-        done = Gtk.Button(child=ring, css_classes=["ring"], valign=Gtk.Align.CENTER, tooltip_text="Done, do not remind me", can_focus=False)
-        done.connect("clicked", lambda *_: self.take(at, about, name))
-        row.append(done)
+        area.set_draw_func(paint)
+        area.connect("state-flags-changed", lambda a, _f: a.queue_draw())
+        button = Gtk.Button(child=area, css_classes=["ring"], valign=Gtk.Align.CENTER, tooltip_text=tip, can_focus=False)
+        button.connect("clicked", lambda *_: act())
+        return button
+
+    def plan(self, about: str, index: int, done: bool) -> Gtk.Widget:
+        iso = self.day.isoformat()
+        row = Gtk.Box(css_classes=["row"], spacing=12)
+        row.append(self.ring(about, "Not done" if done else "Done", lambda: self.work(lambda: cal("toggle", iso, str(index))), done))
+        row.append(Gtk.Label(label=about, css_classes=["about", "done"] if done else ["about"], xalign=0, hexpand=True, wrap=True,
+                             wrap_mode=Pango.WrapMode.WORD_CHAR))
+        drop = Gtk.Button(label="󰅖", css_classes=["tool"], valign=Gtk.Align.CENTER, tooltip_text="Take it off the list", can_focus=False)
+        drop.connect("clicked", lambda *_: self.work(lambda: cal("remove", iso, str(index))))
+        row.append(drop)
+        return row
+
+    def row(self, at, about, name, rest) -> Gtk.Widget:
+        row = Gtk.Box(css_classes=["row"], spacing=12)
+        row.append(self.ring(about, "Done, do not remind me", lambda: self.take(at, about, name)))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, spacing=1)
         text.append(Gtk.Label(label=about, css_classes=["about"], xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
         text.append(Gtk.Label(label=f"{at:%H:%M}  ·  {rest}", css_classes=["at"], xalign=0))
@@ -300,11 +365,21 @@ class Window(Gtk.ApplicationWindow):
 
 def main() -> int:
     GLib.set_prgname("dev.blackwall.reminders")
-    app = Gtk.Application(application_id="dev.blackwall.reminders", flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+    app = Gtk.Application(application_id="dev.blackwall.reminders", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
 
-    def activate(app):
+    def start(app, line) -> int:
         if not getattr(app, "style", None):
             app.style = follow(css)
-        (app.get_active_window() or Window(app)).present()
-    app.connect("activate", activate)
-    return app.run([])
+        words = line.get_arguments()[1:]
+        try:
+            day = date.fromisoformat(words[words.index("--day") + 1]) if "--day" in words else None
+        except (ValueError, IndexError):
+            line.printerr_literal("--day needs a date like 2026-12-31\n")
+            return 2
+        window = next((w for w in app.get_windows() if bool(w.day) == bool(day)), None)
+        if window and day:
+            window.show_day(day)
+        (window or Window(app, day)).present()
+        return 0
+    app.connect("command-line", start)
+    return app.run(sys.argv)

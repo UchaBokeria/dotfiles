@@ -214,7 +214,7 @@ class TestCurrentLookIsKept:
         t = build(make(*self.FROZEN, backdrop=CURRENT_BACKDROP))
         assert t.term_opacity == "0.40"
         assert (t.glass.a, t.thin.a) == (0.68, 0.55)
-        assert (t.muted.a, t.faint.a) == (0.66, 0.40)
+        assert (t.muted.a, t.faint.a) == (0.74, 0.52)
         assert t.link.hex6 == "#78AEC5"
         assert (t.warn.hex6, t.bad.hex6, t.good.hex6) == (
             "#E4B363", "#D2696A", "#7FB88A")

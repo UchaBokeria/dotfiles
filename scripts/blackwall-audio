@@ -95,8 +95,9 @@ for d in json.load(sys.stdin):
 # everything. pactl reports volume per channel; the first stands in for the
 # stream, since every tool that sets them keeps the channels in lockstep.
 list_apps() {
-    pactl -f json list sink-inputs 2>/dev/null | python3 -c '
+    pactl -f json list sink-inputs 2>/dev/null | PYTHONPATH="$(dirname "$(readlink -f "$0")")" python3 -c '
 import json, sys
+from blackwall_glyphs import OWN, picture_for, program_icon
 try:
     streams = json.load(sys.stdin)
 except Exception:
@@ -112,54 +113,14 @@ for s in streams:
     pct = str(first.get("value_percent", "0%")).rstrip("%")
     out.append({
         "id": str(s.get("index")),
-        "app": str(name)[:22],
+        "app": str(name)[:30],
+        "icon": picture_for(str(name)) or program_icon(str(props.get("application.process.binary") or "")) or program_icon(str(name)) or str(OWN / "blackwall-music.svg"),
         "media": str(props.get("media.name") or "")[:32],
         "vol": int(pct) if pct.lstrip("-").isdigit() else 0,
         "mute": bool(s.get("mute")),
     })
 out.sort(key=lambda a: a["app"].lower())
 print(json.dumps(out))' 2>/dev/null || echo "[]"
-}
-
-# What is (or was) playing, from MPRIS.
-#
-# A paused player has no PipeWire stream at all - the sink-input disappears the
-# moment playback stops - so `apps` goes empty and the panel looked broken
-# rather than paused. MPRIS keeps the metadata either way, which is what makes
-# "last played" possible.
-media_state() {
-    have playerctl || { echo '{"has":false}'; return; }
-    local player=""
-    while read -r p; do
-        case "$p" in
-            plasma-browser-integration*|kdeconnect*|playerctld*) continue ;;
-        esac
-        if [[ "$(playerctl -p "$p" status 2>/dev/null)" == Playing ]]; then
-            player="$p"; break
-        fi
-        [[ -z "$player" ]] && player="$p"
-    done < <(playerctl -l 2>/dev/null)
-    [[ -z "$player" ]] && { echo '{"has":false}'; return; }
-
-    python3 - "$player" <<'PY_END'
-import json, subprocess, sys
-p = sys.argv[1]
-def get(fmt):
-    r = subprocess.run(["playerctl", "-p", p, "metadata", "--format", fmt],
-                       capture_output=True, text=True)
-    return r.stdout.strip() if r.returncode == 0 else ""
-status = subprocess.run(["playerctl", "-p", p, "status"],
-                        capture_output=True, text=True).stdout.strip() or "Stopped"
-title, artist = get("{{title}}"), get("{{artist}}")
-print(json.dumps({
-    "has": bool(title or artist),
-    "player": p.split(".")[0],
-    "status": status.lower(),
-    "playing": status == "Playing",
-    "title": title[:44] or "nothing",
-    "artist": artist[:34],
-}))
-PY_END
 }
 
 case "${1:-status}" in
@@ -170,10 +131,6 @@ case "${1:-status}" in
             "$(list_devices sink   | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" \
             "$(list_devices source | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
         ;;
-    media)   media_state ;;
-    media-play)  playerctl play-pause >/dev/null 2>&1 ;;
-    media-next)  playerctl next       >/dev/null 2>&1 ;;
-    media-prev)  playerctl previous   >/dev/null 2>&1 ;;
     apps)    list_apps ;;
     app-volume)
         [[ -n "${2:-}" && -n "${3:-}" ]] &&
@@ -184,8 +141,12 @@ case "${1:-status}" in
         ;;
     sinks)   list_devices sink ;;
     sources) list_devices source ;;
-    set-sink)   set_default sink   "${2:-}" ;;
-    set-source) set_default source "${2:-}" ;;
+    set-sink|set-source)
+        kind="${1#set-}"
+        set_default "$kind" "${2:-}"
+        # The panel shows the new choice at once, not at its next look.
+        timeout 3 eww update "audio_${kind}s=$(list_devices "$kind")" audio="$("$0" status)" >/dev/null 2>&1
+        ;;
     mute-sink)   wpctl set-mute @DEFAULT_AUDIO_SINK@   toggle ;;
     mute-source) wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
     vol-up)

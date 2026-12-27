@@ -101,10 +101,66 @@ def program_icon(name: str) -> str:
     return ""
 
 
-def process_icon(name: str) -> str:
-    """The same for a running process, whose name says less."""
-    topic = next((picture for words, picture in TOPICS if re.search(words, name, re.I)), "processor")
-    return program_icon(name) or str(OWN / f"blackwall-{topic}.svg")
+# What runs, by the start of its process name: how people call it, and its picture.
+# No picture = the one of the program of that name.
+RUNNING: list[tuple[str, str, str]] = [
+    (r"hyprland|start-hyprland", "Hyprland", "hyprland"), (r"chrome|headless-shell", "Google Chrome", ""), (r"brave", "Brave", ""),
+    (r"code$", "VS Code", ""), (r"cursor", "Cursor", ""), (r"claude", "Claude Code", "claude"), (r"codex", "Codex", "ai"),
+    (r"opencode", "opencode", "ai"), (r"ollama", "Ollama", "ollama"), (r"archpilot", "ArchPilot", "archpilot"),
+    (r"kitty|kitten", "Terminal", ""), (r"tmux", "tmux", "tmux"), (r"nvim", "Neovim", ""), (r"vim", "Vim", "vim"), (r"fish", "Fish shell", "fish"),
+    (r"(ba|z|da)?sh$", "Shell scripts", "bash"), (r"python", "Python", "python"), (r"node|npm|npx|esbuild|tsserver", "Node", "node"), (r"bunx?$", "Bun", "bun"),
+    (r"deno", "Deno", "deno"), (r"java$|gradle|kotlin", "Java", "java"), (r"studio", "Android Studio", ""), (r"adb$|scrcpy", "Android tools", "plug"),
+    (r"go$|gopls", "Go", "go"), (r"cargo|rustc|rust-analyzer", "Rust", "rust"), (r"cmake|make$|ninja|cc1|ld$|gcc|clang", "Compiler", "cmake"), (r"git", "Git", "git"),
+    (r"dockerd|docker|containerd|runc", "Docker", "docker"), (r"postgres", "PostgreSQL", "postgres"), (r"redis|valkey", "Redis", "redis"),
+    (r"nginx", "nginx", "nginx"), (r"traefik", "Traefik", "traefik"), (r"mysqld|mariadbd", "MySQL", "mysql"), (r"mongod", "MongoDB", "mongodb"),
+    (r"grafana", "Grafana", "grafana"), (r"mailpit", "Mailpit", "mail"), (r"weed|minio", "File store", "folder"),
+    (r"waybar|cava", "Bar", "bar"), (r"eww", "Panels", "panels"), (r"awww|swww|hyprpaper", "Wallpaper", "wallpaper"), (r"swaync|mako", "Notifications", "bell"),
+    (r"hyprlock|swaylock", "Lock screen", "password"), (r"hypridle", "Idle watch", "idle"), (r"hyprsunset", "Night light", "night"),
+    (r"blackwall|hyprctl", "Rice", "look"), (r"wl-(paste|copy|clip)|cliphist", "Clipboard", "clipboard"), (r"wayvnc|remmina|x11vnc|krdc", "Remote screen", "remote"),
+    (r"flameshot|grim|slurp|satty", "Screenshots", "screenshot"), (r"wf-recorder|gpu-screen|obs", "Screen recording", "record"),
+    (r"xwayland|xorg|x$|xsettingsd", "Support for older apps", "window"), (r"xdg-|dconf|gsettings|gvfs|fusermount|at-spi|glycin|zenity", "Desktop services", "window"),
+    (r"pipewire|wireplumber|rtkit|easyeffects", "Sound", "sound"), (r"playerctl|mpris", "Media keys", "music"), (r"spotify", "Spotify", ""), (r"mpv", "mpv", ""),
+    (r"networkmanager|wpa_supplicant|nm-|dnsmasq|systemd-resolve|iwd", "Network", "wifi"), (r"bluetooth|obexd|blueman", "Bluetooth", "bluetooth"),
+    (r"tailscale", "Tailscale", "tailscale"), (r"wg-|wireguard", "WireGuard", "wireguard"), (r"openforti|fct|forti", "Work VPN", "vpn"),
+    (r"syncthing", "Syncthing", "syncthing"), (r"localsend", "LocalSend", ""), (r"kdeconnect", "KDE Connect", ""), (r"ssh|sftp", "Remote login", "ssh"),
+    (r"signal", "Signal", ""), (r"whatsapp", "WhatsApp", ""), (r"telegram", "Telegram", ""), (r"steam|gameoverlay|gamemode|wine|proton", "Steam and games", ""),
+    (r"obsidian", "Obsidian", ""), (r"soffice|libreoffice", "LibreOffice", ""), (r"thunar", "Files", ""), (r"figma", "Figma", ""),
+    (r"polkit|gnome-keyring|kwalletd|ksecretd|sudo|pam|\(sd-pam", "Passwords", "password"), (r"gpg|dirmngr|scdaemon|keyboxd|pinentry", "Encryption keys", "gpg"),
+    (r"sddm|agetty|login", "Login", "login"), (r"dbus", "Messages between programs", "bus"), (r"systemd|init$", "System services", "systemd"),
+    (r"asus", "ASUS keys and fans", "asus"), (r"power-prof|upowerd|thermald", "Power", "battery"), (r"udisks|boltd|udev|fwupd", "Disks and devices", "disk"),
+    (r"clamd|freshclam", "Virus scanner", "vpn"), (r"libvirt|qemu|virt", "Virtual machines", "window"), (r"cups", "Printing", "script"),
+    (r"nvidia|nv_", "NVIDIA driver", "nvidia"), (r"k(ded|activity|unified|win|io)", "KDE services", "kde"), (r"pacman|paru|yay|makepkg", "Updates", "update"),
+    (r"b?htop|btop", "btop", ""), (r"(sleep|cat|tail|sort|ps|awk|sed|grep|jq|curl|timeout|tr|uniq|head|rg|fd|find|tee|xargs|env)$", "Small commands", "script"),
+]
+
+
+@functools.lru_cache(maxsize=1024)
+def running(name: str) -> tuple[str, str]:
+    """(what to call a process, its picture)."""
+    for words, called, picture in RUNNING:
+        if re.match(words, name, re.I):
+            return called, str(OWN / f"blackwall-{picture}.svg") if picture else program_icon(name) or program_icon(called) or str(OWN / "blackwall-window.svg")
+    topic = next((picture for words, picture in TOPICS if re.search(words, name, re.I)), "")
+    return name[:1].upper() + name[1:], program_icon(name) or str(OWN / f"blackwall-{topic or 'services'}.svg")
+
+
+# Programs that come without an icon worth looking at, by their .desktop name.
+PICTURES = {
+    "hyprshot-gui": "screenshot", "org.flameshot.flameshot": "screenshot", "satty": "screenshot", "cmake-gui": "cmake", "htop": "htop", "btop": "processor",
+    "qt6ct": "qt", "qt5ct": "qt", "assistant": "qt", "designer": "qt", "linguist": "qt", "qdbusviewer": "qt", "kvantummanager": "look",
+    "lstopo": "processor", "qv4l2": "camera", "qvidcap": "camera", "xgps": "map", "xgpsspeed": "map", "nm-connection-editor": "network",
+    "nm-applet": "network", "blueman-manager": "bluetooth", "blueman-adapters": "bluetooth", "org.pulseaudio.pavucontrol": "sound", "pavucontrol": "sound",
+    "rofi": "search", "rofi-theme-selector": "look", "xterm": "terminal", "uxterm": "terminal", "x11vnc": "remote", "blackwall-pc-desktop": "remote",
+    "thunar-bulk-rename": "folder", "thunar-settings": "folder", "avahi-discover": "network", "bssh": "ssh", "bvnc": "remote", "cups": "script",
+    "forticlient": "vpn", "xdvi": "script", "fluid1.3": "panels", "vim": "vim", "scrcpy-console": "plug", "scrcpy": "plug", "java": "java",
+}
+
+
+def picture_for(name: str) -> str:
+    """Our own picture for a .desktop name or window class, or nothing."""
+    low = name.lower().removesuffix(".desktop")
+    found = PICTURES.get(low) or ("java" if re.match(r"(java|jconsole|jshell|javaws|policytool)\b", low) else "")
+    return str(OWN / f"blackwall-{found}.svg") if found else ""
 
 
 def icon_for(app: str, title: str = "", icon: str = "") -> str:
@@ -112,6 +168,8 @@ def icon_for(app: str, title: str = "", icon: str = "") -> str:
     icon = icon.removeprefix("file://")
     if icon.startswith("/") and Path(icon).is_file():
         return icon
+    if own := picture_for(app):
+        return own
     if icon and not icon.startswith("/") and not icon.startswith("dialog-") and (found := themed(icon)):
         return found
     ours = app.lower() in ("", "blackwall", "notify-send", "kitty")

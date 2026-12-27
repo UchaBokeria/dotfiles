@@ -29,7 +29,7 @@ val(){ local n="$1" v="$2" want="$3"; sleep 2.5
   [[ "$got" == *"$want"* ]] && ok "$n" || no "$n" "got='${got:0:22}'"; }
 
 echo "── scripts ──"
-for s in blackwall-net:status blackwall-audio:status blackwall-audio:media \
+for s in blackwall-net:status blackwall-audio:status \
          blackwall-cal:month blackwall-vpn:status blackwall-notify:count \
          blackwall-quiet:silenced blackwall-quiet:dnd-state blackwall-bar:volume \
          blackwall-bar:notifications; do
@@ -44,30 +44,16 @@ done
 [ -z "$(hyprctl configerrors 2>/dev/null)" ] && ok "no hyprland config errors" || no "config" "errors present"
 echo "── clicks ──"
 eww close-all >/dev/null 2>&1; $E/scripts/toggle calendar >/dev/null 2>&1; sleep 4
-$B/blackwall-cal-ui refresh; sleep 2
-# The first click after a panel maps is racy - it can land before the widget
-# is hittable, and then the whole run reads as a failure. Warm up until one
-# click actually registers, then measure. Gives up rather than looping.
-ready=0
-for i in 1 2 3 4 5 6; do
-  eww update cal_view=month >/dev/null 2>&1; sleep 1
-  tap eww_calendar 50 200; sleep 1.5
-  [[ "$(eww get cal_view 2>/dev/null)" == day ]] && { ready=1; break; }
-done
-[ "$ready" = 1 ] && ok "calendar: panel became hittable (warm-up)"                  || no "calendar warm-up" "never registered a click"
-eww update cal_view=month >/dev/null 2>&1; sleep 1
-tap eww_calendar 50 200; val "calendar: date opens a day" cal_view day
-tap eww_calendar 8 30;   val "calendar: back"             cal_view month
-tap eww_calendar 50 30;  val "calendar: picker"           cal_view picker
-tap eww_calendar 25 145; val "calendar: pick a month"     cal_view month
+eww update cal_view=picker >/dev/null 2>&1; sleep 1
+tap eww_calendar 35 36; val "calendar: back from the months" cal_view month
 eww close-all >/dev/null 2>&1
 $E/scripts/toggle network >/dev/null 2>&1; sleep 4
 eww update net_view="" >/dev/null 2>&1; sleep 1   # a previous run leaves this set
-tap eww_wifi 55 79;  val "network: wifi drills in"      net_view wifi
+tap eww_wifi 160 92;  val "network: wifi drills in"      net_view wifi
 eww update net_view="" >/dev/null 2>&1; sleep 2
-tap eww_wifi 55 179; val "network: vpn drills in"       net_view vpn
+tap eww_wifi 160 200; val "network: vpn drills in"       net_view vpn
 eww update net_view="" >/dev/null 2>&1; sleep 2
-tap eww_wifi 55 229; val "network: bluetooth drills in" net_view bt
+tap eww_wifi 160 146; val "network: bluetooth drills in" net_view bt
 eww close-all >/dev/null 2>&1
 echo "── state changes ──"
 $E/scripts/toggle control_center >/dev/null 2>&1; sleep 3

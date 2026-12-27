@@ -21,7 +21,7 @@ esac
 def toggle(tmp_path):
     (tmp_path / "bin").mkdir()
     (tmp_path / "open").mkdir()
-    for name, text in {"eww": EWW, "hyprctl": '#!/bin/bash\n[ "$1" = layers ] && [ -e "$STATE/drawn" ] && echo "namespace: eww_ios"\nexit 0\n', "pgrep": '#!/bin/bash\nn=$(cat "$STATE/daemons" 2>/dev/null || echo 1)\nif [ "$1" = -xc ]; then echo $n; else seq 101 $((100+n)); fi\n', "pkill": '#!/bin/bash\necho x >> "$STATE/killed"; rm -f "$STATE/drawn" "$STATE/hang" "$STATE/daemons"\n'}.items():
+    for name, text in {"eww": EWW, "hyprctl": '#!/bin/bash\n[ "$1" = layers ] && { [ -e "$STATE/drawn" ] || ls "$STATE"/open/* >/dev/null 2>&1; } && echo "namespace: eww_ios"\nexit 0\n', "pgrep": '#!/bin/bash\nn=$(cat "$STATE/daemons" 2>/dev/null || echo 1)\nif [ "$1" = -xc ]; then echo $n; else seq 101 $((100+n)); fi\n', "pkill": '#!/bin/bash\necho x >> "$STATE/killed"; rm -f "$STATE/drawn" "$STATE/hang" "$STATE/daemons"\n'}.items():
         (tmp_path / "bin" / name).write_text(text)
         (tmp_path / "bin" / name).chmod(0o755)
     env = {"PATH": f"{tmp_path}/bin:{os.environ['PATH']}", "STATE": str(tmp_path),

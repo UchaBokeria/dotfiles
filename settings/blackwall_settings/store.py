@@ -16,6 +16,7 @@ from pathlib import Path
 STATE = Path(os.environ.get("BW_SETTINGS_DIR", Path.home() / ".local/state/blackwall"))
 FILE = STATE / "settings.json"
 LUA = STATE / "settings.lua"
+ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
@@ -56,6 +57,25 @@ def save(section: str, key: str, value) -> None:
     else:
         part[key] = value
     write(FILE, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+# ---- text of the panels --------------------------------------------------
+FAMILIES = ("Inter", "Inter Display", "Adwaita Sans", "Noto Sans", "Cantarell", "Roboto", "Ubuntu", "SF Pro Text", "Geist",
+            "Manrope", "Figtree", "Rubik", "IBM Plex Sans", "DM Sans", "Fira Sans", "Open Sans", "JetBrainsMono Nerd Font")
+
+
+def families() -> list[str]:
+    """Of the fonts that read well at this size, the ones on this machine."""
+    there = {part.strip() for line in run("fc-list", ":", "family")[1].splitlines() for part in line.split(",")}
+    return [name for name in FAMILIES if name in there]
+
+
+def set_text(key: str, value) -> tuple[bool, str]:
+    save("text", key, value)
+    done = run(ROOT / "theme/blackwall-theme", "--quiet", timeout=30)
+    subprocess.Popen(["sh", "-c", f"'{ROOT}/eww/scripts/reload'; swaync-client -rs -sw"], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return done
 
 
 # ---- Hyprland ------------------------------------------------------------

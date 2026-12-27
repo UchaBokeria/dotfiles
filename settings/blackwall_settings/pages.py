@@ -355,6 +355,11 @@ def build(laptop: bool) -> list[Page]:
                     opt="decoration:blur:passes", lo=1, hi=6),
             ]),
             ("Text", [
+                Row("list", "Font", "Panels, menus, Settings and notifications",
+                    get=lambda f: f["kept"].get("text", {}).get("family", "Inter"), set=lambda v: store.set_text("family", v),
+                    options=lambda f: [(n, n) for n in store.families()], words="family typeface"),
+                Row("slider", "Text size in panels", get=lambda f: f["kept"].get("text", {}).get("size", 100),
+                    set=lambda v: store.set_text("size", int(v)), lo=80, hi=140, step=5, unit="%", words="font bigger smaller"),
                 Row("slider", "Text size in apps", get=lambda f: round(float(store.gsetting("text-scaling-factor") or 1) * 100),
                     set=lambda v: store.run("gsettings", "set", "org.gnome.desktop.interface", "text-scaling-factor", f"{v / 100:g}"),
                     lo=75, hi=175, step=5, unit="%", words="font bigger smaller"),

@@ -12,12 +12,12 @@
 (defpoll media
   :initial '{"on":false,"playing":false,"player":"","title":"","artist":"","art":""}'
   :interval "2s"
-  :run-while is_control_center_open
+  :run-while {is_control_center_open || is_audio_open}
   `~/.config/.dotfiles/blackwall/scripts/blackwall-media status`)
 
 (defwidget cc_line [icon name about on ?toggle open ?tip]
   (box :class "cc-line" :orientation "h" :space-evenly false :spacing 10
-    (eventbox :cursor "hand2"
+    (eventbox :cursor "hand2" :valign "center"
       (button :class "cc-round ${on ? "on" : ""}" :onclick {toggle ?: open} :tooltip {tip ?: ""} icon))
     (eventbox :cursor "hand2" :hexpand true
       (button :class "cc-words" :onclick open
@@ -42,16 +42,16 @@
                :about {cc_net.wifi.on ? (cc_net.wifi.ssid != "" ? cc_net.wifi.ssid : "Not connected") : "Off"}
                :on {cc_net.wifi.on || cc_net.eth.on}
                :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-toggle &"
-               :open "~/.config/eww/scripts/toggle network &")
+               :open "~/.config/eww/scripts/toggle network wifi &")
       (cc_line :icon {cc_net.bt.on ? "󰂯" : "󰂲"} :name "Bluetooth"
                :about {cc_net.bt.on ? (cc_net.bt.connected != "" ? cc_net.bt.connected : "On") : "Off"}
                :on {cc_net.bt.on}
                :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-net bt-toggle &"
-               :open "~/.config/eww/scripts/toggle network &")
+               :open "~/.config/eww/scripts/toggle network bt &")
       (cc_line :icon {cc_net.vpn.on ? "󰦝" : "󰦞"} :name "VPN"
                :about {cc_net.vpn.on ? cc_net.vpn.name : "Off"}
                :on {cc_net.vpn.on}
-               :open "~/.config/eww/scripts/toggle network &")
+               :open "~/.config/eww/scripts/toggle network vpn &")
       (cc_line :icon "󰒊" :name "Receive files"
                :about {share.localsend.on ? "Visible nearby" : "Hidden"}
                :on {share.localsend.on}

@@ -24,11 +24,12 @@ fi
 
 CAL="$(dirname "$(readlink -f "$0")")/blackwall-cal"
 EWW="${EWW:-eww}"
-# See blackwall-cal-ui for why text entry cannot happen in the panel itself.
+# A panel cannot take the keyboard without taking it from everything else, so a
+# city is picked in a menu.
 LAUNCH="${BW_ROFI:-$HOME/.config/rofi/blackwall/launch}"
 
 refresh() {
-    "$EWW" update clocks="$("$CAL" zones)" clock_view=list \
+    "$EWW" update clocks="$("$CAL" zones)" \
         >/dev/null 2>&1 || true
 }
 
@@ -45,9 +46,10 @@ case "${1:-}" in
         refresh
         ;;
     prompt-add)
-        city="$(printf '' | "$LAUNCH" compact -dmenu -p "city")" || exit 0
+        # Every city with its time; what is typed narrows the list.
+        city="$("$CAL" cities | BW_PLACEHOLDER="Type a city" "$LAUNCH" list -dmenu -p "Add a city")" || exit 0
         [[ -n "$city" ]] || exit 0
-        "$CAL" zone-find "$city"
+        if [[ "$city" == *$'\t'* ]]; then "$CAL" zone-add "${city##*$'\t'}"; else "$CAL" zone-find "$city"; fi
         refresh
         ;;
     refresh) refresh ;;

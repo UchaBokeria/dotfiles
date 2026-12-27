@@ -81,9 +81,14 @@ case "${mode:-none}" in
     none) ;;
     region)
         have slurp || die "slurp is not installed"
+        # One selection at a time: the key pressed again while the cross is on the
+        # screen used to lay a second one over the first.
+        exec 8>"${XDG_RUNTIME_DIR:-/tmp}/blackwall-shot.lock"
+        flock -n 8 && ! pgrep -x slurp >/dev/null || exit 0
         # slurp writes nothing and exits non-zero when you press Escape; that
         # is a cancel, not a failure, so it must not raise a notification.
-        geometry="$(slurp -d 2>/dev/null)" || exit 0
+        geometry="$(slurp -d 2>/dev/null 8>&-)" || exit 0
+        exec 8>&-
         [[ -z "$geometry" ]] && exit 0
         grim -g "$geometry" "$tmp" || die "grim failed on the selected region"
         ;;

@@ -55,6 +55,11 @@ case "$action" in
         # returns the old one and the toggle appears not to have worked.
         sleep 1.2; refresh wifi; clear_busy
         ;;
+    wifi-scan)
+        busy wifi-scan
+        timeout 15 nmcli -t -f SSID device wifi list --rescan yes >/dev/null 2>&1
+        refresh wifi; clear_busy
+        ;;
     wifi-connect)
         busy "wifi:$1"; "$NET" wifi-connect "$1"; refresh wifi; clear_busy
         ;;

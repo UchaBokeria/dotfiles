@@ -1,6 +1,8 @@
 #!/bin/bash
 # Open an eww window, or close it when it is open. One panel at a time.
 #
+#   toggle NAME [PAGE]     a panel starts at its first page, or at PAGE
+#
 # What used to leave a panel stuck on the screen, and what stops it now:
 #  - eww answers slowly while it starts a panel's scripts, and no answer was read
 #    as "not open". The question is asked again until eww answers.
@@ -12,6 +14,7 @@
 #  - eww forgot a window that was still drawn. A panel on the screen that eww
 #    does not know is taken away by starting eww again.
 name="${1:?window name}"
+page="${2:-}"
 here="$(dirname "$(readlink -f "$0")")"
 run="${XDG_RUNTIME_DIR:-/tmp}/blackwall"
 mkdir -p "$run"
@@ -46,43 +49,63 @@ restart() {
     for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; E ping >/dev/null 2>&1 && break; done
 }
 
-if ! "$here/count" 9>&-; then
-    # Two of them: what is on the screen belongs to the one nobody can reach.
-    on_screen; shown=$?
-    restart
-    ((shown == 0)) && exit 0
-    now=""
-elif ! now="$(windows)"; then
-    # Not answering at all. A panel on the screen means the click was to close it.
-    on_screen; shown=$?
-    restart
-    ((shown == 0)) && exit 0
-    now=""
-elif [[ -z "${now//[[:space:]]/}" ]] && on_screen; then
-    # Left behind, or still fading out after the last click: look twice.
-    sleep 0.6
-    on_screen && { restart; exit 0; }
+# Shown before the panel is drawn, so an old page never flashes. Without PAGE there
+# is nothing to do: closing a panel puts it back on its first page.
+go_to() {
+    case "$name" in
+        network) E update "net_view=$page" ;;
+        battery) E update "battery_view=$page" ;;
+        control_center) E update "cc_view=$page" ;;
+        calendar) E update "cal_view=$page" ;;
+    esac >/dev/null 2>&1
+}
+close_all() { "$here/../../scripts/blackwall-panels" close eww 9>&-; }
+
+# Asked at the same time, because every answer costs a twentieth of a second and
+# a person is waiting for the panel.
+drawn="$(mktemp -p "$run")"
+on_screen && echo 1 >"$drawn" &
+E ping >/dev/null 2>&1; alive=$?
+wait $!
+shown="$(<"$drawn")"; rm -f "$drawn"
+
+now=""
+if ((alive != 0)) || [[ -n "$shown" ]]; then
+    # Something is there already, or eww is busy: the careful way.
+    if ! "$here/count" 9>&- || ! now="$(windows)"; then
+        restart
+        # A panel on the screen means the click was to close it.
+        [[ -n "$shown" ]] && exit 0
+        now=""
+    elif [[ -z "${now//[[:space:]]/}" ]] && on_screen; then
+        # Left behind, or still fading out after the last click: look twice.
+        sleep 0.4
+        on_screen && { restart; exit 0; }
+    fi
 fi
 
-if is_open "$now"; then
+if is_open "$now" && [[ -n "$page" ]]; then
+    go_to
+elif is_open "$now"; then
     for _ in 1 2 3; do
-        E close "$name" >/dev/null 2>&1
+        close_all
         now="$(windows)" && ! is_open "$now" && break
     done
-    E update "is_${name}_open=false"
-    sleep 0.5; [[ -z "$(windows)" ]] && on_screen && restart
+    # Looked at later and without the lock, so that the next click counts.
+    ( exec 9>&-; sleep 0.6; [[ -z "$(windows)" ]] && on_screen && sleep 0.6 && [[ -z "$(windows)" ]] && on_screen && restart ) >/dev/null 2>&1 &
 else
-    "$here/../../scripts/blackwall-panels" close 9>&-
-    if ! "$here/open" "$name" 9>&-; then
+    [[ -n "$now" ]] && close_all
+    [[ -n "$page" ]] && go_to
+    asked=""; ((alive == 0)) && asked=1
+    if ! "$here/open" "$name" $asked 9>&-; then
         restart
         "$here/open" "$name" 9>&-
     fi
     high="$(timeout 2 hyprctl monitors -j 2>/dev/null 9>&- | jq -r '[.[]|select(.id==0)][0] // .[0] | (if .transform % 2 == 1 then .width else .height end) / .scale | floor' 2>/dev/null)"
-    E update "is_${name}_open=true" ${high:+"screen_height=$high"}
+    E update "is_${name}_open=true" ${high:+"screen_height=$high"} >/dev/null 2>&1
+    "$here/../../scripts/blackwall-panels" close notifications 9>&- &
     # The calendar holds pushed state, so opening it has to refresh that state
-    # or it shows whatever month was last paged to, with stale reminders.
-    if [[ "$name" == calendar ]]; then
-        timeout 5 ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh 9>&-
-    fi
+    # or it shows the month of last time, with old reminders.
+    [[ "$name" == calendar ]] && timeout 5 ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh 9>&-
 fi
 exit 0

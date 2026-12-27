@@ -1,0 +1,64 @@
+;; Pieces every panel is made of, so they all look and behave the same.
+
+;; A title. On a page inside a panel it has a way back in front of it.
+(defwidget page_head [title ?back ?about]
+  (box :class "head" :orientation "h" :space-evenly false :spacing 10
+    (box :visible {(back ?: "") != ""} :valign "center"
+      (round_btn :icon "󰅁" :small true :tip "Back" :onclick {back ?: ""}))
+    (box :orientation "v" :space-evenly false :hexpand true :valign "center"
+      (label :class "head-title" :xalign 0 :text title :limit-width 24)
+      (label :class "cc-about" :xalign 0 :visible {(about ?: "") != ""} :text {about ?: ""} :limit-width 40))
+    (box :orientation "h" :space-evenly false :spacing 8 :valign "center" (children))))
+
+(defwidget round_btn [icon onclick ?tip ?small ?on ?danger]
+  (eventbox :cursor "hand2" :valign "center"
+    (button :class "cc-round ${(small ?: false) ? "small" : ""} ${(on ?: false) ? "on" : ""} ${(danger ?: false) ? "danger" : ""}"
+            :tooltip {tip ?: ""} :onclick onclick icon)))
+
+;; A switch with a knob that slides.
+(defwidget sw [on onclick ?busy ?tip]
+  (eventbox :cursor "hand2" :valign "center"
+    (button :class "sw ${on ? "on" : ""} ${(busy ?: false) ? "busy" : ""}" :tooltip {tip ?: ""} :onclick onclick
+      (box :class "knob" :halign "start" :valign "center"))))
+
+;; Something is being looked for. The turning part is an icon, because GTK turns
+;; only those.
+(defwidget spin [?size]
+  (image :class "spin" :icon "process-working-symbolic" :image-width {size ?: 18} :image-height {size ?: 18} :valign "center"))
+
+(defwidget waiting [text]
+  (box :class "waiting" :orientation "v" :space-evenly false :spacing 14 :valign "center" :halign "center" :vexpand true
+    (box :halign "center" (spin :size 34))
+    (label :class "cc-about" :text text)))
+
+(defwidget nothing [icon title about]
+  (box :class "waiting" :orientation "v" :space-evenly false :spacing 4 :valign "center" :halign "center" :vexpand true
+    (label :class "nothing-sign" :text icon)
+    (label :class "cc-name" :text title)
+    (label :class "cc-about" :text about)))
+
+;; A row that leads somewhere: a round sign that may be a switch, words, an arrow.
+(defwidget go_row [icon name about on open ?toggle ?tip ?busy]
+  (box :class "go-row" :orientation "h" :space-evenly false :spacing 12
+    (eventbox :cursor "hand2" :valign "center"
+      (button :class "cc-round ${on ? "on" : ""}" :onclick {(toggle ?: "") != "" ? toggle : open} :tooltip {tip ?: ""}
+        (box :space-evenly false :halign "center" (label :visible {!(busy ?: false)} :text icon) (box :visible {busy ?: false} (spin :size 18)))))
+    (eventbox :cursor "hand2" :hexpand true
+      (button :class "cc-words" :onclick open
+        (box :orientation "h" :space-evenly false :spacing 8
+          (box :orientation "v" :space-evenly false :valign "center" :hexpand true
+            (label :class "cc-name" :xalign 0 :text name :limit-width 26)
+            (label :class "cc-about" :xalign 0 :text about :limit-width 36))
+          (label :class "arrow" :valign "center" :visible {open != ""} :text "󰅂"))))))
+
+;; One of a few, side by side.
+(defwidget pick_one [value label current onclick]
+  (eventbox :cursor "hand2" :hexpand true
+    (button :class "choice ${value == current ? "on" : ""}" :onclick onclick label)))
+
+(defwidget wide_btn [icon label onclick ?tip ?on ?danger]
+  (eventbox :cursor "hand2" :hexpand true
+    (button :class "wide-btn ${(on ?: false) ? "on" : ""} ${(danger ?: false) ? "danger" : ""}" :onclick onclick :tooltip {tip ?: ""}
+      (box :orientation "h" :space-evenly false :spacing 9 :halign "center"
+        (label :class "wide-sign" :text icon)
+        (label :class "wide-label" :text label)))))

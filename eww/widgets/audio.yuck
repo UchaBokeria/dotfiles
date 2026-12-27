@@ -1,72 +1,62 @@
-;; Advanced audio: levels, devices and per-application volume.
-;;
-;; This was a placeholder reading "Audio Ok". The control centre keeps the two
-;; sliders you reach for constantly; everything you only occasionally need -
-;; which output, which input, and which app is too loud - lives here, behind
-;; the waybar volume icon.
+;; Sound: what plays, how loud, through which device, and which program is too
+;; loud. The control center has the two sliders; everything else is here.
+
+(defwidget sound_device [entry kind]
+  (eventbox :cursor "hand2"
+    (button :class "row ${entry.active ? "on" : ""}"
+            :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-audio set-${kind} '${entry.name}' &"
+      (box :orientation "h" :space-evenly false :spacing 12
+        (box :class "sign ${entry.active ? "on" : ""}" :valign "center"
+          (label :class "sign-icon" :hexpand true :text {entry.glyph}))
+        (box :orientation "v" :space-evenly false :hexpand true :valign "center"
+          (label :class "cc-name" :xalign 0 :limit-width 32 :text {entry.short})
+          (label :class "cc-about" :xalign 0 :limit-width 40 :text {entry.about}))
+        (label :class "list-tick" :valign "center" :text {entry.active ? "󰄬" : ""})))))
 
 (defwidget app_stream [entry]
-  (box :class "app-row" :orientation "v" :space-evenly false :spacing 4
-    (box :orientation "h" :space-evenly false :spacing 8
-      (eventbox :cursor "hand2"
-        (button :class "vol-icon ${entry.mute ? "silent" : ""}"
-                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-audio app-mute ${entry.id}"
-          {entry.mute ? "󰝟" : "󰕾"}))
-      (box :orientation "v" :space-evenly false :hexpand true
-        (label :class "app-name" :text {entry.app} :xalign 0 :limit-width 24)
-        (label :class "app-media" :text {entry.media} :xalign 0 :limit-width 32
-               :visible {entry.media != ""}))
-      (label :class "vol-level" :text "${entry.vol}%" :xalign 1))
-    (eventbox :cursor "hand2"
-      (scale :class "vol-scale"
-             :min 0 :max 100
-             :value {entry.vol > 100 ? 100 : entry.vol}
-             :draw-value false
-             :onchange "~/.config/.dotfiles/blackwall/scripts/blackwall-audio app-volume ${entry.id} {}"))))
+  (box :class "row" :orientation "h" :space-evenly false :spacing 12
+    (box :class "user-picture" :valign "center" :style "background-image: url('${entry.icon}');")
+    (box :orientation "v" :space-evenly false :spacing 5 :hexpand true
+      (box :orientation "h" :space-evenly false
+        (label :class "cc-name" :text {entry.app} :xalign 0 :hexpand true :limit-width 26 :tooltip {entry.media})
+        (label :class "cc-about num" :text {entry.mute ? "Muted" : "${entry.vol}%"}))
+      (scale :class "thin-scale ${entry.mute ? "silent" : ""}" :min 0 :max 101 :value {entry.vol > 100 ? 100 : entry.vol} :draw-value false
+             :onchange "~/.config/.dotfiles/blackwall/scripts/blackwall-audio app-volume ${entry.id} {}"))
+    (round_btn :small true :on {entry.mute} :icon {entry.mute ? "󰝟" : "󰕾"} :tip {entry.mute ? "Unmute" : "Mute"}
+               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-audio app-mute ${entry.id} &")))
+
+;; The page itself, in its own panel or inside the control center.
+(defwidget sound_group [title level silent mute icon kind devices]
+  (box :class "cc-card cc-gap" :orientation "v" :space-evenly false :spacing 6
+    (label :class "cc-title" :xalign 0 :text title)
+    (cc_slider :level level :silent silent :icon icon :tip {mute ? "Unmute" : "Mute"}
+               :mute "~/.config/.dotfiles/blackwall/scripts/blackwall-audio mute-${kind} &"
+               :onchange "wpctl set-volume @DEFAULT_AUDIO_${kind == "sink" ? "SINK" : "SOURCE"}@ {}%")
+    (box :orientation "v" :space-evenly false :spacing 2
+      (for entry in devices (sound_device :entry entry :kind kind)))
+    (box :visible {arraylength(devices) == 0} :halign "center" (spin))))
+
+(defwidget sound_page [?back]
+  (box :orientation "v" :space-evenly false
+    (page_head :title "Sound" :back {back ?: ""}
+      (round_btn :small true :icon "󰒓" :tip "Sound settings" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings sound &"))
+    (sound_group :title "Output" :kind "sink" :devices audio_sinks
+                 :level {audio.sink.vol} :silent {audio.sink.silent} :mute {audio.sink.mute}
+                 :icon {audio.sink.silent ? "󰝟" : audio.sink.vol > 66 ? "󰕾" : audio.sink.vol > 33 ? "󰖀" : "󰕿"})
+    (sound_group :title "Input" :kind "source" :devices audio_sources
+                 :level {audio.source.vol} :silent {audio.source.silent} :mute {audio.source.mute}
+                 :icon {audio.source.silent ? "󰍭" : "󰍬"})
+    (box :class "cc-card cc-gap" :orientation "v" :space-evenly false :spacing 4 :visible {arraylength(audio_apps) > 0}
+      (label :class "cc-title" :xalign 0 :text "Programs")
+      (box :orientation "v" :space-evenly false :spacing 2
+        (for entry in audio_apps (app_stream :entry entry))))))
 
 (defwindow audio
   :monitor 0
   :stacking "fg"
   :windowtype "dialog"
   :namespace "eww_wifi"
-  :geometry (geometry :anchor "top right" :x "20px" :y "20px" :width "390px")
-
-  (box :class "bar-window"
-    (box :class "bar-widget" :orientation "v" :space-evenly false :spacing 12
-
-      ;; Output and input, each with its device picker already reachable.
-      (control_center_ios :title "Levels")
-
-      ;; A `for` over a list that is either empty or holds one element.
-      ;;
-      ;; Neither `:visible` nor a revealer hid this section - tried on the
-      ;; section itself and on a bare wrapper. A `for` is the only construct
-      ;; in eww that reliably decides whether a subtree exists at all, so
-      ;; conditional rendering is built on it here.
-      (for _ in {audio_media.has ? [1] : []}
-        (box :orientation "v" :space-evenly false :spacing 8
-             :class "bar-widget-section"
-          (label :class "section-title" :xalign 0 :text "Playing" :hexpand true)
-
-          ;; MPRIS first: it survives a pause, so this row keeps showing the
-          ;; track when the stream underneath it has gone away.
-          (box :class "now-playing" :orientation "h" :space-evenly false :spacing 10
-            (box :orientation "v" :space-evenly false :hexpand true
-              (label :class "np-title" :text {audio_media.title} :xalign 0 :limit-width 28)
-              (label :class "np-sub" :xalign 0 :limit-width 32
-                     :text {audio_media.artist != ""
-                            ? "${audio_media.artist} · ${audio_media.status}"
-                            : "${audio_media.player} · ${audio_media.status}"}))
-            (eventbox :cursor "hand2"
-              (button :class "np-btn" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-audio media-prev" "󰒮"))
-            (eventbox :cursor "hand2"
-              (button :class "np-btn accent"
-                      :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-audio media-play"
-                {audio_media.playing ? "󰏤" : "󰐊"}))
-            (eventbox :cursor "hand2"
-              (button :class "np-btn" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-audio media-next" "󰒭")))
-
-          ;; Per-app volume - the half of pavucontrol anyone actually opens it
-          ;; for. One app being too loud is not a reason to turn everything down.
-          (box :orientation "v" :space-evenly false :spacing 8
-            (for entry in audio_apps (app_stream :entry entry))))))))
+  :geometry (geometry :anchor "top right" :x "20px" :y "20px" :width "410px")
+  (box :class "cc panel" :orientation "v" :space-evenly false
+    (cc_media)
+    (sound_page)))

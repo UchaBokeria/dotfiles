@@ -1261,10 +1261,8 @@ The **date** half of the waybar clock opens it. Three views in one pane:
   plans carries an accent dot; one with a note carries an amber one.
 - **picker** — click the month name. Twelve months and a decade of years, so
   jumping to next March is two clicks rather than seven presses of an arrow.
-- **day** — click any date. Its plans, with a checkbox each, `×` to delete, and a free-text note for the day.
-
-Reminders are things to tick off; the note is what you want to remember about
-the day itself. Forcing both through one list makes neither work.
+- **day** — click any date. Reminders opens beside the calendar for that day: with a time it reminds you, without one it is
+  a plan to tick off. The two close together.
 
 Unfinished plans for today raise a notification (tier 1, every 4h).
 
@@ -1272,7 +1270,6 @@ Unfinished plans for today raise a notification (tier 1, every 4h).
 blackwall-cal due                      # today's unfinished plans
 blackwall-cal add 2026-09-01 "text"
 blackwall-cal note 2026-09-01 "text"
-blackwall-cal push 2026-09-01 0 global # send plan 0 to a sticky board
 ```
 
 ## Clocks

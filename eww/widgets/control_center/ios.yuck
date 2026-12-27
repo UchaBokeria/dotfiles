@@ -1,8 +1,8 @@
 ;; Volume, microphone and brightness.
 ;;
 ;; The slider is the whole row, thick enough to hit without aiming, with its sign
-;; inside. For sound the sign is the mute button. The name of the device under the
-;; pointer opens the list of the others.
+;; inside. For sound the sign is the mute button, and the button beside it opens the
+;; page with the devices and the programs.
 
 (include "state/ios.yuck")
 
@@ -20,20 +20,10 @@
                  :mute "~/.config/.dotfiles/blackwall/scripts/blackwall-audio mute-${kind} &"
                  :onchange "wpctl set-volume @DEFAULT_AUDIO_${kind == "sink" ? "SINK" : "SOURCE"}@ {}%"))
     (eventbox :cursor "hand2"
-      (button :class "cc-round small ${audio_expanded == kind ? "on" : ""}" :valign "center"
-              :onclick "eww update audio_expanded=${audio_expanded == kind ? "-" : kind} &"
+      (button :class "cc-round small" :valign "center"
+              :onclick "eww update cc_view=sound &"
               :tooltip "${desc}${(loopback ?: false) ? ", a loopback of the output, not a microphone" : ""}"
         {kind == "sink" ? "󰓃" : "󰍰"}))))
-
-(defwidget audio_device [entry kind]
-  (eventbox :cursor "hand2"
-    (button :class "list-row ${entry.active ? "on" : ""}"
-            :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-audio set-${kind} '${entry.name}'"
-      (box :orientation "h" :space-evenly false :spacing 10
-        (label :class "list-mark" :text {entry.active ? "●" : "○"})
-        (label :class "list-name" :text {entry.desc} :hexpand true
-               :halign "start" :limit-width 24)
-        (label :class "list-meta" :text {entry.loopback ? "loopback" : ""})))))
 
 (defwidget control_center_ios []
   (box :class "cc-card cc-gap" :orientation "v" :space-evenly false
@@ -51,15 +41,9 @@
                :silent {audio.sink.silent}
                :desc {audio.sink.desc}
                :icon {audio.sink.silent ? "󰝟" : audio.sink.vol > 66 ? "󰕾" : audio.sink.vol > 33 ? "󰖀" : "󰕿"})
-    (revealer :transition "slidedown" :duration "220ms" :reveal {audio_expanded == "sink"}
-      (box :orientation "v" :space-evenly false :spacing 2 :class "net-list"
-        (for entry in audio_sinks (audio_device :entry entry :kind "sink"))))
 
     (audio_row :kind "source"
                :level {audio.source.vol}
                :silent {audio.source.silent}
                :desc {audio.source.desc}
-               :icon {audio.source.silent ? "󰍭" : "󰍬"})
-    (revealer :transition "slidedown" :duration "220ms" :reveal {audio_expanded == "source"}
-      (box :orientation "v" :space-evenly false :spacing 2 :class "net-list"
-        (for entry in audio_sources (audio_device :entry entry :kind "source"))))))
+               :icon {audio.source.silent ? "󰍭" : "󰍬"})))

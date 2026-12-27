@@ -59,8 +59,8 @@ def explain(palette: Palette) -> str:
     row("color8 dim", p[8], q[8], "3")
     row("accent", p.accent, q.accent, "4.5 / 3.5")
     tokens = build(original)
-    for role, percent, token, needs in (("muted", 66, tokens.muted, "4.5"),
-                                        ("faint", 40, tokens.faint, "3")):
+    for role, percent, token, needs in (("muted", 74, tokens.muted, "4.5"),
+                                        ("faint", 52, tokens.faint, "3")):
         row(role, p.fg.alpha(percent).over(raw.bg), token.over(new.bg), needs)
     lines.append('"drawn" is the terminal in front of the brightest patch.')
 
