@@ -86,11 +86,14 @@ class Daemon:
         self.manager = SessionManager(self.settings, shim.env_for(askpass),
                                        mcp_servers=self.cfg.mcp_servers,
                                        codex_binary=self.cfg.codex_binary,
-                                       opencode_binary=self.cfg.opencode_binary)
+                                       opencode_binary=self.cfg.opencode_binary,
+                                       opencode_agents=self.cfg.opencode_agents)
         # Re-attach to whatever conversations were open before the last
         # restart. U46: all tabs come back now, not just the current one.
         for restored in persist.load_all():
             self.manager.adopt(restored)
+        #: One pending timer per idle Claude child, by session id.
+        self._idle_timers: dict[str, asyncio.TimerHandle] = {}
         self.subscribers: set[asyncio.StreamWriter] = set()
         self.pending: dict[str, asyncio.Future[str]] = {}
         self.pending_meta: dict[str, dict] = {}
@@ -217,6 +220,7 @@ class Daemon:
                 })
                 return
             assert session.engine is not None
+            self._disarm_idle_stop(session)
 
             session.prompt = text
             session.answer = ""
@@ -285,6 +289,9 @@ class Daemon:
                     elif event.kind == "message" and event.text:
                         chunks = [event.text]
                         session.activity = ""       # it is writing, not working
+                    elif event.kind == "reset":
+                        chunks = []
+                        session.answer = session.activity = ""
                     elif event.kind == "rate_limit":
                         session.record_limits(event.raw or {})
                     elif event.kind == "error":
@@ -342,6 +349,42 @@ class Daemon:
             })
             self._surface_result(session)
             await self._maybe_notify(session)
+            self._arm_idle_stop(session)
+
+    def _disarm_idle_stop(self, session: Session) -> None:
+        if timer := self._idle_timers.pop(session.id, None):
+            timer.cancel()
+
+    def _arm_idle_stop(self, session: Session) -> None:
+        """Stop an idle `claude` child later, with one timer and no polling.
+
+        Held open it wakes the CPU some fifteen times a second and keeps over
+        100MB, per tab, for as long as the daemon lives. The next prompt
+        resumes the conversation from its transcript.
+        """
+        self._disarm_idle_stop(session)
+        minutes = self.cfg.idle_stop_minutes
+        if minutes <= 0 or not hasattr(session.engine, "has_children"):
+            return          # Codex and opencode leave nothing running
+        loop = asyncio.get_running_loop()
+        self._idle_timers[session.id] = loop.call_later(
+            minutes * 60,
+            lambda: loop.create_task(self._stop_idle(session, timer)))
+        timer = self._idle_timers[session.id]
+
+    async def _stop_idle(self, session: Session, timer) -> None:
+        async with self._turn_lock:
+            if self._idle_timers.get(session.id) is not timer:
+                return      # a turn ran while we waited for the lock
+            del self._idle_timers[session.id]
+            engine = session.engine
+            if engine is None:
+                return
+            if engine.has_children:
+                self._arm_idle_stop(session)
+                return
+            session.engine = None
+            await engine.stop()
 
     def _surface_result(self, session: Session) -> None:
         """Bring the answer to the user, according to on_submit.
@@ -999,8 +1042,7 @@ class Daemon:
             return
         session = Session.create(
             mode=self.cfg.default_mode,
-            model=(self._default_model(engine_name)
-                   if engine_name == modes.CODEX else self.cfg.default_model),
+            model=self._default_model(engine_name),
             effort=self.cfg.default_effort,
             cwd=Path(cwd or recorded_cwd) if (cwd or recorded_cwd) else None,
             engine_name=engine_name)
@@ -1070,6 +1112,13 @@ class Daemon:
             return self.cfg.opencode_models
         return modes.MODEL_CYCLE
 
+    @staticmethod
+    def _efforts_for(engine: str) -> tuple:
+        """Levels the chip cycles through. Claude stops at `max`."""
+        if engine == modes.CLAUDE:
+            return tuple(e for e in modes.EFFORT_CYCLE if e != "ultra")
+        return modes.EFFORT_CYCLE
+
     def _default_model(self, engine: str) -> str:
         """The model a new conversation on `engine` starts with."""
         if engine == modes.CODEX:
@@ -1106,7 +1155,7 @@ class Daemon:
         cycles = {
             "mode": modes.MODES,
             "model": self._models_for(engine),
-            "effort": modes.EFFORT_CYCLE,
+            "effort": self._efforts_for(engine),
         }
         if cycling:
             value = modes.cycle(cycles[field], current[field])
@@ -1176,6 +1225,11 @@ class Daemon:
             session.engine = None
         session.engine_name = value
         session.model = self._default_model(value)
+        if session.effort not in self._efforts_for(value):
+            session.effort = self._efforts_for(value)[-1]
+        # The meters describe the engine that was just left.
+        session.context_used = session.context_total = 0
+        session.limits, session.limit_used, session.limit_status = {}, {}, ""
         if value == modes.CLAUDE:
             # --resume only when Claude really has this conversation: one that
             # began on Codex has never been a Claude session.

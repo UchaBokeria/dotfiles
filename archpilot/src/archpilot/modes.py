@@ -12,6 +12,8 @@ for the ones that bit (notably `--mcp-config '{}'` being invalid).
 
 from __future__ import annotations
 
+import json
+
 from pathlib import Path
 
 ASK = "ask"
@@ -148,7 +150,8 @@ def build_argv(
     if effort:
         if effort not in EFFORT_CYCLE:
             raise ValueError(f"unknown effort {effort!r}")
-        argv += ["--effort", effort]
+        # `ultra` is Codex's top rung; Claude warns and drops to its default.
+        argv += ["--effort", "max" if effort == "ultra" else effort]
 
     argv += [*_ISOLATED_SETTINGS, *mcp_args(mcp_servers)]
 
@@ -197,12 +200,61 @@ def opencode_argv(
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}")
     argv = [binary, "run", "--format", "json"]
+    if mode == ASK:
+        # The read-only rules travel in the environment (opencode_ask_env),
+        # and only a private server reads this process's environment: the
+        # default background service would ignore them.
+        argv.append("--standalone")
     if session_id:
         argv += ["-s", session_id]
-    if model and model != "default":
+    # opencode only takes "provider/model"; anything else ("default", a Claude
+    # alias left on the tab) would fail the turn, so opencode picks its own.
+    if "/" in model:
         argv += ["-m", model]
     argv += ["--agent", agent or OPENCODE_AGENT[mode]]
     return argv
+
+
+#: Everything off, then reading and searching back on. Last matching rule wins.
+OPENCODE_READ_ONLY = (
+    ("*", "*", "deny"),
+    ("read", "*", "allow"),
+    ("read", "*.env", "deny"),
+    ("read", "*.env.*", "deny"),
+    ("read", "*.env.example", "allow"),
+    ("external_directory", "*", "allow"),
+    ("glob", "*", "allow"),
+    ("grep", "*", "allow"),
+    ("webfetch", "*", "allow"),
+    ("websearch", "*", "allow"),
+)
+
+
+def opencode_ask_env(agent: str = "", inherited: str = "") -> dict[str, str]:
+    """Environment that makes the ask agent actually read-only.
+
+    The built-in `plan` agent is not: a global `"*": "allow"` permission in
+    the user's opencode config is appended after its `edit: deny`, so it wrote
+    files and ran commands (opencode 2.5). Inline config is applied after both
+    the global and the project files, so these rules have the last word.
+    """
+    try:
+        config = json.loads(inherited) if inherited.strip() else {}
+    except ValueError:
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    agents = config.get("agents")
+    agents = dict(agents) if isinstance(agents, dict) else {}
+    name = agent or OPENCODE_AGENT[ASK]
+    entry = agents.get(name)
+    entry = dict(entry) if isinstance(entry, dict) else {}
+    entry["permissions"] = [
+        {"action": action, "resource": resource, "effect": effect}
+        for action, resource, effect in OPENCODE_READ_ONLY]
+    agents[name] = entry
+    config["agents"] = agents
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps(config)}
 
 
 def codex_effort(effort: str, supported: tuple[str, ...] = ()) -> str:
@@ -239,10 +291,11 @@ def codex_argv(
 
     argv = [binary, "exec"]
     if thread_id:
-        # `exec resume` accepts neither --sandbox nor -C (codex-cli 0.154), so
-        # the sandbox travels as a config override and the directory is the
-        # process's own cwd.
-        argv += ["resume", "-c", f'sandbox_mode="{sandbox}"']
+        # `resume` itself takes neither --sandbox nor -C, so the directory is
+        # the process's own cwd. The sandbox is given twice: as `exec`'s own
+        # flag, and as the override 0.177 marks deprecated. Losing it would
+        # leave the thread on the config's default, which may be full access.
+        argv += ["--sandbox", sandbox, "resume", "-c", f'sandbox_mode="{sandbox}"']
     else:
         argv += ["--sandbox", sandbox, "-C", str(cwd)]
     argv += ["--json", "--skip-git-repo-check"]

@@ -87,6 +87,11 @@ def _build(payload: dict) -> Session | None:
     session.engine_name = engine if engine in modes.ENGINE_CYCLE else modes.CLAUDE
     session.codex_thread = str(payload.get("codex_thread") or "")
     session.opencode_session = str(payload.get("opencode_session") or "")
+    # Tabs saved by older versions: a Claude alias, or the once built-in
+    # provider that opencode no longer has.
+    if session.engine_name == modes.OPENCODE and (
+            "/" not in session.model or session.model.startswith("meta-lucky/")):
+        session.model = "default"
 
     # A pointer to a transcript that no longer exists is worse than no pointer:
     # --resume would fail on the next prompt.

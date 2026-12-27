@@ -98,21 +98,34 @@ $RUNTIME/archpilot-settings/<mode>.json [--effort …] --setting-sources ''
 Ask: `--permission-mode manual --disallowedTools Write Edit NotebookEdit`.
 Action: `--permission-mode acceptEdits`. No `--bare` (metered),
 no `--disable-slash-commands` (skills work). Session id is ours (uuid4);
-transcripts in `~/.claude/projects/<slug>/<id>.jsonl` (slug: `/` and `.` →
-`-`). Child held open (prompt-cache); 32MB line limit; stderr drained (40
-kept); cancel = SIGTERM→0.7s→SIGKILL. Model cycle now
-haiku→sonnet→opus→fable. Effort low…ultra.
+transcripts in `~/.claude/projects/<slug>/<id>.jsonl` (slug: every
+non-alphanumeric → `-`; lookup falls back to `*/<id>.jsonl`). `--resume` iff
+that file exists (`--session-id` on an existing one exits "already in use").
+Child held open (prompt-cache), stopped after `session.idle_stop_minutes`
+idle unless it has children of its own; 32MB line limit; stderr drained (40
+kept); cancel = SIGTERM→0.7s→SIGKILL. A background task finishing makes the
+CLI run a turn of its own: its `result` has `origin.kind:
+"task-notification"` and is skipped (`reset` event). Context meter = last
+main-thread `assistant.message.usage` (`result.usage` sums the whole turn).
+`rate_limit_info`: types `five_hour`, `seven_day`, `seven_day_opus`, shares
+spent in `unifiedWindows.*.utilization`. Model cycle
+haiku→sonnet→opus→fable (aliases). Effort low…max; `ultra` is Codex-only and
+clamped to `max` here.
 
 Codex (`modes.codex_argv`, `engine/codex.py`): one `codex exec` per turn,
-prompt on stdin (`-`); resume `codex exec resume -c sandbox_mode="…" …
-<thread> -` (no --sandbox/-C on resume — verified in help). No
+prompt on stdin (`-`); resume `codex exec --sandbox … resume -c
+sandbox_mode="…" … <thread> -` (`resume` takes no --sandbox/-C itself and
+0.177 calls its `-c` deprecated, so the sandbox is given both ways). No
 `--append-system-prompt` → instructions ride first message in
 `<instructions>`. Sandbox IS the mode (read-only/workspace-write); never
 `--dangerously-bypass-approvals-and-sandbox`. Thread adopted only on
 completed turn. Models from `~/.codex/models_cache.json` (visibility list,
-config `model` first) or `[codex] models`; cached for daemon life. Effort
-clamped to `supported_reasoning_levels`. Usage forwards `input_tokens` +
-`cached_input_tokens` (as cache_read) for the ctx meter.
+config `model` first) or `[codex] models`; cached until either file
+changes. Effort clamped to `supported_reasoning_levels`. `turn.completed`
+usage is the thread's running total (cached is inside input), so the ctx
+meter reads `last_token_usage` from the rollout. In ask mode Codex still
+starts the MCP servers and plugins from `~/.codex/config.toml`; only Codex's
+own sandbox limits them.
 
 Engine interface (third engine): `start/send/events/cancel/stop/running/
 stderr_tail`; events delta/message/tool/result/rate_limit/error/system.
@@ -130,10 +143,12 @@ Three layers in `hooks/pretooluse.py` → `policy.classify` (`policy.py`):
 2. **ALLOW/ASK** reversibility: Read/Grep/Glob/WebSearch/WebFetch/TodoWrite
    allowed. Edit/Write/NotebookEdit allowed inside dotfiles repo
    (auto-committed, revertable), ASK outside. Unknown tools ASK. Bash:
-   `$(`/backtick → ASK; redirect outside repo → ASK; sudo/doas/pkexec/run0
-   → ASK (also arms password broker). Per-segment (split on `| || && ;`):
-   strip leading sudo/env/VAR=, forbid `hyprctl dispatch exec|execr` and
-   `keyword exec`, trap flags (find -delete/-exec…, sort -o, rg --pre,
+   `$(`/backtick/`<(` → ASK; redirect (incl. `2>`, `&>`) outside repo → ASK; sudo/doas/pkexec/run0
+   → ASK (also arms password broker). Per-segment (split on `| || && ;` and
+   newlines): assignments other than LANG/LC_*/TZ-like ones ASK, strip leading
+   sudo/env/VAR=; hyprctl `eval`/`repl`/`keyword`/`plugin`/`--batch` ASK and
+   `dispatch` passes only as one literal `hl.dsp.…(…)` with no
+   exec/send/pass/global/event, or plain words; trap flags (find -delete/-exec…, sort -o, rg --pre,
    grep --devices), pacman/yay/paru pass -S/-Q/-F/-U, -R/-D ASK, sed -i
    ASKs, READ_ONLY_VERBS pass, SUBCOMMAND_ALLOW for git/systemctl/docker,
    hyprctl/eww/makoctl/wpctl/brightnessctl pass whole — **anything else
@@ -143,8 +158,8 @@ Three layers in `hooks/pretooluse.py` → `policy.classify` (`policy.py`):
 3. **Auto-commit + `archpilot undo`**: repo is the undo stack (`git.py`;
    `undo` = `git revert` newest `^archpilot:` commit).
 
-Hook contract (`docs/hook-contract.md`, probed on 2.1.237; machine runs
-2.1.281 — re-probe after upgrades): harness-timeout kill RUNS the command;
+Hook contract (`docs/hook-contract.md`, re-probed on 2.1.358, 2026-12-27 —
+re-probe after upgrades): harness-timeout kill RUNS the command;
 `exit 1` + empty stdout RUNS it; only `permissionDecision: deny` or `exit 2`
 blocks. So: every error path funnels to `exit 2` (incl. top-level `except
 BaseException`), hook enforces own deadline
@@ -298,6 +313,8 @@ action=workspace-write; never `--dangerously-bypass-approvals-and-sandbox`).
 | `codex.binary` | `codex` | |
 | `codex.default_model` | (unset) | persisted on `:model` with no session (U45) |
 | `effort.default` | `medium` | low…ultra |
+| `session.idle_stop_minutes` | `10` | stop an idle `claude` child; 0 keeps it |
+| `opencode.models` | `[]` | empty = `default` + opencode's favourites/recents |
 | `session.follow_terminal_cwd` | `false` | new sessions start in focused terminal's cwd (impl. 2026-09-25; was dead) |
 | `context.window/terminal/sessions` | `true` | window forcible via `:win` (U22) |
 | `context.system` | `false` | |
@@ -412,8 +429,7 @@ all exceptions pruned (U38).
   under `$XDG_RUNTIME_DIR/hypr/`, `pkill/pgrep -f` self-match,
   `:focusable true` on eww layer windows.
 - `wl-copy` stays resident — fire and forget, never await.
-- hook-contract probed on 2.1.237; machine runs 2.1.281 — re-probe after
-  upgrades.
+- hook-contract re-probed on 2.1.358 — re-probe after upgrades.
 
 ## Stale docs/comments (fix when touching the area)
 
@@ -434,7 +450,6 @@ all exceptions pruned (U38).
 - `bin/archpilot-snapshot` "not git-tracked": tracked now.
 - "mako" in `on_submit` comments/notify code: daemon is swaync now
   (`notify-send` works either way).
-- `hook-contract.md` version gap (above).
 
 ## Opencode engine (BUILT 2026-09-25, opencode 1.18.32)
 
@@ -456,6 +471,15 @@ stderr, EXIT=0. Billing failure: `APIError ... billing_not_configured ...
 statusCode 402` (own rule — the generic Claude auth rule misfires here).
 No `--sandbox` equivalent; no PreToolUse hook. `--auto` auto-approves
 (Codex-bypass equivalent) — NEVER pass it.
+
+2.5.x (probed 2026-12-27): the built-in `plan` agent is NOT read-only here —
+a global `"*": "allow"` is applied after its `edit: deny`. Ask mode therefore
+passes deny-by-default rules in `OPENCODE_CONFIG_CONTENT`
+(`modes.opencode_ask_env`) and `--standalone` (the shared background service
+ignores a client's environment). Action mode has only opencode's own config.
+`-m` must be `provider/model`; "default" means no `-m`. Tool lines are now
+typed `tool_use`, errors are `{error:{type,message}}`, and `-s` with an
+unknown id creates that session.
 
 Probed CLI divergences (2026-09-25, all live):
 

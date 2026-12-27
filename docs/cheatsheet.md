@@ -372,11 +372,11 @@ only — it does not encrypt wacli's message store, which stays readable on disk
 `SUPER+~` toggles the assistant window; `archpilot/README.md` documents all of
 it. What is new is which engine answers.
 
-### Claude or Codex
+### Claude, Codex or opencode
 
 The first chip in the header names the engine — **claude** in the accent
-colour, **codex** in link blue. Click it, press `ctrl+alt+tab`, or type
-`:engine codex` / `:engine claude`.
+colour, **codex** in link blue, or **opencode**. Click it, press
+`ctrl+alt+tab`, or type `:engine codex` / `:engine opencode` / `:engine claude`.
 
 The chat stays where it is. The engine you switch to is handed a short replay
 of the turns it missed, and the model resets to that engine's default, so
@@ -389,6 +389,15 @@ its PreToolUse gate). Pick a Codex chat up in a terminal with
 `codex resume <thread>`.
 
 If Codex is signed out the widget says so and offers the fix, `codex login`.
+
+opencode's **ask** can only read, search and browse. Its **action** follows
+your own `opencode.json` permissions, with no approval prompt from ArchPilot.
+`ctrl+tab` cycles `default` plus the favourites and recent models from
+opencode's own picker.
+
+A Claude chat left idle for ten minutes drops its background process to save
+battery; the next prompt carries on where it was. `[session]
+idle_stop_minutes = 0` in `~/.config/archpilot/config.toml` keeps it.
 
 ---
 

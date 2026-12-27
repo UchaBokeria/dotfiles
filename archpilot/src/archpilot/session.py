@@ -85,6 +85,8 @@ class Session:
     #: only inside its own statusline, so it is not shown here rather than
     #: guessed at.
     limits: dict = field(default_factory=dict)
+    #: Share of a window already spent (0..1), where the CLI reports it.
+    limit_used: dict = field(default_factory=dict)
     limit_status: str = ""
     #: When the current turn started, for the "took 4.2s" line under an answer.
     started_at: float = 0.0
@@ -124,7 +126,13 @@ class Session:
 
     @property
     def transcript(self) -> Path:
-        return paths.claude_project_dir(self.cwd) / f"{self.id}.jsonl"
+        path = paths.claude_project_dir(self.cwd) / f"{self.id}.jsonl"
+        if not path.exists():
+            # The id is unique; the folder name is the CLI's business (it
+            # shortens long paths), so look for the file itself.
+            found = next(paths.CLAUDE_PROJECTS.glob(f"*/{self.id}.jsonl"), None)
+            path = found or path
+        return path
 
     @property
     def resume_hint(self) -> str:
@@ -138,9 +146,9 @@ class Session:
             return (f"cd {cwd} && codex resume {self.codex_thread}"
                     if self.codex_thread else f"cd {cwd} && codex")
         if self.engine_name == modes.OPENCODE:
-            if self.opencode_session:
-                return f"cd {cwd} && opencode run -s {self.opencode_session} -m {self.model} '…'"
-            return f"cd {cwd} && opencode run -m {self.model} '…'"
+            # Plain `opencode` is the interactive client; `run` wants a prompt.
+            return (f"cd {cwd} && opencode -s {self.opencode_session}"
+                    if self.opencode_session else f"cd {cwd} && opencode")
         return f"cd {cwd} && claude --resume {self.id}"
 
     #: An engine switch replays at most this much, so a long chat cannot turn
@@ -161,11 +169,23 @@ class Session:
                     if turn.get("engine", modes.CLAUDE) == engine), default=-1)
         return self.turns[last + 1:]
 
+    #: The CLI's window names -> the meters'.
+    LIMIT_KINDS = {"seven_day": "weekly", "seven_day_opus": "weekly_opus"}
+
     def record_limits(self, raw: dict) -> None:
         info = raw.get("rate_limit_info") or {}
-        kind = info.get("rateLimitType")
-        if kind and info.get("resetsAt"):
-            self.limits[str(kind)] = int(info["resetsAt"])
+        windows = dict(info.get("unifiedWindows") or {})
+        if binding := info.get("rateLimitType"):
+            windows[binding] = {**info, **(windows.get(binding) or {})}
+        for name, window in windows.items():
+            kind = self.LIMIT_KINDS.get(name, str(name))
+            if not window.get("resetsAt"):
+                continue
+            self.limits[kind] = int(window["resetsAt"])
+            if (used := window.get("utilization")) is not None:
+                self.limit_used[kind] = float(used)
+            else:
+                self.limit_used.pop(kind, None)
         if status := info.get("status"):
             self.limit_status = str(status)
 
@@ -200,9 +220,8 @@ class Session:
             return time.strftime("%a %H:%M", when)
         return time.strftime("%H:%M", when)
 
-    #: Window lengths, for turning "resets at 20:00" into "38% left". Claude
-    #: Code does not report quota consumed, only when the window rolls over, so
-    #: this is elapsed time - which is what you can actually act on.
+    #: Window lengths, for turning "resets at 20:00" into "38% left" when the
+    #: CLI reports only the reset time and not how much is spent.
     WINDOW_SECONDS = {"five_hour": 5 * 3600, "weekly": 7 * 24 * 3600,
                       "weekly_opus": 7 * 24 * 3600}
 
@@ -211,6 +230,10 @@ class Session:
         span = self.WINDOW_SECONDS.get(kind)
         if not stamp or not span:
             return 0
+        if (used := self.limit_used.get(kind)) is not None:
+            if stamp <= time.time():
+                return 100
+            return max(0, min(100, round((1 - used) * 100)))
         return max(0, min(100, round((stamp - time.time()) * 100 / span)))
 
     @property
@@ -248,13 +271,15 @@ class Session:
         a subscription: a session quietly approaching its window is the thing
         that makes later turns expensive.
         """
-        usage = result.get("usage") or {}
+        usage = result.get("context_usage") or result.get("usage") or {}
         used = sum(int(usage.get(key) or 0) for key in (
             "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
         if used:
             self.context_used = used
 
-        for entry in (result.get("modelUsage") or {}).values():
+        models = result.get("modelUsage") or {}
+        own = models.get(result.get("context_model"))
+        for entry in ([own] if own else models.values()):
             if window := entry.get("contextWindow"):
                 self.context_total = int(window)
                 break
@@ -507,12 +532,14 @@ class SessionManager:
                  extra_env: dict[str, str] | None = None,
                  mcp_servers: tuple = (),
                  codex_binary: str = "codex",
-                 opencode_binary: str = "opencode"):
+                 opencode_binary: str = "opencode",
+                 opencode_agents: dict | None = None):
         self._settings = settings_files
         self._extra_env = extra_env or {}
         self._mcp_servers = mcp_servers
         self._codex_binary = codex_binary
         self._opencode_binary = opencode_binary
+        self._opencode_agents = opencode_agents or {}
         self.sessions: dict[str, Session] = {}
         #: Tab order, which dict insertion order alone would not survive a close.
         self.order: list[str] = []
@@ -652,12 +679,15 @@ class SessionManager:
                 effort=session.effort, session_id=session.opencode_session,
                 preamble=modes.system_prompt(rice.describe()),
                 binary=self._opencode_binary,
+                agent=self._opencode_agents.get(session.mode, ""),
                 extra_env=self._extra_env,
                 on_session=_adopted_opaque)
             await session.engine.start()
             session.restored = False
             return
-        resume = resume or session.restored
+        # The transcript decides, not how we got here: --session-id on an
+        # existing one is refused, and --resume without one fails.
+        resume = resume or session.transcript.exists()
         argv = modes.build_argv(
             mode=session.mode,
             session_id=session.id,

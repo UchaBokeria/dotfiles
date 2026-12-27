@@ -44,8 +44,9 @@ DEFAULTS: dict[str, Any] = {
         "binary": "codex",
     },
     "opencode": {
-        # Models the chip cycles through on opencode. Empty falls back to a
-        # short builtin list; set yours explicitly (e.g. Meta muse-spark).
+        # Models the chip cycles through on opencode, as "provider/model".
+        # Empty means "default" (whatever opencode.json says) followed by the
+        # favourites and recents from opencode's own model picker.
         "models": [],
         "binary": "opencode",
         # Ask-mode agent (read-only) and action-mode agent names.
@@ -61,6 +62,9 @@ DEFAULTS: dict[str, Any] = {
         # Opt-in: when the focused window is a terminal, start the session in
         # that terminal's cwd instead of the archpilot base dir.
         "follow_terminal_cwd": False,
+        # A Claude child left idle this long is stopped to save battery and
+        # memory; the next prompt resumes the conversation. 0 keeps it forever.
+        "idle_stop_minutes": 10,
     },
     "context": {
         "window": True,
@@ -127,6 +131,13 @@ class Config:
         return self.get("model", "default")
 
     @property
+    def idle_stop_minutes(self) -> float:
+        try:
+            return float(self.get("session", "idle_stop_minutes"))
+        except (KeyError, TypeError, ValueError):
+            return 0
+
+    @property
     def default_mode(self) -> str:
         return self.get("mode", "default")
 
@@ -157,7 +168,10 @@ class Config:
     def opencode_models(self) -> tuple:
         configured = tuple(str(m) for m in (self.data.get("opencode") or {}).get("models") or ()
                            if str(m).strip())
-        return configured or ("meta-lucky/muse-spark-1.3",)
+        if configured:
+            return configured
+        from .engine.opencode import available_models
+        return available_models()
 
     @property
     def opencode_binary(self) -> str:

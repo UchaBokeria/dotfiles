@@ -1,6 +1,9 @@
 # PreToolUse hook contract (empirically verified)
 
-Verified against Claude Code **2.1.237** on 2026-08-20 by probe, not from docs.
+Verified against Claude Code **2.1.237** on 2026-08-20 by probe, not from docs,
+and again on **2.1.358** on 2026-12-27: exit 1 and a harness timeout still run
+the command, `exit 2` and `deny` still block, and the payload gained
+`context_window` and `model`.
 Probes lived in the session scratchpad; results reproduced below.
 
 ## stdin (JSON on the hook's stdin)

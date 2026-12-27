@@ -102,7 +102,8 @@ RULES: tuple[tuple[re.Pattern[str], Problem], ...] = (
     # `unrecognized_model` is what the CLI actually emits on stderr, observed
     # as: [claude-code:unrecognized_model] {"model":"...","query_source":"sdk"}
     (re.compile(r"unrecognized_model|model (?:not found|unavailable)|"
-                r"unknown model|not_found_error", re.I),
+                r"unknown model|not_found_error|"
+                r"issue with the selected model", re.I),
      Problem(MODEL, "Model unavailable",
              "That model is not available to this account. Try another with "
              "ctrl+tab.", "")),
@@ -154,12 +155,13 @@ def from_result(result: dict, stderr: str = "") -> Problem | None:
     """
     if not failed(result):
         return None
-    text = " ".join(str(result.get(key) or "") for key in
-                    ("result", "error", "subtype", "api_error_status"))
+    errors = " ".join(map(str, result.get("errors") or []))
+    text = " ".join([errors, *(str(result.get(key) or "") for key in
+                    ("result", "error", "subtype", "api_error_status"))])
     problem = classify(text, stderr)
     if problem:
         return problem
     return Problem(CRASH, "That turn failed",
-                   (str(result.get("result") or "").strip()
+                   (str(result.get("result") or errors).strip()
                     or "Claude Code reported an error with no detail."),
                    "", True)

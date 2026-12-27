@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 HOME = Path.home()
@@ -84,8 +85,9 @@ def shot_dir() -> Path:
 def claude_project_dir(cwd: Path) -> Path:
     """Mirror the CLI's cwd -> project-dir slug so we can find transcripts.
 
-    The CLI slugifies an absolute path by replacing every "/" with "-", which
-    leaves a leading "-" and doubles up on the "." in ".dotfiles" -> "--".
+    The CLI slugifies an absolute path by replacing every character that is not
+    a letter or digit with "-", which leaves a leading "-" and doubles up on
+    the "." in ".dotfiles" -> "--".
     Verified against the real directory names under ~/.claude/projects.
     """
-    return CLAUDE_PROJECTS / str(cwd.resolve()).replace("/", "-").replace(".", "-")
+    return CLAUDE_PROJECTS / re.sub(r"[^A-Za-z0-9]", "-", str(cwd.resolve()))

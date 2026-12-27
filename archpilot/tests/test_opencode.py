@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
 
-from archpilot import modes
+from archpilot import modes, persist
+from archpilot.config import Config
 from archpilot.engine.opencode import OpencodeEngine
 from archpilot.problems import MODEL, MISSING, classify
 from archpilot.session import Session
@@ -120,9 +122,86 @@ def test_model_passes_through_and_variant_is_dropped():
     assert "--variant" not in argv
 
 
+@pytest.mark.parametrize("model", ["default", "sonnet", ""])
+def test_a_model_opencode_cannot_parse_is_not_passed(model):
+    assert "-m" not in modes.opencode_argv(mode=modes.ASK, cwd=CWD, model=model)
+
+
+def test_model_list_comes_from_opencode_not_from_us(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert Config().opencode_models == ("default",)
+    state = tmp_path / "opencode"
+    state.mkdir()
+    pick = lambda p, m: {"providerID": p, "modelID": m}
+    (state / "model.json").write_text(json.dumps({
+        "favorite": [pick("a", "one")],
+        "recent": [pick("b", "two/x"), pick("a", "one")]}))
+    assert Config().opencode_models == ("default", "a/one", "b/two/x")
+
+
+def test_resume_hint_opens_the_interactive_client():
+    session = Session.create(mode="ask", model="default", engine_name="opencode")
+    session.opencode_session = "ses_1"
+    assert session.resume_hint == f"cd {session.cwd} && opencode -s ses_1"
+
+
+@pytest.mark.parametrize("saved", ["meta-lucky/muse-spark-1.3", "opus"])
+def test_restored_tab_drops_a_model_that_cannot_work(saved, tmp_path):
+    restored = persist._build({
+        "id": "11111111-1111-1111-1111-111111111111", "cwd": str(tmp_path),
+        "mode": "ask", "model": saved, "engine": "opencode",
+        "opencode_session": "ses_1"})
+    assert restored is not None and restored.model == "default"
+
+
 def test_unknown_mode_rejected():
     with pytest.raises(ValueError):
         modes.opencode_argv(mode="evil", cwd=CWD)
+
+
+# -- ask mode is read-only -----------------------------------------------------
+
+def _effect(rules, action, resource="x"):
+    """opencode's evaluation: the last matching rule wins."""
+    found = None
+    for rule in rules:
+        if fnmatch(action, rule["action"]) and fnmatch(resource, rule["resource"]):
+            found = rule["effect"]
+    return found
+
+
+def _ask_rules(env, agent="plan"):
+    config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+    # The user's global allow-everything sits in front of the agent's rules.
+    return [{"action": "*", "resource": "*", "effect": "allow"},
+            *config["agents"][agent]["permissions"]]
+
+
+def test_ask_mode_denies_everything_but_reading_despite_a_global_allow(tmp_path):
+    engine = OpencodeEngine(cwd=tmp_path, mode=modes.ASK)
+    rules = _ask_rules(engine._env())
+    for action in ("edit", "shell", "subagent", "execute", "some_mcp_tool"):
+        assert _effect(rules, action) == "deny", action
+    for action in ("read", "glob", "grep", "external_directory"):
+        assert _effect(rules, action) == "allow", action
+    assert _effect(rules, "read", "/srv/app/.env") == "deny"
+    assert "--standalone" in engine.argv(), "the service ignores our environment"
+
+
+def test_configured_ask_agent_is_used_and_restricted(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", '{"model": "a/b"}')
+    engine = OpencodeEngine(cwd=tmp_path, mode=modes.ASK, agent="careful")
+    env = engine._env()
+    assert engine.argv()[engine.argv().index("--agent") + 1] == "careful"
+    assert _effect(_ask_rules(env, "careful"), "shell") == "deny"
+    assert json.loads(env["OPENCODE_CONFIG_CONTENT"])["model"] == "a/b"
+
+
+def test_action_mode_leaves_opencode_permissions_alone(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENCODE_CONFIG_CONTENT", raising=False)
+    engine = OpencodeEngine(cwd=tmp_path, mode=modes.ACTION)
+    assert "OPENCODE_CONFIG_CONTENT" not in engine._env()
+    assert "--standalone" not in engine.argv()
 
 
 # -- turns ---------------------------------------------------------------------
@@ -142,6 +221,7 @@ def test_a_turn_through_a_real_process(fake):
 
     (call,) = calls()
     assert call["argv"][:2] == ["run", "--format"]
+    assert "--standalone" in call["argv"]
     assert "<instructions>" in call["message"] and "STANDING RULES" in call["message"]
 
     session = Session.create(mode="ask", model="m/x", engine_name="opencode")

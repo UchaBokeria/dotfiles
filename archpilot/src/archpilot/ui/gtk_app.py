@@ -136,6 +136,14 @@ def copy_to_primary(text: str) -> None:
         _wl_copy(text, primary=True)
 
 
+def load_css(provider: Gtk.CssProvider, text: str) -> None:
+    """`load_from_data` is deprecated since GTK 4.12; older GTK lacks the other."""
+    if hasattr(provider, "load_from_string"):
+        provider.load_from_string(text)
+    else:
+        provider.load_from_data(text.encode())
+
+
 class ArchPilotWindow(Gtk.ApplicationWindow):
     #: Pango markup cannot read GTK CSS, so caret and selection colours are
     #: literals. Chosen to read on both light-ish and dark wallust palettes.
@@ -2013,10 +2021,10 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         return True
 
     def _run_cmdline(self, line: str) -> None:
-        # `:model` takes the active engine's names; Claude's and Codex's share
-        # none, so on Codex the daemon's list replaces the built-in one.
+        # `:model` takes the active engine's names. The engines share none, so
+        # off Claude the daemon's list replaces the built-in one.
         choices = (self.state.get("model_choices")
-                   if self.state.get("engine") == "codex" else None)
+                   if self.state.get("engine") in ("codex", "opencode") else None)
         intent = commands.parse(line, models=tuple(choices) if choices else None)
         if intent.failed:
             if intent.message:
@@ -2352,7 +2360,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
     def _restyle(self) -> bool:
         provider = Gtk.CssProvider()
         try:
-            provider.load_from_data(css().encode())
+            load_css(provider, css())
         except Exception:  # noqa: BLE001
             return False
         display = Gdk.Display.get_default()
@@ -2384,7 +2392,7 @@ class ArchPilotApp(Gtk.Application):
 
     def do_activate(self) -> None:
         provider = Gtk.CssProvider()
-        provider.load_from_data(css().encode())
+        load_css(provider, css())
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
