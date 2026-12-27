@@ -38,6 +38,7 @@ SETTINGS = STATE / "power.json"
 MONITOR = STATE / "monitor.lua"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
 WATCH_PID = RUN / "power-watch.pid"
+IDLE = RUN / "idle"                      # the furthest idle step reached, until input
 AUTOLOGIN = Path("/etc/sddm.conf.d/10-autologin.conf")
 REPO_WATCH = HOME / ".config/repo-watch/config.json"
 SUPPLIES = Path("/sys/class/power_supply")
@@ -344,17 +345,41 @@ def idle(step: str) -> None:
     elif step == "undim" and saved.exists():
         brightness(read(saved))
         saved.unlink(missing_ok=True)
-    elif (step == "lock-battery" and on_battery) or (step == "lock-charger" and not on_battery):
+    elif step == "active":
+        IDLE.unlink(missing_ok=True)
+    elif step == "lock-battery" and not on_battery:
+        # Too early on the charger, but watch() locks if the charger goes away.
+        write(IDLE, "lock")
+    elif step in ("lock-battery", "lock-charger"):
+        # The late step locks whatever the power state: locking twice is
+        # harmless, and a step skipped by a charger change is not.
         run("loginctl", "lock-session")
-    elif (step == "off-battery" and on_battery) or (step == "off-charger" and not on_battery):
+    elif (step == "off-battery" and on_battery) or step == "off-charger":
         # A lock screen left on all night is how an OLED panel burns in.
         hyprctl("dispatch", 'hl.dsp.dpms({ action = "off" })')
     elif step == "on":
         hyprctl("dispatch", 'hl.dsp.dpms({ action = "on" })')
-    elif step == "sleep" and on_battery:
+    elif step == "sleep":
+        write(IDLE, "sleep")
+        if not on_battery:
+            return
         # nvidia-uvm is open only in a program computing on the card: a local AI job.
         if not settings()["awake"] and not holders("-uvm"):
             run("systemctl", "suspend")
+
+
+def catch_up(on_battery_for: float) -> None:
+    """Apply the battery steps that passed while the charger was still in.
+
+    hypridle fires each timer once, so without this a laptop unplugged while
+    idle would stay unlocked, or awake until it is empty.
+    """
+    reached = read(IDLE)
+    if reached == "lock":
+        write(IDLE, "locked")
+        run("loginctl", "lock-session")
+    elif reached == "sleep" and on_battery_for >= 60:
+        idle("sleep")
 
 
 # ---- daemon ---------------------------------------------------------------
@@ -389,7 +414,7 @@ def watch() -> int:
     events = event_socket()
     sources = [monitor.stdout.fileno(), wake_read] + ([events] if events else [])
     plugged, warned, awake_since = supply_online(), set(), None
-    shown, in_tmux = None, ""
+    shown, in_tmux, unplugged = None, "", 0.0
     while True:
         # Only a process inside the session may hold the lid open, so the
         # inhibitor belongs to this daemon and not to the button that asks for it.
@@ -423,6 +448,9 @@ def watch() -> int:
             plugged, awake_since = now, None
             apply_screen()
             idle("keyboard-on")
+            unplugged = time.monotonic()
+        if not plugged:
+            catch_up(time.monotonic() - unplugged)
         bat = battery_info()
         if plugged:
             warned.clear()

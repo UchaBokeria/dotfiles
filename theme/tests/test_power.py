@@ -17,7 +17,7 @@ def power(tmp_path, monkeypatch):
     loader = importlib.machinery.SourceFileLoader("blackwall_power", str(SCRIPT))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader("blackwall_power", loader))
     loader.exec_module(module)
-    for name in ("SUPPLIES", "RUN", "STATE"):
+    for name in ("SUPPLIES", "RUN", "STATE", "IDLE"):
         monkeypatch.setattr(module, name, tmp_path / name)
     monkeypatch.setattr(module, "SETTINGS", tmp_path / "power.json")
     module.calls = []
@@ -62,7 +62,7 @@ def test_low_battery_changes_state(power, percent, state):
 
 @pytest.mark.parametrize("online,step,acts", [
     (0, "lock-battery", True), (1, "lock-battery", False),
-    (0, "lock-charger", False), (1, "lock-charger", True),
+    (0, "lock-charger", True), (1, "lock-charger", True),
     (0, "sleep", True), (1, "sleep", False),
     (0, "off-battery", True), (1, "off-battery", False),
 ])
@@ -79,6 +79,38 @@ def test_keep_awake_stops_sleep_but_not_the_lock(power):
     assert power.calls == []
     power.idle("lock-battery")
     assert power.calls == [("loginctl", "lock-session")]
+
+
+def test_unplugged_between_the_two_locks_still_locks(power):
+    laptop(power, online=1)
+    power.save(awake=True)
+    power.idle("lock-battery")
+    assert power.calls == []
+    laptop(power, online=0)
+    power.catch_up(0)
+    assert power.calls == [("loginctl", "lock-session")]
+    power.catch_up(5)
+    power.idle("lock-charger")
+    assert power.calls == [("loginctl", "lock-session")] * 2
+
+
+def test_unplugged_long_after_the_sleep_step_still_sleeps(power):
+    laptop(power, online=1)
+    power.idle("sleep")
+    laptop(power, online=0)
+    power.catch_up(10)
+    assert power.calls == []
+    power.catch_up(61)
+    assert power.calls == [("systemctl", "suspend")]
+
+
+def test_input_clears_the_skipped_steps(power):
+    laptop(power, online=1)
+    power.idle("lock-battery")
+    power.idle("active")
+    laptop(power, online=0)
+    power.catch_up(61)
+    assert power.calls == []
 
 
 def test_a_program_computing_on_the_card_stops_sleep(power, monkeypatch):
