@@ -1,0 +1,15 @@
+# Local AI on demand. Any program that talks to 127.0.0.1:11434 starts it; ten
+# quiet minutes later the whole process is gone, which is what lets the RTX
+# sleep: an idle ollama keeps the card open even with no model loaded.
+#
+#   systemctl --user start local-ai-keep.service   keep it on
+#   systemctl --user stop local-ai-keep.service local-ai.service    stop now
+[Unit]
+Description=Local AI, started by the first request
+ConditionPathExists=/usr/bin/ollama
+
+[Socket]
+ListenStream=127.0.0.1:11434
+
+[Install]
+WantedBy=sockets.target

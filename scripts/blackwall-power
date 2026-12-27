@@ -8,6 +8,7 @@
     blackwall-power refresh auto|60|120
     blackwall-power scale 1.25|1.5|2
     blackwall-power charge 80|100      100 is for the next charge only
+    blackwall-power ai demand|keep|stop
     blackwall-power awake|autologin|autopull toggle
     blackwall-power brightness [N]
     blackwall-power keyboard toggle
@@ -303,10 +304,19 @@ def tmux() -> str:
             f"{bat['percent']}%#[fg={raised},bg=default]\ue0b4 ")
 
 
+def ai() -> dict:
+    """The on-demand ollama from local-ai.socket. Asking systemd does not start it."""
+    if not Path("/usr/bin/ollama").exists():
+        return {"present": False, "policy": "", "running": False}
+    state = run("systemctl", "--user", "is-active", "local-ai-keep.service", "local-ai-backend.service").split()
+    keep, backend = (state + ["", ""])[:2]
+    return {"present": True, "policy": "keep" if keep == "active" else "demand", "running": backend == "active"}
+
+
 def status() -> dict:
     conf = settings()
     bat = battery_info()
-    return {"laptop": bat["present"], "battery": bat, "mode": mode(), "rtx": rtx(),
+    return {"laptop": bat["present"], "battery": bat, "mode": mode(), "rtx": rtx(), "ai": ai(),
             "scale": f"{float(conf['scale']):g}", "refresh": str(conf["refresh"]),
             "awake": bool(conf["awake"]), "autologin": AUTOLOGIN.exists(),
             "autopull": bool(load_json(REPO_WATCH).get("auto_pull"))}
@@ -531,6 +541,12 @@ def main(argv: list[str]) -> int:
                 os.kill(int(read(WATCH_PID)), signal.SIGUSR1)
             except (OSError, ValueError):
                 notify("Keep awake", "The power daemon is not running, so the lid still sleeps")
+        elif what == "ai" and arg in ("demand", "keep", "stop"):
+            if arg == "keep":
+                run("systemctl", "--user", "start", "local-ai-keep.service", timeout=40)
+            else:
+                units = ["local-ai-keep.service"] + (["local-ai.service"] if arg == "stop" else [])
+                run("systemctl", "--user", "stop", *units, timeout=20)
         elif what == "keyboard":
             keyboard("0" if keyboard() not in ("", "0") else "2")
         elif what == "autologin":

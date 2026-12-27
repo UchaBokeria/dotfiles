@@ -1,0 +1,10 @@
+[Unit]
+Description=Local AI, ollama
+StopWhenUnneeded=yes
+
+[Service]
+Environment=OLLAMA_HOST=127.0.0.1:11435
+ExecStart=/usr/bin/ollama serve
+# The first request waits here instead of failing while ollama starts.
+ExecStartPost=/usr/bin/timeout 30 /bin/bash -c 'until (exec 3<>/dev/tcp/127.0.0.1/11435) 2>/dev/null; do sleep 0.2; done'
+TimeoutStopSec=15

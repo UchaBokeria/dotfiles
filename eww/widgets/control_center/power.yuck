@@ -9,8 +9,8 @@
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
       label)))
 
-(defwidget power_row [label]
-  (box :class "power-row" :orientation "h" :space-evenly false :spacing 9
+(defwidget power_row [label ?visible]
+  (box :visible {visible ?: true} :class "power-row" :orientation "h" :space-evenly false :spacing 9
     (label :class "list-name" :text label :xalign 0 :hexpand true)
     (box :class "seg" :orientation "h" :space-evenly false :valign "center"
       (children))))
@@ -53,6 +53,11 @@
     (power_row :label "Charge to"
       (power_choice :value "80"  :label "80%"       :current {power.battery.limit} :command "charge")
       (power_choice :value "100" :label "100% once" :current {power.battery.limit} :command "charge"))
+
+    (power_row :label "Local AI${power.ai.running ? ", running" : ""}" :visible {power.ai.present}
+      (power_choice :value "demand" :label "on demand" :current {power.ai.policy} :command "ai")
+      (power_choice :value "keep"   :label "keep on"   :current {power.ai.policy} :command "ai")
+      (power_choice :value "stop"   :label "stop now"  :current "" :command "ai"))
 
     (box :orientation "h" :space-evenly true :spacing 6
       (shortcut :icon "󰅶" :label "keep awake" :active {power.awake}
