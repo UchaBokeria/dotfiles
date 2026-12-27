@@ -286,6 +286,9 @@ class Daemon:
                     elif event.kind == "message" and event.text:
                         chunks = [event.text]
                         session.activity = ""       # it is writing, not working
+                    elif event.kind == "reset":
+                        chunks = []
+                        session.answer = session.activity = ""
                     elif event.kind == "rate_limit":
                         session.record_limits(event.raw or {})
                     elif event.kind == "error":

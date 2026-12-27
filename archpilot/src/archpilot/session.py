@@ -248,13 +248,15 @@ class Session:
         a subscription: a session quietly approaching its window is the thing
         that makes later turns expensive.
         """
-        usage = result.get("usage") or {}
+        usage = result.get("context_usage") or result.get("usage") or {}
         used = sum(int(usage.get(key) or 0) for key in (
             "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
         if used:
             self.context_used = used
 
-        for entry in (result.get("modelUsage") or {}).values():
+        models = result.get("modelUsage") or {}
+        own = models.get(result.get("context_model"))
+        for entry in ([own] if own else models.values()):
             if window := entry.get("contextWindow"):
                 self.context_total = int(window)
                 break

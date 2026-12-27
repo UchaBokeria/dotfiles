@@ -10,7 +10,9 @@ Event shapes below were observed from a real run, not assumed:
   assistant         - a complete assistant message
   rate_limit_event  - subscription rate-limit status (surfaced in the widget)
   (an assistant message carrying tool_use also yields a `tool` event)
-  result            - the turn is over
+  result            - the turn is over. One with origin.kind
+                      "task-notification" ends a turn the CLI ran on its own
+                      when a background task finished (seen on 2.1.358).
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from typing import AsyncIterator
 
 @dataclass(frozen=True)
 class EngineEvent:
-    kind: str           # delta | message | tool | result | rate_limit | system | error
+    kind: str           # delta | message | tool | result | rate_limit | system | error | reset
     text: str = ""
     raw: dict | None = None
 
@@ -133,6 +135,9 @@ class ClaudeCodeEngine:
         # run_turn's except tuple, skipping the push/broadcast tail.
         proc = self._proc
         stdout = self._proc.stdout
+        # The latest main-thread request, which is what fills the context
+        # window. result.usage adds up every request of the turn instead.
+        context: dict = {}
         while True:
             try:
                 line = await stdout.readline()
@@ -147,8 +152,8 @@ class ClaudeCodeEngine:
             if not line:
                 # stdout closed. If the child died, say why - an unexplained
                 # empty answer is the symptom users report as "it just broke".
-                await asyncio.sleep(0)          # let the stderr drain catch up
-                code = proc.returncode
+                code = await self._exit_code(proc)
+                await self._settle_stderr()
                 if code not in (0, None):
                     yield EngineEvent(
                         "error",
@@ -169,7 +174,11 @@ class ClaudeCodeEngine:
                 if text := delta.get("text"):
                     yield EngineEvent("delta", text, event)
             elif kind == "assistant":
-                blocks = (event.get("message") or {}).get("content", [])
+                message = event.get("message") or {}
+                if message.get("usage") and not event.get("parent_tool_use_id"):
+                    context = {"context_usage": message["usage"],
+                               "context_model": message.get("model")}
+                blocks = message.get("content", [])
                 text = "".join(block.get("text", "") for block in blocks
                                if block.get("type") == "text")
                 # A message that calls a tool is what the widget needs to name
@@ -181,9 +190,32 @@ class ClaudeCodeEngine:
             elif kind == "rate_limit_event":
                 yield EngineEvent("rate_limit", "", event)
             elif kind == "result":
-                yield EngineEvent("result", event.get("result") or "", event)
+                if (event.get("origin") or {}).get("kind") == "task-notification":
+                    # Left in the pipe from before this prompt: not its answer.
+                    context = {}
+                    yield EngineEvent("reset", "", event)
+                    continue
+                yield EngineEvent("result", event.get("result") or "",
+                                  {**event, **context})
             elif kind == "system":
                 yield EngineEvent("system", "", event)
+
+    async def _settle_stderr(self) -> None:
+        """Let the stderr reader catch the last lines of a child that just
+        exited - the reason for a crash is always in them."""
+        task = self._stderr_task
+        if task is not None and not task.done():
+            await asyncio.wait({task}, timeout=0.5)
+
+    @staticmethod
+    async def _exit_code(proc) -> int | None:
+        """stdout closes a moment before the exit status is collected."""
+        if proc.returncode is not None or not hasattr(proc, "wait"):
+            return proc.returncode
+        try:
+            return await asyncio.wait_for(proc.wait(), timeout=2)
+        except (asyncio.TimeoutError, ProcessLookupError):
+            return proc.returncode
 
     async def cancel(self) -> None:
         """Stop a turn NOW.

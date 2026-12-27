@@ -1,0 +1,78 @@
+"""Behaviour of Claude Code 2.1.358, recorded from small live runs."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+import time
+
+
+from archpilot.engine.claude_code import ClaudeCodeEngine
+from archpilot.session import Session
+
+from test_engine import drain, engine_with, line
+
+
+def make(**kw):
+    return Session.create(mode=kw.pop("mode", "ask"), model="haiku", **kw)
+
+
+# -- a finished background task answers on its own ------------------------------
+
+def test_a_background_task_report_does_not_answer_the_next_prompt():
+    """The CLI runs a turn of its own when a background task ends. Nobody is
+    reading then, so it is first in the pipe at the next prompt."""
+    events = drain(engine_with([
+        line({"type": "assistant", "message": {"content": [
+            {"type": "text", "text": "The background command finished."}]}}),
+        line({"type": "result", "result": "The background command finished.",
+              "origin": {"kind": "task-notification"}}),
+        line({"type": "result", "result": "banana"}),
+    ]))
+    assert [e.text for e in events if e.kind == "result"][0] == "banana"
+    kinds = [e.kind for e in events]
+    assert kinds.index("reset") > kinds.index("message"), "stale text is withdrawn"
+
+
+# -- a child that dies must say why ---------------------------------------------
+
+def test_a_child_that_exits_early_is_reported(tmp_path):
+    script = ("import os,sys,time; os.close(1); time.sleep(0.2);"
+              "print('Error: boom', file=sys.stderr); sys.exit(1)")
+
+    async def go():
+        engine = ClaudeCodeEngine([sys.executable, "-c", script], tmp_path)
+        await engine.start()
+        try:
+            return [e async for e in engine.events()]
+        finally:
+            await engine.stop()
+
+    events = asyncio.run(go())
+    assert [(e.kind, e.text) for e in events] == [("error", "Error: boom")]
+
+
+# -- context meter --------------------------------------------------------------
+
+def _assistant(cache_read, parent=None, model="claude-haiku-5-5"):
+    return line({"type": "assistant", "parent_tool_use_id": parent, "message": {
+        "model": model, "content": [{"type": "text", "text": "x"}],
+        "usage": {"input_tokens": 2, "cache_creation_input_tokens": 100,
+                  "cache_read_input_tokens": cache_read}}})
+
+
+def test_context_is_the_last_request_not_the_sum_of_the_turn():
+    """result.usage adds up every API call of the turn."""
+    events = drain(engine_with([
+        _assistant(11000),
+        _assistant(18000),
+        _assistant(500000, parent="toolu_1", model="claude-sonnet-5-6"),
+        line({"type": "result", "result": "ok",
+              "usage": {"input_tokens": 4, "cache_read_input_tokens": 29000},
+              "modelUsage": {"claude-sonnet-5-6": {"contextWindow": 200000},
+                             "claude-haiku-5-5": {"contextWindow": 1000000}}}),
+    ]))
+    session = make()
+    session.record_usage(events[-1].raw)
+    assert session.context_used == 18102
+    assert session.context_total == 1000000, "the window of the model answering"
