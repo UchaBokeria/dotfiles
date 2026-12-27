@@ -272,22 +272,15 @@ start_script watch "blackwall-watch --daemon" "$BW/scripts/blackwall-watch" --da
 # flipped, including from swaync's own switch.
 start_script quiet-dnd "blackwall-quiet dnd-watch" "$BW/scripts/blackwall-quiet" dnd-watch
 
-# blackwall-clip --daemon starts two `wl-paste --watch` processes and exits,
-# so there is no pid of its own to watch - and running it again kills the
-# watchers it finds before starting new ones, which would lose a clipboard
-# entry on every reload. The watchers themselves are the liveness test.
-# `pgrep -xc` prints 0 AND exits 1 when it finds nothing, so `|| echo 0` used to
-# append a second zero: the test saw "0\n0", died with an arithmetic error, and
-# the watchers were never started - while the status line still said "up".
-# Counting lines gives one number whatever happens.
-if [[ "$(pgrep -x wl-paste 2>/dev/null | wc -l)" -lt 2 ]]; then
-    ((status_only)) && say "clip watchers DOWN" || {
-        "$BW/scripts/blackwall-clip" --daemon >/dev/null 2>&1 9>&-
-        say "started clip watchers"
-    }
-else
-    ((status_only)) && say "clip watchers up"
-fi
+# Clipboard: history for text and for images, and a keeper that holds a copy
+# after the window it came from has closed. Each is watched on its own, so one
+# that dies comes back without touching the others.
+start_script clip-text "wl-paste --type text --watch" "$BW/scripts/blackwall-clip" --watch text
+start_script clip-image "wl-paste --type image --watch" "$BW/scripts/blackwall-clip" --watch image
+command -v wl-clip-persist >/dev/null &&
+    start_script clip-keep "wl-clip-persist --clipboard" \
+        wl-clip-persist --clipboard regular --reconnect-tries 5
+
 # Laptop only: power, screen, idle and lid. Both are pointless without a battery.
 if grep -qs Battery /sys/class/power_supply/BAT*/type; then
     start_script power "blackwall-power watch" "$BW/scripts/blackwall-power" watch

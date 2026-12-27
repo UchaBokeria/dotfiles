@@ -4,7 +4,11 @@
 #   blackwall-clip            pick an entry and copy it back
 #   blackwall-clip --delete   pick an entry and remove it from history
 #   blackwall-clip --wipe     clear the whole history
-#   blackwall-clip --daemon   start the cliphist watchers (called from exec.conf)
+#   blackwall-clip --watch text|image    keep history (started by blackwall-autostart)
+#   blackwall-clip --store               one entry from stdin, called by the watchers
+#
+# Keeping a copy after its window closes is wl-clip-persist's job: on Wayland the
+# clipboard belongs to the program that copied, and goes with it.
 #
 # There were two clipboard managers half-wired here: `wl-clipboard-history`,
 # bound to SUPER+SHIFT+V and never installed, and `cliphist`, installed and
@@ -18,13 +22,28 @@ have() { command -v "$1" >/dev/null 2>&1; }
 have cliphist || { notify-send -u critical "clipboard" "cliphist is not installed"; exit 1; }
 
 case "${1:-pick}" in
-    --daemon)
-        # Two watchers: text and images. cliphist stores both, but wl-paste
-        # needs a separate watch per mime class or images never reach it.
-        pkill -x wl-paste 2>/dev/null
-        wl-paste --type text  --watch cliphist store >/dev/null 2>&1 &
-        wl-paste --type image --watch cliphist store >/dev/null 2>&1 &
-        exit 0
+    --watch)
+        # Text and images. cliphist stores both, but wl-paste needs a separate
+        # watch per mime class or images never reach it.
+        [[ "${2:-}" == text || "${2:-}" == image ]] || { echo "watch text or image" >&2; exit 1; }
+        exec wl-paste --type "$2" --watch "$0" --store
+        ;;
+    --store)
+        # wl-paste says when a password manager marked the copy as secret.
+        [[ "${CLIPBOARD_STATE:-}" == sensitive ]] && exit 0
+        # cliphist drops anything over 5 MB without a word, which a screenshot of
+        # a large screen easily is. Such a picture is kept as lossless WebP.
+        file="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/clip.XXXXXX")" || exit 1
+        trap 'rm -f "$file" "$file.webp"' EXIT
+        cat > "$file"
+        if (($(stat -c %s "$file") > 5000000)) && [[ "$(file -b --mime-type "$file")" == image/* ]]; then
+            magick "$file" -define webp:lossless=true "$file.webp" 2>/dev/null
+            (($(stat -c %s "$file.webp" 2>/dev/null || echo 9999999) > 5000000)) &&
+                magick "$file" -quality 92 "$file.webp" 2>/dev/null
+            [[ -s "$file.webp" ]] && mv "$file.webp" "$file"
+        fi
+        cliphist store < "$file"
+        exit
         ;;
     --wipe)
         cliphist wipe && notify-send "clipboard" "history cleared"
@@ -48,4 +67,12 @@ chosen="$(cliphist list | "$LAUNCH" compact -dmenu -p "clipboard")" || exit 0
 # which is why the selection is piped straight back rather than re-quoted.
 # The wl-copy redirect matters: it stays resident to serve the clipboard, and
 # without it this script never returns.
-printf '%s\n' "$chosen" | cliphist decode | wl-copy >/dev/null 2>&1
+file="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/clip.XXXXXX")" || exit 1
+trap 'rm -f "$file"' EXIT
+printf '%s\n' "$chosen" | cliphist decode > "$file"
+if [[ "$(file -b --mime-type "$file")" == image/webp ]]; then
+    # See --store: programs that take a picture expect PNG.
+    magick "$file" png:- | wl-copy --type image/png >/dev/null 2>&1
+else
+    wl-copy < "$file" >/dev/null 2>&1
+fi

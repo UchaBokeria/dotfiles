@@ -110,9 +110,10 @@ what used to destroy the image.
 |---|---|
 | `SUPER+ALT+V` | clipboard history — pick an entry to copy it back |
 
-Backed by `cliphist`, recording text **and** images. The two watchers are
-started by `blackwall-autostart`; without them history stays empty, which is
-how it sat until 2026-08-25.
+Backed by `cliphist`, recording text **and** images, large screenshots too. What
+you copied stays after its window is closed (`wl-clip-persist`). Copies that a
+password manager marks as secret are not kept in the history. All three helpers
+are started by `blackwall-autostart`.
 
 ```
 blackwall-clip            # the picker
