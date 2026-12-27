@@ -490,6 +490,7 @@ class Menu(Gtk.Window):
         self.folder = Path(os.path.expanduser(asked.get("folder") or "~"))
         self.columns, self.art, width, height = LAYOUTS[self.layout]
         self.born = time.monotonic()
+        self.cells = set()                  # the lines GTK has on the screen
         self.round = 0
         self.items: list[Item] = []
         self.flat: list[Item] = []          # what is shown, in order
@@ -667,19 +668,28 @@ class Menu(Gtk.Window):
         spot = Gdk.Rectangle()
         spot.x, spot.y, spot.width, spot.height = int(box.get_x()), int(box.get_y()), int(box.get_width()), int(box.get_height())
         if x is not None:
-            # Beside the pointer, not under it, and deaf for a moment: a two-finger tap
-            # often ends in a second, plain one, and that opened the program.
+            # Beside the pointer, not under it: a two-finger tap often ends in a second,
+            # plain one, and that opened the program. Where the edge of the screen pushes
+            # the menu under the pointer it is deaf until the pointer moves. Not longer:
+            # on a touchpad the finger is on "Hide" and taps within a third of a second.
             spot.x, spot.y, spot.width, spot.height = spot.x + int(x) + 14, spot.y + int(y), 1, 8
             pop.set_halign(Gtk.Align.START)
             inside.set_can_target(False)
             GLib.timeout_add(350, lambda: inside.set_can_target(True))
+            moved = Gtk.EventControllerMotion(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+            moved.connect("enter", lambda c, mx, my: setattr(pop, "came", (mx, my)))
+            moved.connect("motion", lambda c, mx, my: abs(mx - pop.came[0]) + abs(my - pop.came[1]) > 4 and inside.set_can_target(True))
+            pop.came = (-99, -99)
+            pop.add_controller(moved)
         pop.set_pointing_to(spot)
         began = GLib.get_monotonic_time()
 
         def closed(p: Gtk.Popover) -> None:
             self.shut_at = GLib.get_monotonic_time()
             if x is not None and GLib.get_monotonic_time() - began < 350_000 and p is self.pop:
-                GLib.idle_add(lambda: p is self.pop and p.popup() and False)        # the tap's second click: not meant
+                # The tap's second click was not meant. Its button is still down, and
+                # the screen gives no new menu the pointer before it is up again.
+                GLib.timeout_add(140, lambda: p is self.pop and p.popup() and False)
             else:
                 GLib.idle_add(lambda: self.shut_popup(p) and False)
         pop.connect("closed", closed)
@@ -750,7 +760,7 @@ class Menu(Gtk.Window):
             shelf.hide(item.key, not shelf.is_hidden(item.key))
             pop.popdown()
             self.show_tools()
-            self.narrow()
+            self.narrow(keep=True)
 
         def close(which: list[str], sure: bool = False) -> None:
             if len(which) > 1 and not sure:
@@ -843,7 +853,7 @@ class Menu(Gtk.Window):
             button.connect("clicked", lambda _b, s=step: self.enter(s))
             self.path.append(button)
 
-    def narrow(self) -> None:
+    def narrow(self, keep: bool = False) -> None:
         text = self.find.get_text().strip().lower()
         asked = text.split()
         shelf = self.shelf if self.dmenu or self.tab == "apps" else None
@@ -858,11 +868,11 @@ class Menu(Gtk.Window):
                 self.suite = ""
             self.suite_trail()
             if not asked:
-                self.show_items([("", shelf.ordered(suites[self.suite]))] if self.suite else shelf.sections(all_items))
+                self.show_items([("", shelf.ordered(suites[self.suite]))] if self.suite else shelf.sections(all_items), keep)
                 self.round += 1
                 return
         if not asked:
-            self.show_items(shelf.sections(self.items) if shelf else [("", self.items)])
+            self.show_items(shelf.sections(self.items) if shelf else [("", self.items)], keep)
             self.round += 1
             return
         shown = [i for i in self.items if fits(i, asked)]
@@ -874,7 +884,7 @@ class Menu(Gtk.Window):
             command = self.find.get_text().strip()
             if shutil.which(asked[0]):
                 shown = [Item(command, "Run this command", Gio.ThemedIcon.new("utilities-terminal"), lambda: launch(command))]
-        self.show_items([("", shown)])
+        self.show_items([("", shown)], keep)
         self.round += 1
     def narrow_files(self, text: str, asked: list[str]) -> None:
         """`..` stays the first row; what is selected is the first real one."""
@@ -916,15 +926,36 @@ class Menu(Gtk.Window):
                 self.spot += [(len(rows), n) for n in range(len(part))]
                 rows.append(Row(part, len(self.flat)))
                 self.flat += part
+        if keep:
+            self.replace_rows(rows, at)
+            return
         # GTK prepares 200 rows at once. The first screen comes alone, so it is there sooner.
         now = 40 if self.columns == 1 else 8
         self.store.splice(0, self.store.get_n_items(), rows[:now])
         self.more = rows[now:]
         if self.more:
             self.later = GLib.timeout_add(260 if time.monotonic() - self.born < 0.5 else 30, self.rest)
-        self.choose(max(0, min(self.at if keep else at, len(self.flat) - 1)))
-        if not keep:
-            self.scroller.get_vadjustment().set_value(0)
+        self.choose(max(0, min(at, len(self.flat) - 1)))
+        self.scroller.get_vadjustment().set_value(0)
+        self.pages.set_visible_child_name("list" if self.flat else "none")
+
+    def replace_rows(self, rows: list[Row], _at: int = 0) -> None:
+        """The same list with something gone or added, under a page that does not move.
+
+        New rows for all would make GTK look for its place again, and it ended up
+        further down. So every row stays and gets its new contents; only the
+        difference in number is added or taken away at the end."""
+        self.more = []
+        many = self.store.get_n_items()
+        for n, new in enumerate(rows[:many]):
+            old = self.store.get_item(n)
+            old.items, old.first, old.title, old.top = new.items, new.first, new.title, new.top
+        if len(rows) != many:
+            self.store.splice(min(many, len(rows)), max(0, many - len(rows)), rows[many:])
+        self.tiles.clear()
+        for cell in list(self.cells):
+            self.bind(None, cell)
+        self.choose(max(0, min(self.at, len(self.flat) - 1)))
         self.pages.set_visible_child_name("list" if self.flat else "none")
 
     def setup(self, _maker, cell) -> None:
@@ -966,6 +997,7 @@ class Menu(Gtk.Window):
 
     def bind(self, _maker, cell) -> None:
         row, box = cell.get_item(), cell.get_child()
+        self.cells.add(cell)
         box.head.set_visible(bool(row.title))
         box.head.set_text(row.title)
         (box.head.add_css_class if row.top else box.head.remove_css_class)("first")
@@ -1008,6 +1040,7 @@ class Menu(Gtk.Window):
             box.add_css_class(f"late{min(13, self.spot[box.index][0] * 2 + column)}")
 
     def unbind(self, _maker, cell) -> None:
+        self.cells.discard(cell)
         for tile in cell.get_child().tiles:
             if self.tiles.get(tile.index) is tile:
                 del self.tiles[tile.index]

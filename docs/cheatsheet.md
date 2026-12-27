@@ -192,6 +192,11 @@ apply to `.ws` that applied to `button`.
 
 ---
 
+**Right click** opens the place where a thing is set: the speaker, Wi-Fi, the battery,
+the graphics chip and the recording sign open their card in Settings, the player opens
+the volume of each app, "Shortcuts off" the list of shortcuts, the clock Reminders. On
+the Arch logo it is the app menu, the same as `SUPER+R`. The power mode is Fn+F5.
+
 ## tmux
 
 Prefix **C-a**. `C-b` on its own toggles the status bar.
