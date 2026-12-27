@@ -6,8 +6,31 @@
 			"group/clock",
 			"group/audio",
 			"network",
+			"custom/gpu",
+			"custom/battery",
 			"custom/control-center"
 		]
+	},
+
+	// Both hide themselves on a machine without a battery. The daemon sends
+	// signal 9 the moment the charger or the percentage changes; the interval
+	// only covers the case where it is not running.
+	"custom/battery": {
+		"exec-if": "grep -qs Battery /sys/class/power_supply/BAT*/type",
+		"exec": "~/.config/.dotfiles/blackwall/scripts/blackwall-power bar",
+		"return-type": "json",
+		"interval": 60,
+		"signal": 9,
+		"on-click": "~/.config/eww/scripts/toggle control_center",
+		"on-click-right": "~/.config/.dotfiles/blackwall/scripts/blackwall-power mode next"
+	},
+
+	"custom/gpu": {
+		"exec-if": "grep -qs Battery /sys/class/power_supply/BAT*/type",
+		"exec": "~/.config/.dotfiles/blackwall/scripts/blackwall-power gpu",
+		"return-type": "json",
+		"interval": 15,
+		"signal": 9
 	},
 
 	"custom/mpris-prev": {

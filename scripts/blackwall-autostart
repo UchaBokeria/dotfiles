@@ -277,6 +277,11 @@ if [[ "$(pgrep -x wl-paste 2>/dev/null | wc -l)" -lt 2 ]]; then
 else
     ((status_only)) && say "clip watchers up"
 fi
+# Laptop only: power, screen, idle and lid. Both are pointless without a battery.
+if grep -qs Battery /sys/class/power_supply/BAT*/type; then
+    start_script power "blackwall-power watch" "$BW/scripts/blackwall-power" watch
+    command -v hypridle >/dev/null && start_binary hypridle hypridle
+fi
 start_script barws blackwall-bar-workspaces "$BW/scripts/blackwall-bar-workspaces" listen
 
 # ---- the glass plugin, after a system update --------------------------------

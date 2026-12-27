@@ -143,13 +143,15 @@ hl.bind(SUPER .. " + D",         run("swaync-client -t -sw"))
 
 -- Media keys talk to wpctl directly rather than through blackwall-audio: a
 -- volume key should not pay for a python start-up.
+-- A hybrid laptop has two backlights and only the other card's drives the panel.
+local panel = "brightnessctl -e4 -n2 -d \"$(ls /sys/class/backlight | grep -v nvidia | head -n1)\""
 local media = {
     { "XF86AudioRaiseVolume",  "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+" },
     { "XF86AudioLowerVolume",  "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" },
     { "XF86AudioMute",         "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" },
     { "XF86AudioMicMute",      "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle" },
-    { "XF86MonBrightnessUp",   "brightnessctl -e4 -n2 set 5%+" },
-    { "XF86MonBrightnessDown", "brightnessctl -e4 -n2 set 5%-" },
+    { "XF86MonBrightnessUp",   panel .. " set 5%+" },
+    { "XF86MonBrightnessDown", panel .. " set 5%-" },
 }
 for _, m in ipairs(media) do
     hl.bind(m[1], run(m[2]), { repeating = true, locked = true })

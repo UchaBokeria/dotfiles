@@ -1,0 +1,521 @@
+#!/usr/bin/env python3
+"""Battery, power modes, screen and RTX on a laptop. Silent on a desktop.
+
+    blackwall-power status             everything, as JSON (the control center)
+    blackwall-power bar | gpu          one waybar module each
+    blackwall-power tmux               battery for tmux, only while the bar is hidden
+    blackwall-power mode quiet|balanced|turbo|next
+    blackwall-power refresh auto|60|120
+    blackwall-power scale 1.25|1.5|2
+    blackwall-power charge 80|100      100 is for the next charge only
+    blackwall-power awake|autologin|autopull toggle
+    blackwall-power brightness [N]
+    blackwall-power keyboard toggle
+    blackwall-power idle STEP          called by hypridle
+    blackwall-power watch              the daemon behind all of the above
+
+The RTX state is read from sysfs on purpose. nvidia-smi wakes the card, so a
+widget that polls it is the thing that drains the battery.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import select
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+BW = Path(__file__).resolve().parent.parent
+STATE = HOME / ".local/state/blackwall"
+SETTINGS = STATE / "power.json"
+MONITOR = STATE / "monitor.lua"
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
+WATCH_PID = RUN / "power-watch.pid"
+AUTOLOGIN = Path("/etc/sddm.conf.d/10-autologin.conf")
+REPO_WATCH = HOME / ".config/repo-watch/config.json"
+SUPPLIES = Path("/sys/class/power_supply")
+
+DEFAULTS = {"scale": 1.5, "refresh": "auto", "awake": False}
+SCALES = (1.25, 1.5, 2.0)
+MODES = {"quiet": "Quiet", "balanced": "Balanced", "turbo": "Performance"}
+PLATFORM = {"quiet": "quiet", "low-power": "quiet", "balanced": "balanced", "performance": "turbo"}
+LEVELS = "󰁺󰁻󰁼󰁽󰁾󰁿󰂀󰂁󰂂󰁹"
+CHARGING = "󰢜󰂆󰂇󰂈󰢝󰂉󰢞󰂊󰂋󰂅"
+
+
+def read(path: Path, default: str = "") -> str:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return default
+
+
+def run(*cmd: str, timeout: float = 5) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def load_json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def settings() -> dict:
+    return DEFAULTS | load_json(SETTINGS)
+
+
+def save(**changes) -> None:
+    write(SETTINGS, json.dumps(settings() | changes, indent=2) + "\n")
+
+
+# ---- battery --------------------------------------------------------------
+
+def battery() -> Path | None:
+    """The laptop's own battery. A wireless mouse reports one too, scope Device."""
+    for supply in sorted(SUPPLIES.glob("*")):
+        if read(supply / "type") == "Battery" and read(supply / "scope") != "Device":
+            return supply
+    return None
+
+
+def supply_online() -> str:
+    """"" on battery, else "charger" or "usb-c"."""
+    kinds = {read(s / "type"): s for s in SUPPLIES.glob("*") if read(s / "online") == "1"}
+    if not kinds:
+        return ""
+    # The barrel charger is the only one that reports Mains by itself; on USB-C
+    # the firmware raises both.
+    return "usb-c" if "USB" in kinds else "charger"
+
+
+def battery_info() -> dict:
+    bat = battery()
+    if bat is None:
+        return {"present": False}
+    num = lambda name: float(read(bat / name, "0") or 0)
+    percent = int(num("capacity"))
+    status = read(bat / "status")
+    volts = num("voltage_now") / 1e6
+    if (bat / "energy_now").exists():
+        now, full, watts = num("energy_now") / 1e6, num("energy_full") / 1e6, num("power_now") / 1e6
+        design = num("energy_full_design") / 1e6
+    else:
+        now, full = num("charge_now") / 1e6 * volts, num("charge_full") / 1e6 * volts
+        design, watts = num("charge_full_design") / 1e6 * volts, num("current_now") / 1e6 * volts
+    watts = abs(watts)
+    limit = int(num("charge_control_end_threshold") or 100)
+    left = ""
+    if watts > 0.5 and status in ("Discharging", "Charging"):
+        target = full * limit / 100
+        hours = now / watts if status == "Discharging" else max(0, target - now) / watts
+        left = f"{int(hours)}h {int(hours % 1 * 60):02d}m"
+    plugged = supply_online()
+    charging = status == "Charging"
+    state = ("charging" if charging else "plugged" if plugged
+             else "critical" if percent <= 10 else "low" if percent <= 20 else "battery")
+    step = min(9, percent // 10)
+    return {"present": True, "percent": percent, "status": status, "state": state,
+            "icon": (CHARGING if charging or plugged else LEVELS)[step],
+            "watts": round(watts, 1), "left": left, "limit": limit, "plugged": plugged,
+            "health": round(full / design * 100) if design else 0}
+
+
+# ---- RTX ------------------------------------------------------------------
+
+def rtx() -> dict:
+    for dev in Path("/sys/bus/pci/devices").glob("*"):
+        if read(dev / "vendor") == "0x10de" and read(dev / "class").startswith("0x03"):
+            break
+    else:
+        return {"present": False, "awake": False, "holders": []}
+    awake = read(dev / "power/runtime_status") == "active"
+    return {"present": True, "awake": awake, "holders": holders() if awake else []}
+
+
+def holders(nodes: str = r"\d+|-uvm") -> list[str]:
+    """Programs with the card open. Reads /proc only, which never wakes it."""
+    found = set()
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            for fd in (proc / "fd").iterdir():
+                target = os.readlink(fd)
+                if re.fullmatch(rf"/dev/nvidia({nodes})", target):
+                    found.add(read(proc / "comm"))
+                    break
+        except OSError:
+            continue
+    return sorted(found - {""})
+
+
+# ---- screen ---------------------------------------------------------------
+
+def hyprctl(*args: str) -> str:
+    """tmux keeps the environment of the session it was started in, so the
+    signature is looked up rather than trusted."""
+    env = dict(os.environ)
+    base = Path(env.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "hypr"
+    if not (base / env.get("HYPRLAND_INSTANCE_SIGNATURE", "-")).is_dir():
+        live = sorted((p for p in base.glob("*") if (p / ".socket.sock").exists()),
+                      key=lambda p: p.stat().st_mtime)
+        if not live:
+            return ""
+        env["HYPRLAND_INSTANCE_SIGNATURE"] = live[-1].name
+    try:
+        return subprocess.run(["hyprctl", *args], capture_output=True, text=True,
+                              timeout=3, env=env).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def panel() -> dict | None:
+    try:
+        monitors = json.loads(hyprctl("monitors", "all", "-j"))
+    except ValueError:
+        return None
+    return next((m for m in monitors if m["name"].startswith("eDP")), None)
+
+
+def apply_screen() -> None:
+    """Set the built-in panel, and leave the same line for the next reload."""
+    screen = panel()
+    if screen is None:
+        return
+    conf = settings()
+    rates = {}
+    size = f"{screen['width']}x{screen['height']}"
+    for mode in screen.get("availableModes", []):
+        m = re.fullmatch(rf"{size}@([\d.]+)Hz", mode)
+        if m:
+            rates[round(float(m[1]))] = m[1]
+    if not rates:
+        return
+    want = conf["refresh"]
+    if want == "auto":
+        want = 120 if supply_online() else 60
+    rate = rates[min(rates, key=lambda r: abs(r - int(want)))]
+    line = (f'hl.monitor({{ output = "{screen["name"]}", mode = "{size}@{rate}", '
+            f'position = "auto", scale = {float(conf["scale"]):g} }})')
+    if read(MONITOR) != line:
+        write(MONITOR, line + "\n")
+    if abs(screen["refreshRate"] - float(rate)) > 0.5 or abs(screen["scale"] - conf["scale"]) > 0.01:
+        hyprctl("eval", line)
+
+
+def backlight() -> str:
+    """The panel's own backlight. The NVIDIA one exists but drives nothing here."""
+    names = [p.name for p in Path("/sys/class/backlight").glob("*")]
+    return next((n for n in sorted(names) if not n.startswith("nvidia")), names[0] if names else "")
+
+
+def brightness(value: str | None = None) -> int:
+    dev = backlight()
+    if not dev:
+        return -1
+    if value is not None:
+        run("brightnessctl", "-q", "-e4", "-d", dev, "set", f"{max(1, min(100, int(float(value))))}%")
+    m = re.search(r",(\d+)%,", run("brightnessctl", "-m", "-e4", "-d", dev))
+    return int(m[1]) if m else -1
+
+
+# ---- keyboard light -------------------------------------------------------
+
+def keyboard(level: str | None = None) -> str:
+    led = "asus::kbd_backlight"
+    now = read(Path("/sys/class/leds") / led / "brightness")
+    if level is not None and now:
+        run("brightnessctl", "-q", "-d", led, "set", level)
+    return now
+
+
+# ---- the surfaces ---------------------------------------------------------
+
+def mode() -> str:
+    return PLATFORM.get(read(Path("/sys/firmware/acpi/platform_profile")), "balanced")
+
+
+def tooltip(bat: dict, card: dict) -> str:
+    source = {"": "on battery", "charger": "on the charger", "usb-c": "on USB-C"}[bat["plugged"]]
+    lines = [f"{bat['percent']}%, {source}"]
+    if bat["left"]:
+        lines.append(f"{bat['left']} {'to ' + str(bat['limit']) + '%' if bat['status'] == 'Charging' else 'left'}")
+    if bat["watts"]:
+        lines.append(f"{bat['watts']} W")
+    lines.append(f"mode: {mode()}")
+    if card["present"]:
+        lines.append("RTX: " + (("awake" + (f", {', '.join(card['holders'])}" if card["holders"] else ""))
+                                if card["awake"] else "asleep"))
+    return "\n".join(lines)
+
+
+def bar() -> dict:
+    bat = battery_info()
+    if not bat["present"]:
+        return {"text": "", "class": "absent"}
+    return {"text": f"<span font_family='Symbols Nerd Font' size='large'>{bat['icon']}</span> {bat['percent']}%",
+            "tooltip": tooltip(bat, rtx()), "class": bat["state"], "percentage": bat["percent"]}
+
+
+def gpu_bar() -> dict:
+    card = rtx()
+    if not (battery() and card["awake"]):
+        return {"text": "", "class": "asleep"}
+    who = ", ".join(card["holders"]) or "nothing visible"
+    return {"text": "󰢮", "tooltip": f"RTX awake, used by: {who}",
+            "class": "charger" if supply_online() else "drain"}
+
+
+def tmux() -> str:
+    """Only while the window covers the bar: otherwise it would show twice."""
+    bat = battery_info()
+    if not bat["present"]:
+        return ""
+    try:
+        window = json.loads(hyprctl("activewindow", "-j"))
+    except ValueError:
+        return ""
+    if window.get("class") != "kitty" or int(window.get("fullscreen", 0)) < 2:
+        return ""
+    colour = {"critical": "@bw_bad", "low": "@bw_warn", "charging": "@bw_good",
+              "plugged": "@bw_good"}.get(bat["state"], "@bw_muted")
+    value = run("tmux", "show", "-gqv", colour, timeout=1).strip() or "default"
+    raised = run("tmux", "show", "-gqv", "@bw_raised", timeout=1).strip() or "default"
+    return (f"#[fg={raised},bg=default]\ue0b6#[fg={value},bg={raised}]{bat['icon']} "
+            f"{bat['percent']}%#[fg={raised},bg=default]\ue0b4 ")
+
+
+def status() -> dict:
+    conf = settings()
+    bat = battery_info()
+    return {"laptop": bat["present"], "battery": bat, "mode": mode(), "rtx": rtx(),
+            "scale": f"{float(conf['scale']):g}", "refresh": str(conf["refresh"]),
+            "awake": bool(conf["awake"]), "autologin": AUTOLOGIN.exists(),
+            "autopull": bool(load_json(REPO_WATCH).get("auto_pull"))}
+
+
+def refresh_tmux() -> None:
+    for client in run("tmux", "list-clients", "-F", "#{client_name}", timeout=2).split():
+        run("tmux", "refresh-client", "-S", "-t", client, timeout=2)
+
+
+def refresh_surfaces() -> None:
+    subprocess.run(["pkill", "-RTMIN+9", "-x", "waybar"], check=False)
+    refresh_tmux()
+    if hyprctl("layers", "-j").find("eww_ios") >= 0:
+        run("eww", "update", "power=" + json.dumps(status()), timeout=3)
+
+
+# ---- idle -----------------------------------------------------------------
+
+def idle(step: str) -> None:
+    """One hypridle config for both power states; the difference is decided here."""
+    on_battery = battery() is not None and not supply_online()
+    saved, light = RUN / "brightness", RUN / "keyboard"
+    if step == "keyboard-off" and on_battery:
+        if (now := keyboard()) not in ("", "0"):
+            write(light, now)
+            keyboard("0")
+    elif step == "keyboard-on" and light.exists():
+        keyboard(read(light))
+        light.unlink(missing_ok=True)
+    elif step == "dim" and on_battery:
+        now = brightness()
+        if now > 10:
+            write(saved, str(now))
+            brightness("10")
+    elif step == "undim" and saved.exists():
+        brightness(read(saved))
+        saved.unlink(missing_ok=True)
+    elif (step == "lock-battery" and on_battery) or (step == "lock-charger" and not on_battery):
+        run("loginctl", "lock-session")
+    elif (step == "off-battery" and on_battery) or (step == "off-charger" and not on_battery):
+        # A lock screen left on all night is how an OLED panel burns in.
+        hyprctl("dispatch", 'hl.dsp.dpms({ action = "off" })')
+    elif step == "on":
+        hyprctl("dispatch", 'hl.dsp.dpms({ action = "on" })')
+    elif step == "sleep" and on_battery:
+        # nvidia-uvm is open only in a program computing on the card: a local AI job.
+        if not settings()["awake"] and not holders("-uvm"):
+            run("systemctl", "suspend")
+
+
+# ---- daemon ---------------------------------------------------------------
+
+def notify(title: str, body: str, urgent: bool = False) -> None:
+    run("notify-send", "-a", "Power", "-u", "critical" if urgent else "normal", title, body)
+
+
+def event_socket() -> socket.socket | None:
+    base = Path(os.environ.get("XDG_RUNTIME_DIR", "")) / "hypr"
+    path = base / os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "-") / ".socket2.sock"
+    try:
+        sock = socket.socket(socket.AF_UNIX)
+        sock.connect(str(path))
+        return sock
+    except OSError:
+        return None
+
+
+def watch() -> int:
+    if battery() is None:
+        return 0
+    write(WATCH_PID, str(os.getpid()))
+    wake_read, wake_write = os.pipe()
+    os.set_blocking(wake_write, False)
+    signal.set_wakeup_fd(wake_write)
+    signal.signal(signal.SIGUSR1, lambda *_: None)
+    keep_awake = None
+    apply_screen()
+    monitor = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=power_supply"],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    events = event_socket()
+    sources = [monitor.stdout.fileno(), wake_read] + ([events] if events else [])
+    plugged, warned, awake_since = supply_online(), set(), None
+    shown, in_tmux = None, ""
+    while True:
+        # Only a process inside the session may hold the lid open, so the
+        # inhibitor belongs to this daemon and not to the button that asks for it.
+        if settings()["awake"] and keep_awake is None:
+            keep_awake = subprocess.Popen(
+                ["systemd-inhibit", "--what=handle-lid-switch:sleep", "--who=blackwall",
+                 "--why=Keep awake is on", "sleep", "infinity"], start_new_session=True)
+        elif not settings()["awake"] and keep_awake is not None:
+            os.killpg(keep_awake.pid, signal.SIGTERM)
+            keep_awake.wait()
+            keep_awake = None
+        ready, _, _ = select.select(sources, [], [], 60)
+        if wake_read in ready:
+            os.read(wake_read, 64)
+        if events and events in ready:
+            data = events.recv(65536)
+            if not data:
+                return 0
+            # The status line gains the battery when the bar is covered.
+            if b"fullscreen>>" in data or b"activewindow>>" in data:
+                if (now_tmux := tmux()) != in_tmux:
+                    in_tmux = now_tmux
+                    refresh_tmux()
+            if b"monitoradded>>" in data:
+                apply_screen()
+        if monitor.stdout.fileno() in ready:
+            if not os.read(monitor.stdout.fileno(), 65536):
+                return 1
+        now = supply_online()
+        if now != plugged:
+            plugged, awake_since = now, None
+            apply_screen()
+            idle("keyboard-on")
+        bat = battery_info()
+        if plugged:
+            warned.clear()
+        else:
+            for level in (20, 10, 5):
+                if bat["percent"] <= level and level not in warned:
+                    warned |= {l for l in (20, 10, 5) if l >= level}
+                    notify(f"Battery at {bat['percent']}%", bat["left"] and f"About {bat['left']} left", level <= 10)
+                    break
+        card = rtx()
+        if plugged or not card["awake"]:
+            awake_since = None
+            warned.discard("rtx")
+        else:
+            awake_since = awake_since or time.monotonic()
+            if time.monotonic() - awake_since > 300 and "rtx" not in warned:
+                warned.add("rtx")
+                notify("RTX is awake on battery", "Used by " + (", ".join(card["holders"]) or "an unknown program"))
+        look = (bat["percent"], bat["state"], card["awake"])
+        if look != shown:
+            shown = look
+            refresh_surfaces()
+
+
+# ---- commands -------------------------------------------------------------
+
+def toggle_autologin() -> None:
+    user = os.environ.get("USER") or HOME.name
+    if AUTOLOGIN.exists():
+        cmd, why = ["rm", "-f", str(AUTOLOGIN)], "Ask for your password at the login screen"
+    else:
+        root = run("findmnt", "-nvo", "SOURCE", "/").strip()
+        if "crypt" not in run("lsblk", "-snro", "TYPE", root).split():
+            notify("Automatic login refused", "The system disk is not encrypted")
+            return
+        cmd = ["python3", str(BW / "installer/helpers/machine.py"), "sddm-autologin",
+               "--user", user, "--session", "blackwall"]
+        why = "Go straight to the desktop after the disk password"
+    subprocess.run([str(BW / "scripts/blackwall-ask"), "sudo", why, "--", *cmd], check=False)
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    what, arg = argv[0], argv[1] if len(argv) > 1 else None
+    if what == "status":
+        print(json.dumps(status()))
+    elif what in ("bar", "gpu"):
+        print(json.dumps(bar() if what == "bar" else gpu_bar(), ensure_ascii=False))
+    elif what == "tmux":
+        print(tmux(), end="")
+    elif what == "watch":
+        return watch()
+    elif what == "idle" and arg:
+        idle(arg)
+    elif what == "brightness":
+        print(brightness(arg))
+    else:
+        if what == "mode" and arg in (*MODES, "next"):
+            names = list(MODES)
+            pick = names[(names.index(mode()) + 1) % 3] if arg == "next" else arg
+            run("asusctl", "profile", "set", MODES[pick])
+            if arg == "next":
+                run("notify-send", "-a", "Power", "-t", "1500",
+                    "-h", "string:x-canonical-private-synchronous:power", f"Power mode: {pick}")
+        elif what == "refresh" and arg in ("auto", "60", "120"):
+            save(refresh=arg)
+            apply_screen()
+        elif what == "scale" and arg and float(arg) in SCALES:
+            save(scale=float(arg))
+            apply_screen()
+        elif what == "charge" and arg in ("80", "100"):
+            run("asusctl", "battery", *(["limit", "80"] if arg == "80" else ["oneshot"]))
+        elif what == "awake":
+            save(awake=not settings()["awake"])
+            try:
+                os.kill(int(read(WATCH_PID)), signal.SIGUSR1)
+            except (OSError, ValueError):
+                notify("Keep awake", "The power daemon is not running, so the lid still sleeps")
+        elif what == "keyboard":
+            keyboard("0" if keyboard() not in ("", "0") else "2")
+        elif what == "autologin":
+            toggle_autologin()
+        elif what == "autopull":
+            conf = load_json(REPO_WATCH)
+            write(REPO_WATCH, json.dumps(conf | {"auto_pull": not conf.get("auto_pull")}, indent=2) + "\n")
+        else:
+            print(f"blackwall-power: cannot do {' '.join(argv)!r}", file=sys.stderr)
+            return 2
+        refresh_surfaces()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

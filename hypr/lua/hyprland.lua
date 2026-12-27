@@ -32,6 +32,8 @@ require("rules")
 require("glass")
 require("env")
 require("keybinds")
+-- Lid, touchpad, vendor keys and the built-in screen. Returns at once on a desktop.
+require("laptop")
 
 -- Whatever this machine wants on top of the standard set. Defined in
 -- machine.lua; called here so it binds last and therefore wins.

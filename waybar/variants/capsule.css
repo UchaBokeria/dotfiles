@@ -56,6 +56,8 @@ window#waybar {
 #audio,
 #custom-swaync,
 #custom-control-center,
+#custom-battery,
+#custom-gpu,
 #keyboard-state {
   background: linear-gradient(158deg,
       @bw_thin_hi 0%,
@@ -475,6 +477,8 @@ window#waybar {
    gaps everywhere was the other half of why this looked unresolved. */
 #network,
 #custom-control-center,
+#custom-battery,
+#custom-gpu,
 #keyboard-state,
 #audio {
   margin-left: 3px;
@@ -620,3 +624,25 @@ button:active {
   outline-style: none;
   -gtk-outline-radius: 0;
 }
+
+/* ---- battery and RTX, on a laptop --------------------------------------- */
+/* The number is the point, so it gets the bar's text weight and the glyph
+   carries the state. Colour appears only when something wants attention: a
+   charging battery is good news, a low one is not, and anything between is
+   the same quiet foreground as the clock. */
+#custom-battery { padding: 0 13px 0 11px; }
+#custom-battery.charging,
+#custom-battery.plugged { color: @bw_good; }
+#custom-battery.low { color: @bw_warn; }
+#custom-battery.critical {
+  color: @bw_bad;
+  box-shadow: inset 0 0 0 1px @bw_bad_edge;
+}
+#custom-gpu {
+  font-family: "Symbols Nerd Font";
+  font-size: 15px;
+  min-width: 40px;
+  padding: 0;
+  color: @bw_muted;
+}
+#custom-gpu.drain { color: @bw_warn; }

@@ -1035,6 +1035,9 @@ blackwall-vpn forti-config      # what openfortivpn is configured with
 blackwall-vpn forti-edit        # and wg-edit - open the config in $EDITOR
 blackwall-vpn ts-login          # and ts-switch <profile>
 blackwall-dim 60                # DDC/CI backlight, 0-100
+blackwall-power mode next       # laptop: silent, balanced, turbo (Fn+F5)
+blackwall-power charge 100      # laptop: full charge once, then back to 80
+blackwall-power awake toggle    # laptop: hold off sleep, also with the lid shut
 ```
 
 Credentials are edited through the panel, which calls `blackwall-setkey` under
