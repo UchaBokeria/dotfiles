@@ -453,3 +453,27 @@ def test_the_lock_file_is_not_touched_by_taking_it(env, monkeypatch):
     with mod.config_lock():
         pass
     assert lock.stat().st_mtime_ns == before
+
+
+def test_a_mute_covers_the_whole_name_and_the_desktop_file(env, monkeypatch):
+    """The name is a pattern for swaync: "Code" on its own silenced "Unicode" too."""
+    quiet = load_quiet(env, monkeypatch)
+    monkeypatch.setattr(quiet, "entry_of", lambda app: "org.some.Code")
+    monkeypatch.setattr(quiet, "push_eww", lambda: None)
+    monkeypatch.setattr(quiet, "run", lambda *a, **k: None)
+    quiet.silence("Code (beta)", "muted", "forever")
+    rules = quiet.load_config()["notification-visibility"]
+    assert rules["bw-code--beta-"]["app-name"] == r"^Code\ \(beta\)$"
+    assert rules["bw-code--beta-.entry"] == {"state": "muted", "desktop-entry": r"^org\.some\.Code$"}
+    quiet.unmute("Code (beta)")
+    assert not [k for k in quiet.load_config().get("notification-visibility", {}) if k.startswith("bw-code")]
+
+
+def test_every_program_is_listed_once_and_those_that_spoke_come_first(env, monkeypatch):
+    quiet = load_quiet(env, monkeypatch)
+    monkeypatch.setattr(quiet, "installed", lambda: [
+        {"app": "Zed", "entry": "dev.zed.Zed", "kind": "Development", "sign": ""},
+        {"app": "Signal", "entry": "signal-desktop", "kind": "Internet", "sign": ""}])
+    monkeypatch.setattr(quiet, "recent_apps", lambda lines=400: ["signal-desktop", "Kernel"])
+    assert [(one["app"], one["kind"]) for one in quiet.everybody()] == [
+        ("signal-desktop", "Lately"), ("Kernel", "Lately"), ("Zed", "Development")]

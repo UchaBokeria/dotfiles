@@ -27,6 +27,9 @@ from . import programs, store  # noqa: E402
 
 APP = "dev.blackwall.settings"
 PANELS = Path(__file__).resolve().parents[2] / "scripts/blackwall-panels"
+# Too long to draw at once: one tab at a time. The number is how many groups at the
+# top are always there.
+PARTED = {"all": 0, "notify": 2}
 WAIT = 140          # ms a slider rests before its value is applied
 
 
@@ -228,7 +231,10 @@ class Window(Gtk.ApplicationWindow):
             self.search.connect("activate", lambda *_: self.first())
         self.drawn = None                   # what the page on the screen says, to leave it alone while that holds
         self.typed: dict[str, str] = {}     # what is searched on each page
-        self.part = ""                      # the tab of "Everything else"
+        self.part = {}                      # the open tab of each page in PARTED
+        # A program that was just installed appears without opening the page again.
+        self.programs = Gio.AppInfoMonitor.get()
+        self.programs.connect("changed", lambda *_: self.now in ("notify", "apps") and self.ask_again())
         self.goal = ""                      # a card to show, from PAGE:CARD
         self.deep = None                    # the page of one program: its name and what reads it
         self.go_to(first)
@@ -464,8 +470,8 @@ class Window(Gtk.ApplicationWindow):
             page.append(head)
         else:
             page.append(self.head(title, groups, key))
-        if key == "all":
-            groups = self.some(groups)
+        if key in PARTED:
+            groups = self.some(key, groups)
         self.loading = True
         self.lines = []
         heads = {}
@@ -483,7 +489,7 @@ class Window(Gtk.ApplicationWindow):
                 heads[name] = head, card
         self.loading = False
         self.heads = heads
-        if key != "all" and self.typed.get(key):
+        if key not in PARTED and self.typed.get(key):
             self.sift(self.typed[key])
         self.dress()
         scroll = Gtk.ScrolledWindow(child=page, hscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
@@ -537,14 +543,14 @@ class Window(Gtk.ApplicationWindow):
         if getattr(old, "finding", None) and old.key == key and old.finding.has_focus():
             GLib.idle_add(lambda: (find.grab_focus(), find.set_position(-1)) and False)
         self.finding = find
-        names = [n for n, _rows in groups if n]
+        names = [n for n, _rows in groups[PARTED.get(key, 0):] if n]
         if len(names) < 3:
             return whole
         pills = []
-        if key == "all" and self.part not in names:
-            self.part = names[0]
+        if key in PARTED and self.part.get(key) not in names:
+            self.part[key] = names[0]
         for name in names:
-            pill = Gtk.Button(label=name, css_classes=["pill"] + (["on"] if key == "all" and name == self.part and not self.typed.get(key) else []), can_focus=False)
+            pill = Gtk.Button(label=name, css_classes=["pill"] + (["on"] if key in PARTED and name == self.part[key] and not self.typed.get(key) else []), can_focus=False)
             pill.connect("clicked", lambda _b, n=name: self.turn(key, n))
             pills.append(pill)
         whole.append(strip(pills, margin_top=10))
@@ -552,8 +558,8 @@ class Window(Gtk.ApplicationWindow):
 
     def turn(self, key: str, name: str) -> None:
         """A part of the page: shown alone when the page is huge, otherwise scrolled to."""
-        if key == "all":
-            self.part, self.typed[key] = name, ""
+        if key in PARTED:
+            self.part[key], self.typed[key] = name, ""
             self.drawn = None
             self.show(next(p for p in self.pages if p.key == key))
         else:
@@ -561,11 +567,11 @@ class Window(Gtk.ApplicationWindow):
             self.reveal(self.stack.get_visible_child(), self.heads)
             self.goal = ""
 
-    def some(self, groups) -> list:
-        """Hundreds of settings: one part at a time, or what the search finds in all of them."""
-        words = self.typed.get("all", "").lower().split()
+    def some(self, key: str, groups) -> list:
+        """Hundreds of rows: one part at a time, or what the search finds in all of them."""
+        words, always = self.typed.get(key, "").lower().split(), PARTED[key]
         if not words:
-            return [(name, rows) for name, rows in groups if name == self.part]
+            return groups[:always] + [(name, rows) for name, rows in groups[always:] if name == self.part.get(key) or len(groups) - always < 3]
         hits, left = [], 60
         for name, rows in groups:
             found = [r for r in rows if all(w in f"{name} {r.title} {r.hint} {r.words}".lower() for w in words)][:left]
@@ -576,7 +582,7 @@ class Window(Gtk.ApplicationWindow):
 
     def look_for(self, key: str, text: str) -> None:
         self.typed[key] = text
-        if key != "all":
+        if key not in PARTED:
             self.sift(text)
             return
         self.asked = asked = object()

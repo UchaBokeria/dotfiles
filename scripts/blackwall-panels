@@ -10,6 +10,8 @@
 # eww's panels, swaync's list, rofi and the Settings window know nothing of each
 # other, so each of them calls this before it opens.
 close_day() { timeout 2 hyprctl dispatch 'hl.dsp.window.close({window="title:^Reminders beside the calendar$"})' >/dev/null 2>&1; }
+# Counted anew behind the turning sign the next time, never the list of last time.
+UNCOUNTED='processes={"ready":false,"cpu":0,"cores":[],"heat":0,"mem":0,"used":"","total":"","many":0,"list":[]}'
 close_eww() {
     local open name flags=()
     open="$(timeout 2 eww active-windows 2>/dev/null)" || return 0
@@ -22,13 +24,15 @@ close_eww() {
         # The next time it opens on its first page, however it was closed.
         case "$name" in
             network) flags+=(net_view= vpn_more=) ;;
-            battery) flags+=(battery_view= proc_find=) ;;
-            control_center) flags+=(cc_view= proc_find= notif_open= notif_show=6) ;;
+            battery) flags+=(battery_view= proc_find= proc_show=14 "$UNCOUNTED") ;;
+            control_center) flags+=(cc_view= proc_find= proc_show=14 "$UNCOUNTED" notif_open= notif_show=6 notif_kind= notif_find=) ;;
             calendar) flags+=(cal_view=month cal_selected=) ;;
             clocks) flags+=(clock_edit=false) ;;
         esac
     done <<<"$open"
     timeout 2 eww update "${flags[@]}" >/dev/null 2>&1
+    # Back to this month now, so that the next opening does not start with another.
+    [[ "$open" == *calendar* ]] && "$(dirname "$(readlink -f "$0")")/blackwall-cal-ui" refresh
 }
 close_notifications() { pgrep -x swaync >/dev/null && timeout 2 swaync-client -cp -sw >/dev/null 2>&1; }
 

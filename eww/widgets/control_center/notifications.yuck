@@ -28,11 +28,16 @@
   ;; icon could never change while mako was still the daemon.
   `~/.config/.dotfiles/blackwall/scripts/blackwall-quiet dnd-state`)
 
-(defpoll notif_apps
+;; Every program there is, by kind. Asked again while the page is open, so one
+;; that has just been installed appears by itself.
+(defpoll notif_programs
   :initial "[]"
-  :interval "8s"
-  :run-while is_control_center_open
-  `~/.config/.dotfiles/blackwall/scripts/blackwall-quiet apps`)
+  :interval "15s"
+  :run-while {is_control_center_open && cc_view == "notes"}
+  `~/.config/.dotfiles/blackwall/scripts/blackwall-quiet programs`)
+;; The kind that is folded out, and what the search looks for.
+(defvar notif_kind "")
+(defvar notif_find "")
 
 (defpoll notif_silenced
   :initial "[]"
@@ -72,10 +77,35 @@
               :about {notif_dnd == "true" ? "Nothing pops up, the list collects it" : "Notifications pop up"}
               :on {notif_dnd == "true"} :open ""
               :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet dnd toggle &"))
-    (label :class "cc-title" :xalign 0 :text "Programs")
-    (box :class "cc-card page-rows" :orientation "v" :space-evenly false
-      (box :orientation "v" :space-evenly false (for a in notif_apps (app_silence_row :entry a)))
-      (label :class "cc-about" :visible {arraylength(notif_apps) == 0} :text "None has said anything yet"))))
+    (box :orientation "h" :space-evenly false :spacing 8
+      (label :class "cc-title" :xalign 0 :hexpand true
+             :text {notif_find == "" ? "Programs" : "With \"${notif_find}\" in the name"})
+      (round_btn :small true :on {notif_find != ""} :icon {notif_find == "" ? "󰍉" : "󰅖"} :tip {notif_find == "" ? "Find a program" : "Show everything again"}
+                 :onclick {notif_find == "" ? "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet find &" : "eww update notif_find=''"}))
+    (box :class "cc-card" :visible {arraylength(notif_programs) == 0} :height 160 (waiting :text "Looking who is there"))
+    ;; Found by name: one list, whatever the kind.
+    (for _ in {notif_find != "" ? [1] : []}
+      (box :class "cc-card page-rows" :orientation "v" :space-evenly false
+        (box :orientation "v" :space-evenly false
+          (for a in {jq(notif_programs, "map(select(.app | ascii_downcase | contains(\"${notif_find}\"))) | .[:30]")} (app_silence_row :entry a)))
+        (label :class "cc-about" :visible {jq(notif_programs, "any(.[]; .app | ascii_downcase | contains(\"${notif_find}\")) | not")} :text "Nothing of that name")))
+    ;; Otherwise by kind. Only what is folded out is drawn: every row costs time.
+    (box :orientation "v" :space-evenly false :spacing 10 :visible {notif_find == ""}
+      (for kind in {jq(notif_programs, "group_by(.kind) | map({name: .[0].kind, many: length, quiet: (map(select(.silenced)) | length)}) | sort_by(.name != \"Lately\", .name == \"Other\")")}
+        (notif_kind_card :kind kind)))))
+
+;; One kind of program: a line that folds its rows in and out.
+(defwidget notif_kind_card [kind]
+  (box :class "cc-card page-rows" :orientation "v" :space-evenly false
+    (eventbox :cursor "hand2"
+      (button :class "row fold" :onclick {(notif_kind == "" ? "Lately" : notif_kind) == kind.name ? "eww update notif_kind=-" : "eww update notif_kind='${kind.name}'"}
+        (box :orientation "h" :space-evenly false :spacing 9
+          (label :class "cc-name" :xalign 0 :hexpand true :text {kind.name == "Lately" ? "Said something lately" : kind.name})
+          (label :class "cc-about" :text "${kind.many}${kind.quiet > 0 ? ", ${kind.quiet} quiet" : ""}")
+          (label :class "arrow" :text {(notif_kind == "" ? "Lately" : notif_kind) == kind.name ? "󰅀" : "󰅂"}))))
+    (for _ in {(notif_kind == "" ? "Lately" : notif_kind) == kind.name ? [1] : []}
+      (box :orientation "v" :space-evenly false
+        (for a in {jq(notif_programs, "map(select(.kind == \"${kind.name}\"))")} (app_silence_row :entry a))))))
 
 ;; What can be done with one notification: a sign over its word, four of a size.
 (defwidget note_do [icon text onclick ?danger]

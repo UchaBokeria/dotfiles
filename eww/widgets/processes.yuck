@@ -4,6 +4,9 @@
 (defvar proc_down true)
 ;; Only programs with this in their name; letters and digits, see blackwall-power find.
 (defvar proc_find "")
+;; How many are drawn: a hundred rows take eww most of a second, at every click on
+;; Memory or Name and at every count.
+(defvar proc_show 14)
 
 (defpoll processes
   :initial `{"ready":false,"cpu":0,"cores":[],"heat":0,"mem":0,"used":"","total":"","many":0,"list":[]}`
@@ -14,7 +17,7 @@
 (defwidget proc_sorter [id label]
   (eventbox :cursor "hand2" :hexpand true
     (button :class "choice ${proc_sort == id ? "on" : ""}" :tooltip {proc_sort == id ? "Turn the order around" : "Sort by it"}
-            :onclick {proc_sort == id ? "eww update proc_down=${!proc_down}" : "eww update proc_sort=${id} proc_down=${id != "name"}"}
+            :onclick {proc_sort == id ? "eww update proc_show=14 proc_down=${!proc_down}" : "eww update proc_show=14 proc_sort=${id} proc_down=${id != "name"}"}
       (box :orientation "h" :space-evenly false :spacing 6 :halign "center"
         (label :text label)
         (label :class "arrow" :text {proc_sort != id ? "" : proc_down ? "󰁅" : "󰁝"})))))
@@ -57,5 +60,7 @@
       (box :visible {!processes.ready} :vexpand true (waiting :text "Counting what runs"))
       (scroll :vscroll true :hscroll false :visible {processes.ready} :height {screen_height > 1000 ? 560 : 480}
         (box :orientation "v" :space-evenly false :spacing 2
-          (for one in {jq(jq(processes.list, 'map(select(.name | ascii_downcase | contains("${proc_find}")))'), "sort_by(.${proc_sort}${proc_sort == "name" ? "|ascii_downcase" : ""})${proc_down ? "|reverse" : ""}")}
-            (proc_row :one one)))))))
+          (for one in {jq(processes.list, "map(select(.name | ascii_downcase | contains(\"${proc_find}\"))) | sort_by(.${proc_sort}${proc_sort == "name" ? "|ascii_downcase" : ""})${proc_down ? "|reverse" : ""} | .[:${proc_show}]")}
+            (proc_row :one one))
+          (box :class "more" :visible {proc_find == "" && arraylength(processes.list) > proc_show}
+            (wide_btn :icon "󰅀" :label "The other ${arraylength(processes.list) - proc_show}" :onclick "eww update proc_show=999")))))))

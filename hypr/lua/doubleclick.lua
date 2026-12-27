@@ -88,5 +88,6 @@ function BLACKWALL_PUT_AWAY()
     hl.exec_cmd(os.getenv("HOME") .. "/.config/.dotfiles/blackwall/scripts/blackwall-panels close eww")
 end
 for _, button in ipairs({ "mouse:272", "mouse:273" }) do
-    hl.bind(button, function() pcall(BLACKWALL_PUT_AWAY) end, { non_consuming = true })
+    -- Also while the shortcuts are off: a panel that cannot be put away looks broken.
+    hl.bind(button, function() pcall(BLACKWALL_PUT_AWAY) end, { non_consuming = true, submap_universal = true })
 end

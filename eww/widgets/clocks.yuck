@@ -8,20 +8,17 @@
   :run-while is_clocks_open
   `~/.config/.dotfiles/blackwall/scripts/blackwall-cal zones`)
 
-(defpoll clock_local
-  :initial `{"time":"","seconds":0,"date":""}`
-  :interval "1s"
-  :run-while is_clocks_open
-  `date +'{"time":"%H:%M","seconds":"%S","date":"%A, %-d %B"}'`)
+;; Every time on this panel is worked out by eww itself, from EWW_TIME: right in
+;; the first frame, and no program has to run each second.
 
 (defwidget clock_row [zone]
   (box :class "row city" :orientation "h" :space-evenly false :spacing 13
-    (box :class "sky ${zone.night ? "night" : "daylight"}" :valign "center"
-      (label :class "sky-sign" :hexpand true :text {zone.night ? "󰖔" : "󰖙"}))
+    (box :class "sky ${formattime(EWW_TIME, "%H", zone.tz) < 6 || formattime(EWW_TIME, "%H", zone.tz) >= 20 ? "night" : "daylight"}" :valign "center"
+      (label :class "sky-sign" :hexpand true :text {formattime(EWW_TIME, "%H", zone.tz) < 6 || formattime(EWW_TIME, "%H", zone.tz) >= 20 ? "󰖔" : "󰖙"}))
     (box :orientation "v" :space-evenly false :hexpand true :valign "center"
       (label :class "city-name" :text {zone.label} :xalign 0 :limit-width 18)
       (label :class "cc-about" :xalign 0 :text {zone.about}))
-    (label :class "city-time num" :valign "center" :text {zone.time})
+    (label :class "city-time num" :valign "center" :text {formattime(EWW_TIME, "%H:%M", zone.tz)})
     (box :visible clock_edit :valign "center"
       (round_btn :small true :danger true :icon "󰆴" :tip "Take ${zone.label} off the list"
                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-clocks remove '${zone.tz}'"))))
@@ -35,9 +32,9 @@
   (box :class "cc panel" :orientation "v" :space-evenly false :spacing 12
     (box :class "cc-card hero clock-hero" :orientation "v" :space-evenly false
       (box :orientation "h" :space-evenly false :halign "center" :spacing 7
-        (label :class "clock-big num" :text {clock_local.time})
-        (label :class "clock-seconds num" :valign "end" :text {clock_local.seconds}))
-      (label :class "hero-about" :text {clock_local.date}))
+        (label :class "clock-big num" :text {formattime(EWW_TIME, "%H:%M")})
+        (label :class "clock-seconds num" :valign "end" :text {formattime(EWW_TIME, "%S")}))
+      (label :class "hero-about" :text {formattime(EWW_TIME, "%A, %-d %B")}))
     (box :class "cc-card" :orientation "v" :space-evenly false :spacing 2 :visible {arraylength(clocks) > 0}
       (for zone in clocks (clock_row :zone zone)))
     (box :orientation "h" :space-evenly true :spacing 10

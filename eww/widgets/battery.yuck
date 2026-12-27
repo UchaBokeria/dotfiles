@@ -79,11 +79,11 @@
         (power_choice :value "auto" :label "Auto" :current {power.effects} :command "effects" :tip "Rich on the charger, calm on battery")
         (power_choice :value "rich" :label "Rich" :current {power.effects} :command "effects" :tip "Liquid glass, springs and bending windows, also on battery")
         (power_choice :value "calm" :label "Calm" :current {power.effects} :command "effects" :tip "Simple blur and short movements, always"))
-      (power_row :label "Charge to ${power.battery.limit}%" :tip "80% or less keeps the battery healthy"
-        (power_choice :value "-5"   :label "−5"        :current "" :command "charge" :tip "Stop charging 5% earlier")
-        (power_choice :value "80"   :label "80%"       :current {power.battery.limit} :command "charge" :tip "Best for a laptop that is mostly plugged in")
-        (power_choice :value "+5"   :label "+5"        :current "" :command "charge" :tip "Stop charging 5% later")
-        (power_choice :value "full" :label "100% once" :current "" :command "charge" :tip "Fill it completely this one time, then the limit is back")))
+      (power_row :label "Stop charging at" :tip {power.battery.limit == 60 || power.battery.limit == 80 || power.battery.limit == 100 ? "80% or less keeps it healthy" : "${power.battery.limit}% now, set in Settings"}
+        (power_choice :value "60"   :label "60%"  :current {power.battery.limit} :command "charge" :tip "For weeks on the charger: the battery ages slowest")
+        (power_choice :value "80"   :label "80%"  :current {power.battery.limit} :command "charge" :tip "Best for most days")
+        (power_choice :value "100"  :label "100%" :current {power.battery.limit} :command "charge" :tip "Always full: the longest day, but the battery ages faster")
+        (power_choice :value "full" :label "Full once" :current "" :command "charge" :tip "Fill it completely this one time, then the limit is back")))
 
     ;; The whole card is a button to the full list.
     (eventbox :cursor "hand2"

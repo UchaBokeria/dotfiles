@@ -9,6 +9,11 @@ twice a day, is not a history.
 This becomes a D-Bus monitor on org.freedesktop.Notifications and appends each
 Notify call to a JSONL log. It does not intercept or alter anything: mako still
 receives and displays every notification exactly as before.
+
+It also keeps the panels true while they are closed. eww asks its questions only
+while a panel is open, so a panel used to come up with the Wi-Fi, the headphones
+and the notifications of the last time. Whatever changes one of these is pushed
+to eww at once; between changes nothing runs.
 """
 import fcntl
 import json
@@ -88,9 +93,61 @@ def on_message(_conn, message, _incoming, _user_data):
             except (TypeError, ValueError):
                 pass
         record(app, summary, text, urgency, icon)
+        tell("notif_history")
     except Exception as exc:  # never let a malformed message kill the monitor
         print(f"notifyd: skipped a message: {exc}", file=sys.stderr)
     return None
+
+
+WARM = Path(__file__).resolve().parent / "blackwall-warm"
+NETWORK = ("net_status", "cc_net", "net_wifi_list", "net_bt_list")
+changed: set[str] = set()
+waiting = 0
+
+
+def tell(*names: str) -> None:
+    """Push the new answers in a moment: one change is often a burst of signals."""
+    global waiting
+    changed.update(names)
+    if not waiting:
+        waiting = GLib.timeout_add(500, push)
+
+
+def push() -> bool:
+    global waiting
+    waiting = 0
+    names = sorted(changed)
+    changed.clear()
+    try:
+        Gio.Subprocess.new([str(WARM), "push", *names], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
+    except GLib.Error as problem:
+        print(f"notifyd: {problem.message}", file=sys.stderr)
+    return False
+
+
+def on_radio(_bus, _sender, _path, interface, signal_name, values, *_more) -> None:
+    """The network or bluetooth said something. Signal strength and scans do not count."""
+    if signal_name == "PropertiesChanged":
+        about, new, _gone = values.unpack()
+        if about.startswith("org.bluez") and not {"Connected", "Paired", "Powered", "Alias"} & set(new):
+            return
+    tell(*NETWORK)
+
+
+def listen() -> None:
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    except GLib.Error as problem:
+        print(f"notifyd: no system bus, the panels ask for themselves: {problem.message}", file=sys.stderr)
+        return
+    nm, props = "org.freedesktop.NetworkManager", "org.freedesktop.DBus.Properties"
+    for sender, interface, member, path, first in (
+            (nm, f"{nm}.Device", "StateChanged", None, None),
+            (nm, props, "PropertiesChanged", "/org/freedesktop/NetworkManager", nm),
+            ("org.bluez", props, "PropertiesChanged", None, "org.bluez.Device1"),
+            ("org.bluez", props, "PropertiesChanged", None, "org.bluez.Adapter1")):
+        bus.signal_subscribe(sender, interface, member, path, first, Gio.DBusSignalFlags.NONE, on_radio)
+    listen.bus = bus            # it must outlive this function
 
 
 def main() -> int:
@@ -114,6 +171,8 @@ def main() -> int:
         None, Gio.DBusCallFlags.NONE, -1, None,
     )
     bus.add_filter(on_message, None)
+
+    listen()
 
     loop = GLib.MainLoop()
     for sig in (signal.SIGINT, signal.SIGTERM):

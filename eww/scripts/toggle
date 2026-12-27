@@ -97,13 +97,19 @@ elif is_open "$now"; then
 else
     [[ -n "$now" ]] && close_all
     [[ -n "$page" ]] && go_to
+    # Another day than the calendar knows: that one waits for the right page.
+    if [[ "$name" == calendar && "$(cat "$run/calendar-day" 2>/dev/null)" != "$(printf '%(%F)T')" ]]; then
+        mapfile -d '' -t fresh < <("$here/../../scripts/blackwall-cal-ui" now 9>&-)
+        ((${#fresh[@]})) && E update "${fresh[@]}" >/dev/null 2>&1 && printf '%(%F)T' >"$run/calendar-day"
+    fi
     asked=""; ((alive == 0)) && asked=1
     if ! "$here/open" "$name" $asked 9>&-; then
         restart
         "$here/open" "$name" 9>&-
     fi
     # After the window, never before or beside it: that made it come 50 ms later.
-    # It shows what was known last (blackwall-warm) until the answers are there.
+    # It shows what was known last until the answers are there; blackwall-notifyd
+    # keeps that true by pushing every change.
     E update "is_${name}_open=true" >/dev/null 2>&1
     # The calendar holds pushed state; without this it shows the month of last time.
     [[ "$name" == calendar ]] && ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh 9>&-

@@ -211,13 +211,11 @@ hl.bind(SUPER .. " + ALT + grave",   run(ap .. " history"))
 -- rest of the file falls into, so the binds inside cannot leak out by being
 -- written after it - which is exactly what `submap = reset` existed to stop.
 hl.bind(SUPER .. " + Escape", function()
-    hl.dsp.exec_cmd('notify-send "Passthrough Mode"')
     hl.dispatch(hl.dsp.submap("Passthrough"))
 end)
 
 hl.define_submap("Passthrough", function()
     hl.bind(SUPER .. " + Escape", function()
-        hl.dsp.exec_cmd('notify-send "Normal Mode"')
         hl.dispatch(hl.dsp.submap("reset"))
     end)
 end)

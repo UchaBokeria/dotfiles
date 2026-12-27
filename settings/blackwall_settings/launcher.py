@@ -645,11 +645,28 @@ class Menu(Gtk.Window):
         spot = Gdk.Rectangle()
         spot.x, spot.y, spot.width, spot.height = int(box.get_x()), int(box.get_y()), int(box.get_width()), int(box.get_height())
         if x is not None:
-            spot.x, spot.y, spot.width, spot.height = spot.x + int(x), spot.y + int(y), 1, 1
+            # Beside the pointer, not under it, and deaf for a moment: a two-finger tap
+            # often ends in a second, plain one, and that opened the program.
+            spot.x, spot.y, spot.width, spot.height = spot.x + int(x) + 14, spot.y + int(y), 1, 8
+            pop.set_halign(Gtk.Align.START)
+            inside.set_can_target(False)
+            GLib.timeout_add(350, lambda: inside.set_can_target(True))
         pop.set_pointing_to(spot)
-        pop.connect("closed", lambda p: GLib.idle_add(lambda: self.shut_popup(p) and False))
+        began = GLib.get_monotonic_time()
+
+        def closed(p: Gtk.Popover) -> None:
+            self.shut_at = GLib.get_monotonic_time()
+            if x is not None and GLib.get_monotonic_time() - began < 350_000 and p is self.pop:
+                GLib.idle_add(lambda: p is self.pop and p.popup() and False)        # the tap's second click: not meant
+            else:
+                GLib.idle_add(lambda: self.shut_popup(p) and False)
+        pop.connect("closed", closed)
         pop.popup()
         return pop
+
+    def closing(self) -> bool:
+        """The click that puts a menu away also reaches the tile below it, and is not meant for it."""
+        return self.pop is not None or GLib.get_monotonic_time() - getattr(self, "shut_at", 0) < 300_000
 
     def shut_popup(self, which: Gtk.Popover | None = None) -> None:
         if self.pop and which in (None, self.pop):
@@ -890,7 +907,7 @@ class Menu(Gtk.Window):
         text.append(box.about)
         box.append(text)
         box.item, box.index = None, -1
-        on_click(box, lambda: box.item and self.take(box.item))
+        on_click(box, lambda: box.item and not self.closing() and self.take(box.item))
         right = Gtk.GestureClick(button=3)
         right.connect("pressed", lambda _g, _n, x, y: self.about(box, x, y))
         box.add_controller(right)

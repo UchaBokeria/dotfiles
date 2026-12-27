@@ -121,7 +121,7 @@ ONLY = {
     "display": {"brightness": lambda: store.script("power", "brightness")[1]},
     "perf": {"perf": lambda: answer("perf", "status")},
     "sound": {"apps": lambda: answer("audio", "apps").get("list", [])},
-    "notify": {"silenced": lambda: answer("quiet", "silenced").get("list", []), "spoke": lambda: answer("quiet", "apps", "all").get("list", [])},
+    "notify": {"silenced": lambda: answer("quiet", "silenced").get("list", []), "programs": lambda: answer("quiet", "programs").get("list", [])},
     "apps": {"opens": lambda: __import__("blackwall_settings.defaults", fromlist=["facts"]).facts()},
 }
 
@@ -316,11 +316,13 @@ def notes_set(app: str, how: str):
 
 
 def note_groups(f) -> list[tuple[str, list["Row"]]]:
-    quiet = f.get("silenced") or []
-    names = sorted({a["app"] for a in f.get("spoke") or []} | {s["app"] for s in quiet}, key=str.lower)
-    return [("Programs", [Row("list", n, get=lambda f, n=n: notes(n, f.get("silenced") or []), set=lambda v, n=n: notes_set(n, v), options=NOTES,
-                              picture=next((a.get("image", "") for a in f.get("spoke") or [] if a["app"] == n), "blackwall-bell"))
-                          for n in names] or [Row("items", "None has said anything yet", options=lambda f: [])])]
+    """Every program there is: who spoke lately first, the others by kind. The page's search goes through all of them."""
+    kinds = {}
+    for a in f.get("programs") or []:
+        kinds.setdefault("Said something lately" if a["kind"] == "Lately" else a["kind"], []).append(
+            Row("list", a["app"], get=lambda f, n=a["app"]: notes(n, f.get("silenced") or []), set=lambda v, n=a["app"]: notes_set(n, v),
+                options=NOTES, picture=a.get("image") or "blackwall-bell", words=f"notification quiet mute {a['entry']}"))
+    return list(kinds.items()) or [("Programs", [Row("items", "Looking who is there", options=lambda f: [])])]
 
 
 def app_groups(f) -> list[tuple[str, list["Row"]]]:

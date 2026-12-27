@@ -6,6 +6,7 @@
     blackwall-quiet unmute APP
     blackwall-quiet list                             what is silenced, and until when
     blackwall-quiet apps [all]                       programs that spoke lately, as JSON
+    blackwall-quiet programs                         every program there is, by kind, as JSON
     blackwall-quiet pick                             rofi picker over recent apps
     blackwall-quiet dnd [on|off|toggle]
     blackwall-quiet dnd-state                        true / false
@@ -54,6 +55,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import select
 import shlex
 import signal
@@ -65,7 +67,7 @@ from pathlib import Path
 # Shared with blackwall-notify, so the icon beside an application in the
 # silencing list is the one on its notifications.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from blackwall_glyphs import glyph_for, icon_for  # noqa: E402
+from blackwall_glyphs import glyph_for, icon_for, program_icon, themed  # noqa: E402
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "swaync" / "config.json"
 STATE = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "blackwall" / "quiet.json"
@@ -92,10 +94,8 @@ def push_eww() -> None:
     try:
         silenced = subprocess.run([str(here / "blackwall-quiet"), "silenced"],
                                   capture_output=True, text=True, timeout=5).stdout.strip()
-        apps = subprocess.run([str(here / "blackwall-quiet"), "apps"],
-                              capture_output=True, text=True, timeout=5).stdout.strip()
         subprocess.run(["eww", "update",
-                        f"notif_silenced={silenced}", f"notif_apps={apps}",
+                        f"notif_silenced={silenced}", f"notif_programs={json.dumps(everybody())}",
                         f"notif_dnd={'true' if dnd_state() else 'false'}"],
                        capture_output=True, timeout=5)
     except Exception:
@@ -207,16 +207,19 @@ def silence(app: str, state: str, duration: str) -> None:
         print("an application name is needed", file=sys.stderr)
         raise SystemExit(1)
 
-    secs = DURATIONS[duration]
+    secs, entry = DURATIONS[duration], entry_of(app)
     with config_lock():
         cfg = load_config()
         if cfg is None:
             print(f"{CONFIG} is unreadable; not overwriting it", file=sys.stderr)
             raise SystemExit(1)
-        cfg.setdefault("notification-visibility", {})[key_for(app)] = {
-            "state": state,
-            "app-name": app,
-        }
+        rules = cfg.setdefault("notification-visibility", {})
+        # The name is a pattern for swaync, and it has to be the whole name: "Code"
+        # would silence "Unicode" as well.
+        rules[key_for(app)] = {"state": state, "app-name": f"^{re.escape(app)}$"}
+        rules.pop(key_for(app) + ".entry", None)
+        if entry:
+            rules[key_for(app) + ".entry"] = {"state": state, "desktop-entry": f"^{re.escape(entry)}$"}
         save_config(cfg)
 
         st = load_state()
@@ -272,6 +275,7 @@ def unmute(app: str, only_if_expired: bool = False) -> None:
         if isinstance(cfg.get("notification-visibility"), dict) \
                 and k in cfg["notification-visibility"]:
             del cfg["notification-visibility"][k]
+            cfg["notification-visibility"].pop(k + ".entry", None)
             save_config(cfg)
         st = load_state()
         st.pop(k, None)
@@ -366,6 +370,65 @@ def apps_json(most: int = 14, lines: int = 400) -> None:
             "glyph": glyph_for(a),
         })
     print(json.dumps(out))
+
+
+def installed() -> list[dict]:
+    """Every program in the menus, read anew each time: a new one is simply there."""
+    from gi.repository import Gio
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "settings"))
+    from blackwall_settings.shelf import HELPERS, kind_of
+    out = {}
+    for one in Gio.AppInfo.get_all():
+        stem = (one.get_id() or "").removesuffix(".desktop")
+        if stem and one.should_show() and not HELPERS.match(stem):
+            out.setdefault(one.get_display_name(), {"app": one.get_display_name(), "entry": stem, "kind": kind_of(one.get_categories()),
+                                                        "sign": one.get_icon().to_string() if one.get_icon() else ""})
+    return list(out.values())
+
+
+#: The kind of what spoke lately; the panels show it first.
+LATELY = "Lately"
+
+
+def everybody() -> list[dict]:
+    """Who spoke lately, by the name they speak with, then every other program there is."""
+    st = load_state()
+    silenced, now = {v["app"]: v for v in st.values()}, int(time.time())
+    there = installed()
+    own = {n.lower(): one for one in there for n in (one["entry"], one["entry"].rsplit(".", 1)[-1], one["app"])}
+    out, seen = [], set()
+    spoke = recent_apps(20000)
+    for name in dict.fromkeys([*spoke, *silenced]):
+        one = own.get(name.lower(), {})
+        # Silenced before it ever spoke: it stays among its own kind.
+        out.append({"app": name, "entry": one.get("entry", ""), "kind": LATELY if name in spoke else one.get("kind", "Other")})
+        seen.add(one.get("entry"))
+    out += [one for one in there if one["entry"] not in seen]
+    out.sort(key=lambda one: (one["kind"] != LATELY, one["kind"] == "Other", one["kind"], one["app"].lower() if one["kind"] != LATELY else ""))
+    for one in out:
+        v = silenced.get(one["app"])
+        one |= {"arg": shlex.quote(one["app"]), "silenced": bool(v), "state": (v or {}).get("state", ""), "left": time_left(v, now) if v else "",
+                "image": icon_for(one["app"], "", "") if one["kind"] == LATELY else (themed(one["sign"]) if one.get("sign") else "") or program_icon(one["entry"]) or icon_for(one["app"], "", "")}
+        one.pop("sign", None)
+    return out
+
+
+def find(before: str) -> None:
+    """A name to look for in the panel's list. eww takes no typing, so a small window asks."""
+    asked = {"title": "Find a program", "yes": "Find", "fields": [{"key": "text", "name": "Name", "hint": "Empty shows everything", "value": before}]}
+    said = subprocess.run([str(Path(__file__).resolve().parent / "blackwall-launch"), "form"], input=json.dumps(asked), text=True, capture_output=True)
+    if said.returncode == 0 and said.stdout.strip():
+        # It goes into a jq filter inside the panel: letters and digits only.
+        text = re.sub(r"[^\w .-]", "", json.loads(said.stdout)["text"]).strip().lower()
+        run(["eww", "update", f"notif_find={text}"])
+
+
+def entry_of(app: str) -> str:
+    """The desktop file of a program with this name, which it may send along instead of the name."""
+    try:
+        return next((one["entry"] for one in installed() if app.lower() in (one["app"].lower(), one["entry"].lower())), "")
+    except Exception:           # noqa: BLE001 - without GLib the name alone has to do
+        return ""
 
 
 def pick() -> None:
@@ -668,6 +731,10 @@ def main() -> int:
             dnd_watch()
         elif cmd == "apps":
             apps_json(*((200, 20000) if rest == ["all"] else ()))
+        elif cmd == "programs":
+            print(json.dumps(everybody()))
+        elif cmd == "find":
+            find(rest[0] if rest else "")
         elif cmd == "silenced":
             as_json()
         elif cmd == "dnd-state":

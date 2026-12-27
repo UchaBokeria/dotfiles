@@ -20,7 +20,7 @@ set -uo pipefail
 
 LAUNCH="$HOME/.config/rofi/blackwall/launch"
 have() { command -v "$1" >/dev/null 2>&1; }
-jstr() { python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().rstrip("\n")))'; }
+jstr() { jq -Rs 'rtrimstr("\n")'; }
 
 # ---------------------------------------------------------------- status ---
 
@@ -380,8 +380,11 @@ wifi_psk() {
         # this poll past its 5s interval (see wifi_state comment).
         _devices="$(timeout 5 nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device 2>/dev/null)"
         export BW_NM_DEVICES="$_devices"
-        printf '{"wifi":%s,"eth":%s,"vpn":%s,"bt":%s}\n' \
-            "$(wifi_state)" "$(eth_state)" "$(vpn_state)" "$(bt_state)"
+        # Asked at the same time: one after the other took half a second, and a
+        # panel that opens waits for this.
+        exec 3< <(wifi_state) 4< <(eth_state) 5< <(vpn_state) 6< <(bt_state)
+        printf '{"wifi":%s,"eth":%s,"vpn":%s,"bt":%s}\n' "$(cat <&3)" "$(cat <&4)" "$(cat <&5)" "$(cat <&6)"
+        exec 3<&- 4<&- 5<&- 6<&-
         unset BW_NM_DEVICES
         ;;
     wifi-list)  wifi_list ;;
