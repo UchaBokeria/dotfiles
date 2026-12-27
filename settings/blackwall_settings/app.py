@@ -23,7 +23,7 @@ from blackwall_theme.tokens import build as tokens  # noqa: E402
 
 from . import pages as P  # noqa: E402
 from .kit import glide  # noqa: E402
-from . import store  # noqa: E402
+from . import programs, store  # noqa: E402
 
 APP = "dev.blackwall.settings"
 PANELS = Path(__file__).resolve().parents[2] / "scripts/blackwall-panels"
@@ -102,10 +102,20 @@ popover row:hover, popover row:selected {{ background: {t.accent_lo.css}; }}
 .reset:hover {{ background: {t.accent_lo.css}; }}
 .toast {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: 999px; padding: 9px 20px; margin: 18px;
           box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
+.tiles {{ padding: 8px; }}
+.tile {{ background: {t.sunken.css}; border-radius: {t.r_md}; padding: 12px 14px; }}
+.number {{ font-size: {t.size(22)}; font-weight: 700; font-feature-settings: "tnum"; }}
+.tile.warn .number {{ color: {t.warn.css}; }}
+.tile.bad .number {{ color: {t.bad.css}; }}
+progressbar trough {{ min-width: 20px; background: {t.sunken_deep.css}; border: none; border-radius: 999px; min-height: 5px; }}
+progressbar progress {{ min-width: 2px; background: {t.accent.css}; border: none; border-radius: 999px; min-height: 5px; }}
+.tile.good progress {{ background: {t.good.css}; }}
+.tile.warn progress {{ background: {t.warn.css}; }}
+.tile.bad progress {{ background: {t.bad.css}; }}
 scrollbar {{ background: transparent; border: none; }}
 scrollbar slider {{ background: {t.edge.css}; border: none; border-radius: 999px; min-width: 5px; }}
 tooltip {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: {t.r_md}; }}
-"""
+""" + programs.css(t)
 
 
 def label(text: str, *classes, **more) -> Gtk.Label:
@@ -124,6 +134,7 @@ class Window(Gtk.ApplicationWindow):
         self.field: Gtk.Text | None = None
         self.pages = book.build(laptop=bool(os.environ.get("BW_LAPTOP")) or any(os.path.exists(f"/sys/class/power_supply/BAT{n}") for n in (0, 1)))
         self.tabs: dict[str, Gtk.Button] = {}
+        self.wholes: dict[str, Gtk.Widget] = {}     # pages that draw themselves stay as they were left
 
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, css_classes=["side"])
         side.append(label(name, "brand"))
@@ -167,7 +178,7 @@ class Window(Gtk.ApplicationWindow):
         """PAGE, or PAGE:CARD with the title of a card on it."""
         page, _, self.goal = place.partition(":")
         self.search.set_text("")
-        self.open(page if page in self.tabs else self.pages[0].key)
+        self.open(page if page in self.tabs or page in getattr(self.book, "ALIAS", {}) else self.pages[0].key)
         # A slow answer may draw the page again; after this it is the owner's.
         GLib.timeout_add(2500, lambda: setattr(self, "goal", "") and False)
 
@@ -221,10 +232,31 @@ class Window(Gtk.ApplicationWindow):
         return False
 
     def open(self, key: str) -> None:
+        key, view = getattr(self.book, "ALIAS", {}).get(key, (key, ""))
         self.now = key
         for name, tab in self.tabs.items():
             (tab.add_css_class if name == key else tab.remove_css_class)("on")
-        self.ask(lambda: self.show(next(p for p in self.pages if p.key == key)))
+        page = next(p for p in self.pages if p.key == key)
+        if page.whole:
+            self.whole(page, view)
+        else:
+            self.ask(lambda: self.show(page))
+
+    def whole(self, page: P.Page, view: str = "") -> None:
+        """A page with a life of its own: it is made once and never drawn again from here."""
+        old = self.stack.get_visible_child()        # before adding: the first child becomes the visible one
+        widget = self.wholes.get(page.key)
+        if not widget:
+            widget = self.wholes[page.key] = page.whole(self)
+            self.stack.add_child(widget)
+        self.stack.set_visible_child(widget)
+        if old and old is not widget and old not in self.wholes.values():
+            GLib.timeout_add(220, lambda: self.stack.remove(old) and False)
+        if old is not widget:
+            widget.load()
+        if view:
+            widget.view(view)
+        widget.field.grab_focus()
 
     def ask(self, then) -> None:
         """Draw what is known, ask the machine off the main loop, draw again.
@@ -265,7 +297,7 @@ class Window(Gtk.ApplicationWindow):
             pass
 
     def show(self, page: P.Page) -> None:
-        if self.now != page.key or self.search.get_text():
+        if self.now != page.key or self.search.get_text() or page.whole:
             return
         groups = page.groups + (page.more(self.facts) if page.more else [])
         self.put(page.title, self.book.everything(self.facts.get("hypr", {})) if page.key == "all" else groups, page.key)
@@ -299,7 +331,7 @@ class Window(Gtk.ApplicationWindow):
                 page.append(head)
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
             for row in rows:
-                for line in self.items(row) if row.kind == "items" else [self.row(row)]:
+                for line in self.items(row) if row.kind == "items" else [self.tiles(row)] if row.kind == "tiles" else [self.row(row)]:
                     card.append(line)
             page.append(card)
             if head:
@@ -324,7 +356,7 @@ class Window(Gtk.ApplicationWindow):
             self.reveal(scroll, heads)
         elif at:
             GLib.idle_add(lambda: scroll.get_vadjustment().set_value(at) and False)
-        if old:
+        if old and old not in self.wholes.values():
             GLib.timeout_add(220, lambda: self.stack.remove(old) and False)
 
     # ---- rows ------------------------------------------------------------
@@ -387,6 +419,25 @@ class Window(Gtk.ApplicationWindow):
                     line.append(button)
             out.append(line)
         return out
+
+    def tiles(self, row: P.Row) -> Gtk.Widget:
+        """Numbers side by side, each with a line that shows how much of it is used."""
+        try:
+            found = list(row.options(self.facts))
+        except (KeyError, TypeError):
+            found = []
+        if not found:
+            return label("Looking…", "row", "hint")
+        grid = Gtk.Grid(column_homogeneous=True, column_spacing=8, row_spacing=8, css_classes=["tiles"])
+        for i, one in enumerate(found):
+            tile = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=["tile", one["state"]])
+            tile.append(label(one["title"], "hint"))
+            tile.append(label(one["value"], "number"))
+            tile.append(label(one["about"] or " ", "hint", ellipsize=Pango.EllipsizeMode.END))
+            if one["part"] is not None:
+                tile.append(Gtk.ProgressBar(fraction=max(0.0, min(1.0, one["part"])), margin_top=6))
+            grid.attach(tile, i % 3, i // 3, 1, 1)
+        return grid
 
     def change(self, row: P.Row, value) -> None:
         if self.loading:
@@ -547,7 +598,8 @@ class Window(Gtk.ApplicationWindow):
 
     def make_button(self, row, _value):
         control = Gtk.Button(label=row.options or "Open", css_classes=["push"])
-        control.connect("clicked", lambda *_: self.leave(row) if row.leave else self.change(row, None))
+        control.connect("clicked", lambda *_: self.leave(row) if row.leave else self.open(row.set.page) if hasattr(row.set, "page")
+                        else self.change(row, None))
         return control
 
     def leave(self, row) -> None:

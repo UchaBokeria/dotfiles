@@ -1232,6 +1232,10 @@ SSH: the servers of `~/.ssh/config`; Enter connects in a terminal without tmux, 
 adds one, a right click changes or deletes it. `ssh ALIAS` with Tab works in any terminal,
 and a password is asked in a window that can remember it (`blackwall-ssh`).
 
+System (`SUPER+M`), Programs: installing, removing and updating on one page. Typing
+suggests at once and Tab completes; a click picks several, and the bar below installs or
+removes them. Health shows the numbers of the machine and what can be cleaned.
+
 A right click on a button of the control center opens its settings.
 
 A reminder that is due is a card at the bottom right, and stays in the notifications.

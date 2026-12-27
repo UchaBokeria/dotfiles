@@ -46,18 +46,18 @@ def test_every_button_of_the_window_can_run(monkeypatch):
     ran = []
     monkeypatch.setattr(W, "spawn", lambda *cmd: ran.append(cmd) or (True, ""))
     facts = {"machine": {}, "health": [{"what": "x", "more": "", "fix": ["a"], "fix_name": "mend"}], "updates": {"list": []},
-             "saved": [("2026-08-24T18-57-17", "first")], "mine": [{"name": "htop", "mb": 1, "about": ""}],
-             "found": [{"name": "htop", "from": "extra", "about": "", "here": False}]}
-    monkeypatch.setitem(W.ASKED, "apps", "htop")
+             "saved": [("2026-08-24T18-57-17", "first")], "numbers": {"metrics": [], "leftovers": [{"what": "Logs", "bytes": 2e9}]}}
     names = {p.key for p in W.build(True)}
     for page in W.build(True):
         for _group, rows in page.groups + (page.more(facts) if page.more else []):
             for row in rows:
-                if row.kind == "button" and row.title != "Look again":
+                if row.kind == "button" and hasattr(row.set, "page"):
+                    assert row.set.page in names
+                elif row.kind == "button":
                     row.set(None)
                 for _n, _a, end in row.options(facts) if row.kind == "items" else ():
                     for _label, work in end if isinstance(end, list) else ():
-                        assert getattr(work, "page", "home") in names
+                        assert W.ALIAS.get(getattr(work, "page", "home"), (getattr(work, "page", "home"),))[0] in names
                         work()
     assert len(ran) > 20
     for part in (str(p) for cmd in ran for p in cmd):
@@ -68,3 +68,24 @@ def test_search_puts_the_named_package_first():
     text = ("aur/htop-vim 3-1 (+9 0.1) [1d]\n    vim keys\nextra/bashtop 1-1 (1 KiB 2 KiB)\n    like htop\n"
             "extra/htop 3.4-1 (1 KiB 2 KiB) (Installed)\n    Interactive process viewer")
     assert [(p["name"], p["here"]) for p in S.found_in(text, "htop")] == [("htop", True), ("htop-vim", False), ("bashtop", False)]
+
+
+def test_installed_reads_what_pacman_wrote(tmp_path):
+    for name, more in (("htop", "%SIZE%\n2097152\n\n%INSTALLDATE%\n1700000000\n\n"), ("libnl", "%REASON%\n1\n\n"), ("vim", "%SIZE%\n9999999\n\n")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "desc").write_text(f"%NAME%\n{name}\n\n%DESC%\nAbout {name}\n\n{more}%VALIDATION%\npgp\n\n")
+    found = S.installed(tmp_path)
+    assert [p["name"] for p in found] == ["vim", "htop"]
+    assert found[1] == {"name": "htop", "about": "About htop", "mb": 2.0, "date": 1700000000}
+
+
+def test_suggestions():
+    from blackwall_settings import packages as P
+    everything = P.available("extra/audacity 1:3.7-1 [installed]\n    Edit sound\nextra/sox 14-1\n    Record and edit sound\n",
+                             "audacity\tAUR\naudacity-git\tAUR\nnot-audacity\tAUR\nsox\textra\n")
+    assert everything["audacity"] == ("extra", "Edit sound") and everything["audacity-git"][0] == "aur"
+    assert P.suggest(everything, "audacity") == ["audacity", "audacity-git", "not-audacity"]
+    assert P.suggest(everything, "record sound") == ["sox"]
+    assert P.suggest(everything, "nothing like it") == [] and P.suggest(everything, " ") == []
+    assert P.complete(["audacity", "audacity-git", "audacious"], "aud") == "audaci"
+    assert P.complete(["audacity"], "audacity") == "audacity" and P.complete([], "x") == "x"

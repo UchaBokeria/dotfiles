@@ -21,7 +21,7 @@ from . import store
 
 @dataclass
 class Row:
-    kind: str                       # switch slider choice list text button info keys newkey newrule newstart chart items
+    kind: str                       # switch slider choice list text button info keys newkey newrule newstart chart items tiles
     title: str
     hint: str = ""
     opt: str = ""
@@ -44,6 +44,7 @@ class Page:
     title: str
     groups: list[tuple[str, list[Row]]] = field(default_factory=list)
     more: Callable[[dict], list] | None = None      # groups that depend on what is connected
+    whole: Callable[[Any], Any] | None = None       # a page that draws itself: gets the window, gives a widget
 
 
 def spawn(*cmd):

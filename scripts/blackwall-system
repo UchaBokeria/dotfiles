@@ -7,7 +7,8 @@
     blackwall-system remove [PACKAGE...]     remove packages, with their size
     blackwall-system health      what is wrong, and what repairs it
     blackwall-system fix WHAT    repair one of those
-    blackwall-system health|pending|installed --json, search WORDS     for the System window
+    blackwall-system clean        old packages, logs and crash files, with their size
+    blackwall-system health|metrics|pending|installed --json, search WORDS     for the System window
 """
 from __future__ import annotations
 
@@ -283,7 +284,8 @@ def found_in(text: str, asked: str) -> list[dict]:
 
 
 def search() -> int:
-    print(json.dumps(found_in(out("yay", "-Ss", "--color", "never", "--", *words()), " ".join(words()))))
+    asked = " ".join(words()).split()        # the window hands over one text
+    print(json.dumps(found_in(out("yay", "-Ss", "--color", "never", "--", *asked), " ".join(asked)) if asked else []))
     return 0
 
 
@@ -292,20 +294,23 @@ def waiting() -> int:
     return 0
 
 
-def installed() -> list[dict]:
-    """Packages asked for by name, largest first."""
-    mine, found, one = set(out("pacman", "-Qqe").splitlines()), [], {}
-    text = subprocess.run(["pacman", "-Qi"], capture_output=True, text=True, env=os.environ | {"LC_ALL": "C"}).stdout
-    for line in text.splitlines():
-        key, _, value = line.partition(":")
-        if key.strip() == "Name":
-            one = {"name": value.strip(), "about": "", "mb": 0.0}
-        elif key.strip() == "Description":
-            one["about"] = value.strip()
-        elif key.strip() == "Installed Size" and one["name"] in mine:
-            number, unit = value.split()
-            one["mb"] = float(number) * {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3}[unit] / 1024**2
-            found.append(one)
+def described(text: str) -> dict:
+    """A desc file of pacman's own database: %KEY%, then its lines."""
+    return {key: value.strip() for key, value in re.findall(r"^%(\w+)%\n(.*?)(?=\n\n|\Z)", text, re.M | re.S)}
+
+
+def installed(root: Path = Path("/var/lib/pacman/local")) -> list[dict]:
+    """Packages asked for by name, largest first. `pacman -Qi` says the same, but
+    takes seconds, because it also works out who needs whom."""
+    found = []
+    for path in root.glob("*/desc"):
+        try:
+            one = described(path.read_text(errors="replace"))
+        except OSError:
+            continue
+        if one.get("REASON", "0") == "0" and "NAME" in one:
+            found.append({"name": one["NAME"], "about": one.get("DESC", ""), "mb": int(one.get("SIZE") or 0) / 1024**2,
+                          "date": int(one.get("INSTALLDATE") or 0)})
     return sorted(found, key=lambda p: -p["mb"])
 
 
@@ -373,6 +378,99 @@ def problems() -> list[dict]:
     return found
 
 
+def size(path: str) -> int:
+    said = out("du", "-sb", path, timeout=20).split()
+    return int(said[0]) if said and said[0].isdigit() else 0
+
+
+def human(n: float) -> str:
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"
+
+
+def leftovers() -> list[dict]:
+    """What comes back by itself or is only history: {"what", "bytes"}"""
+    journal = re.search(r"take up ([\d.]+)([KMGT])", out("journalctl", "--disk-usage"))
+    logs = float(journal[1]) * 1024 ** ("KMGT".index(journal[2]) + 1) if journal else 0
+    found = [("Downloaded packages", size("/var/cache/pacman/pkg")), ("Build leftovers", size(str(HOME / ".cache/yay"))),
+             ("Logs", logs), ("Crash files", size("/var/lib/systemd/coredump")),
+             ("Thumbnails", size(str(HOME / ".cache/thumbnails")))]
+    return [{"what": what, "bytes": int(n)} for what, n in found if n >= 1e6]
+
+
+def level(value: float, warn: float, bad: float) -> str:
+    return "bad" if value >= bad else "warn" if value >= warn else "good"
+
+
+def metrics() -> list[dict]:
+    """Numbers that say how the machine is: {"title", "value", "about", "state", "part"}"""
+    found = []
+
+    def add(name, value, about="", state="good", part=None):
+        found.append({"title": name, "value": value, "about": about, "state": state, "part": part})
+    disk = shutil.disk_usage("/")
+    used = disk.used / (disk.used + disk.free)
+    add("Storage", f"{used:.0%}", f"{human(disk.free)} free", level(used, 0.85, 0.95), used)
+    memory = {k: int(v.split()[0]) for k, v in (line.split(":") for line in Path("/proc/meminfo").read_text().splitlines())}
+    used = 1 - memory["MemAvailable"] / memory["MemTotal"]
+    add("Memory", f"{used:.0%}", f"{human(memory['MemAvailable'] * 1024)} free", level(used, 0.85, 0.95), used)
+    load, cores = os.getloadavg()[1], os.cpu_count() or 1
+    add("Processor", f"{min(1, load / cores):.0%}", "average of 5 minutes", level(load / cores, 0.9, 1.5), min(1, load / cores))
+    heat, drive = 0, 0
+    for chip in Path("/sys/class/hwmon").glob("hwmon*"):
+        try:
+            name, warm = (chip / "name").read_text().strip(), int((chip / "temp1_input").read_text()) / 1000
+        except (OSError, ValueError):
+            continue
+        if name in ("k10temp", "coretemp", "zenpower"):
+            heat = max(heat, warm)
+        elif name == "nvme":
+            drive = max(drive, warm)
+    if heat:
+        add("Processor heat", f"{heat:.0f} °C", "", level(heat, 85, 95), heat / 100)
+    if drive:
+        add("Drive heat", f"{drive:.0f} °C", "", level(drive, 65, 75), drive / 100)
+    for cell in Path("/sys/class/power_supply").glob("BAT*"):
+        for kind in ("energy", "charge"):
+            try:
+                full, new = (int((cell / f"{kind}_{part}").read_text()) for part in ("full", "full_design"))
+            except (OSError, ValueError):
+                continue
+            add("Battery health", f"{min(1, full / new):.0%}", "of what it held when new", level(1 - full / new, 0.2, 0.4), min(1, full / new))
+            break
+    last = next((m[1] for line in reversed(Path("/var/log/pacman.log").read_text(errors="replace").splitlines())
+                 if (m := re.match(r"\[(\d{4}-\d\d-\d\d)T.*starting full system upgrade", line))), "")
+    if last:
+        days = int((time.time() - time.mktime(time.strptime(last, "%Y-%m-%d"))) // 86400)
+        add("Last update", "Today" if days < 1 else f"{days} day{'s' * (days > 1)}", "" if days < 1 else "ago", level(days, 21, 60))
+    crashes = [c for c in out("coredumpctl", "list", "--since", "-7d", "--no-legend", "-q", timeout=15).splitlines() if c.strip()]
+    names = sorted({c.split()[-2].rsplit("/", 1)[-1] for c in crashes if len(c.split()) > 2})
+    add("Crashes this week", str(len(crashes)), ", ".join(names[:3]), level(len(crashes), 3, 1e9))
+    if m := re.search(r"= ([\d.a-z ]+)$", out("systemd-analyze", "time").splitlines()[0] if out("systemd-analyze", "time") else ""):
+        add("Last start took", re.sub(r"\.\d+s", " s", m[1]).replace("min", " min").strip(), "")
+    return found
+
+
+def numbers() -> int:
+    print(json.dumps({"metrics": metrics(), "leftovers": leftovers()}))
+    return 0
+
+
+def clean() -> int:
+    """Only what comes back by itself; the parts that need the password ask one by one."""
+    title("What can go")
+    for one in leftovers():
+        print(f"  {human(one['bytes']):>9}  {one['what']}")
+    if ask("Clean thumbnails, colour and build caches?"):
+        do(HERE / "blackwall-clean", "--run")
+    if shutil.which("paccache") and ask("Old package files, keeping the last two versions?"):
+        do("sudo", "paccache", "-rk2")
+    if ask("Logs beyond 500 MB?"):
+        do("sudo", "journalctl", "--vacuum-size=500M")
+    if size("/var/lib/systemd/coredump") >= 1e6 and ask("Crash files older than a week?"):
+        do("sudo", "find", "/var/lib/systemd/coredump", "-type", "f", "-mtime", "+7", "-delete")
+    return 0
+
+
 def behind(table: list[str]) -> list[tuple[str, int]]:
     """repo-watch list: a header, then columns two or more spaces apart."""
     if not table or "BEHIND" not in table[0]:
@@ -417,7 +515,7 @@ def health() -> int:
 
 def main() -> int:
     work = {"update": update, "restore": restore, "install": install, "remove": remove, "health": health,
-            "fix": fix, "search": search, "pending": waiting, "installed": have}
+            "fix": fix, "clean": clean, "metrics": numbers, "search": search, "pending": waiting, "installed": have}
     if len(sys.argv) < 2 or sys.argv[1] not in work:
         sys.exit(__doc__)
     try:

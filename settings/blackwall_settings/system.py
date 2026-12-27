@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -21,8 +22,8 @@ REFRESH = True          # read again when the window comes back to the front: a 
 ENTER = True            # Enter in the search presses the first button found
 HOME = Path.home()
 S = store.SCRIPTS
-#: What was typed in the two search rows.
-ASKED = {"apps": "", "mine": ""}
+#: Pages that became one, and how it is shown then.
+ALIAS = {"update": ("apps", "updates"), "mine": ("apps", "installed")}
 UPDATES = store.STATE / "updates.json"
 
 
@@ -89,11 +90,8 @@ def saved() -> list[tuple[str, str]]:
 COMMON = {"machine": machine}
 ONLY = {
     "home": {"updates": updates, "health": lambda: _json("health", "--json"), "saved": saved},
-    "update": {"updates": updates},
-    "apps": {"found": lambda: _json("search", ASKED["apps"]) if ASKED["apps"] else []},
-    "mine": {"mine": lambda: _json("installed", "--json")},
     "restore": {"saved": saved},
-    "health": {"health": lambda: _json("health", "--json")},
+    "health": {"health": lambda: _json("health", "--json"), "numbers": lambda: _json("metrics", "--json")},
 }
 
 
@@ -121,33 +119,36 @@ def when(stamp: str) -> str:
     return time.strftime("%a %d %b %Y, %H:%M", time.strptime(stamp, "%Y-%m-%dT%H-%M-%S"))
 
 
+def leftovers(f):
+    found = f["numbers"]["leftovers"]
+    if found:
+        yield f"{sum(one['bytes'] for one in found) / 1e9:.1f} GB", "Only what comes back by itself; each part asks first", [("Clean", job("clean"))]
+    for one in found:
+        yield one["what"], "", f"{one['bytes'] / 1e9:.1f} GB" if one["bytes"] >= 1e9 else f"{one['bytes'] / 1e6:.0f} MB"
+
+
+def behind(f):
+    for one in f["health"]:
+        if one["what"].endswith("need pulling"):
+            for name in one["more"].split(", "):
+                yield name.rpartition(" (")[0], "", name.rpartition(" (")[2].rstrip(")") + " new"
+
+
 def problems(f):
     for one in f["health"]:
+        if one["what"].endswith("need pulling"):
+            continue                        # not a fault of the machine; a list of its own
         fix = [(one["fix_name"][:1].upper() + one["fix_name"][1:], job("fix", one["what"]))] if one["fix"] else ""
         yield one["what"], one["more"], fix
 
 
-def mine(f):
-    words = ASKED["mine"].lower().split()
-    hits = [p for p in f["mine"] if all(w in f"{p['name']} {p['about']}".lower() for w in words)]
-    for p in hits[:60]:
-        yield p["name"], f"{p['mb']:.0f} MB   {p['about']}", [("Remove", job("remove", p["name"]))]
-
-
-def found(f):
-    for p in f["found"]:
-        yield p["name"], f"{p['from']}   {p['about']}", "Installed" if p["here"] else [("Install", job("install", p["name"]))]
-
-
-def typed(key: str):
-    def keep(text):
-        ASKED[key] = str(text).strip()
-        return True, ""
-    return keep
-
-
 def tool(title, hint, *cmd, words=""):
     return Row("button", title, hint, set=opens(*cmd), options="Start", words=words, leave=True)
+
+
+def programs(window):
+    from .programs import Programs          # here, so that the pages can be read without GTK
+    return Programs(window, sys.modules[__name__])
 
 
 def build(laptop: bool) -> list[Page]:
@@ -169,23 +170,10 @@ def build(laptop: bool) -> list[Page]:
                     set=terminal(HOME / ".local/bin/leaf", S.parent / "docs/cheatsheet.md")),
             ]),
         ]),
-        Page("update", "\U000f06b0", "Updates", [
-            ("", [Row("button", "Update everything", "Packages, the rice and the AI tools, with a snapshot first",
-                      set=job("update"), options="Update", words="upgrade arch aur"),
-                  Row("button", "Look again", "", set=lambda _v: (bool(updates(True)), ""), options="Check")]),
-        ], more=lambda f: [("Waiting", [Row("items", "Everything is up to date", options=lambda f: [
-            (p["name"], f"{p['old']}  to  {p['new']}", "Restart after" if p["restart"] else "")
-            for p in f["updates"]["list"]])])]),
-        Page("apps", "\U000f03d7", "Install", [
-            ("", [Row("text", "Search Arch and the AUR", "Type a name or what it does, then Enter",
-                      get=lambda f: ASKED["apps"], set=typed("apps"), words="install package program app"),
-                  Row("button", "Browse the whole list", "In a terminal, several at once", set=job("install"), options="Browse")]),
-        ], more=lambda f: [("Found", [Row("items", "Nothing has that name", options=found)])] if ASKED["apps"] else []),
-        Page("mine", "\U000f01b4", "Remove", [
-            ("", [Row("text", "Filter", "Programs you installed, largest first", get=lambda f: ASKED["mine"],
-                      set=typed("mine"), words="remove uninstall delete package"),
-                  Row("button", "Pick several", "In a terminal", set=job("remove"), options="Pick")]),
-        ], more=lambda f: [("Installed", [Row("items", "Nothing has that name", options=mine)])]),
+        Page("apps", "\U000f03d7", "Programs", [
+            ("", [Row("button", "Install, remove and update programs", "Arch and the AUR", set=go("apps"), options="Open",
+                      words="install remove uninstall delete update upgrade package app program arch aur search")]),
+        ], whole=programs),
         Page("restore", "\U000f006f", "Restore", [
             ("From the snapshots", [
                 Row("button", "One file or folder", "Any earlier version, also of something deleted", set=job("restore", "file"),
@@ -196,7 +184,10 @@ def build(laptop: bool) -> list[Page]:
         ], more=lambda f: [("The rice, as it was", [Row("items", "Nothing saved yet", options=lambda f: [
             (when(stamp), about, [("Bring back", job("restore", "rice", stamp))]) for stamp, about in f["saved"][:40]])])]),
         Page("health", "\U000f04d9", "Health", [], more=lambda f: [
-            ("", [Row("items", "Nothing is wrong", options=problems)])]),
+            ("Now", [Row("tiles", "", options=lambda f: f["numbers"]["metrics"])]),
+            ("Needs a look", [Row("items", "Nothing is wrong", options=problems)]),
+            ("Can be cleaned", [Row("items", "Nothing worth cleaning", options=leftovers)]),
+            ("Projects behind their server", [Row("items", "All are up to date", options=behind)])]),
         Page("tools", "\U000f1064", "Tools", [
             ("From the screen", [
                 tool("Colour from the screen", "Click a spot; its code is copied", T, "colour", words="picker"),
