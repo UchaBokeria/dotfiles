@@ -383,3 +383,77 @@ def set_pointer(theme: str | None = None, size: int | None = None) -> tuple[bool
 
 def gsetting(name: str) -> str:
     return run("gsettings", "get", "org.gnome.desktop.interface", name)[1].strip("'")
+
+
+# ---- dictation (Voxtype) ---------------------------------------------------
+VOICE_CONF = Path.home() / ".config/voxtype/config.toml"
+VOICE_MARK = "# Written by the Settings app. Change things there, not here.\n"
+VOICE = {"engine": "parakeet", "language": "auto", "model": "base", "endpoint": "http://127.0.0.1:8765",
+         "output": "paste", "hold": False, "punctuation": False, "sounds": True, "pause": True}
+#: What makes it another setup; the rest are habits that go along.
+VOICE_KIND = ("engine", "language", "model", "endpoint")
+VOICE_LANGUAGES = [("auto", "Any"), ("en", "English"), ("ru", "Russian"), ("ka", "Georgian"), ("en,ru", "English and Russian"),
+                   ("en,ru,ka", "All three")]
+
+
+def voice() -> dict:
+    kept = load().get("voice", {}).get("now", {})
+    return VOICE | {k: v for k, v in kept.items() if k in VOICE}
+
+
+def voice_kind(v: dict) -> tuple:
+    """Only the parts its engine reads."""
+    parts = {"parakeet": (), "whisper": ("language", "model"), "server": ("language", "model", "endpoint")}[v["engine"]]
+    return (v["engine"], *(v[p] for p in parts))
+
+
+def voice_name(v: dict) -> str:
+    said = dict(VOICE_LANGUAGES).get(v["language"], v["language"])
+    return {"parakeet": "Parakeet", "whisper": f"Whisper {v['model']}, {said}",
+            "server": f"{v['model']} at {v['endpoint'].split('://')[-1]}, {said}"}[v["engine"]]
+
+
+def voice_toml(v: dict) -> str:
+    text = json.dumps                               # a TOML string is written the same way
+    flag = lambda b: "true" if b else "false"       # noqa: E731
+    lines = [VOICE_MARK, 'state_file = "auto"', f'engine = {text("parakeet" if v["engine"] == "parakeet" else "whisper")}',
+             "", "[hotkey]", "enabled = false", "", "[audio]", 'device = "default"', "sample_rate = 16000",
+             "max_duration_secs = 120", f"pause_media = {flag(v['pause'])}", "", "[audio.feedback]", f"enabled = {flag(v['sounds'])}", ""]
+    if v["engine"] == "parakeet":
+        lines += ["[parakeet]", 'model = "parakeet-tdt-0.6b-v3"', "on_demand_loading = true"]
+    else:
+        languages = v["language"].split(",")
+        lines += ["[whisper]"]
+        if v["engine"] == "server":
+            # A server takes one language; Voxtype would use the first of a list.
+            lines += ['backend = "remote"', f"remote_endpoint = {text(v['endpoint'])}", f"remote_model = {text(v['model'])}",
+                      f"language = {text(languages[0])}"]
+        else:
+            lines += [f"model = {text(v['model'])}", "on_demand_loading = true",
+                      f"language = {text(languages if len(languages) > 1 else languages[0])}"]
+    lines += ["", "[output]", f"mode = {text(v['output'])}", "fallback_to_clipboard = true", "",
+              "[output.notification]", "on_transcription = false", "", "[text]", f"spoken_punctuation = {flag(v['punctuation'])}", ""]
+    return "\n".join(lines)
+
+
+def set_voice(**change) -> tuple[bool, str]:
+    old = voice()
+    new = old | change
+    if new["engine"] == "server" and not re.fullmatch(r"https?://[^\s/]+(/\S*)?", new["endpoint"]):
+        return False, "The address starts with http:// or https://"
+    data = load().get("voice", {})
+    if voice_kind(new) != voice_kind(old):
+        recent = [r for r in data.get("recent", []) if voice_kind(VOICE | r) not in (voice_kind(old), voice_kind(new))]
+        save("voice", "recent", ([old] + recent)[:8])
+    save("voice", "now", new)
+    if VOICE_CONF.exists() and not VOICE_CONF.read_text().startswith(VOICE_MARK):
+        VOICE_CONF.replace(VOICE_CONF.with_name("config.toml.mine"))
+    write(VOICE_CONF, voice_toml(new))
+    if run("systemctl", "--user", "is-active", "-q", "voxtype")[0]:
+        return run("systemctl", "--user", "restart", "voxtype")
+    return True, ""
+
+
+def forget_voice(one: dict) -> tuple[bool, str]:
+    save("voice", "recent", [r for r in load().get("voice", {}).get("recent", []) if r != one])
+    return True, ""

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The dictation key. Hyprland runs `down` on press and `up` on release; which of
+# them matter is chosen in Settings, Dictation (hold to talk, or press twice).
+#
+#   blackwall-voice down|up
+#   blackwall-voice setup     install Voxtype and choose a speech model
+set -uo pipefail
+here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+hold="$(jq -r '.voice.now.hold // false' "$HOME/.local/state/blackwall/settings.json" 2>/dev/null)"
+
+case "${1:-}" in
+    setup)
+        yay -S --needed voxtype-bin && voxtype setup model && voxtype setup systemd
+        read -rp "Enter closes this window"
+        exit ;;
+    down|up) ;;
+    *) sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+
+if ! command -v voxtype >/dev/null; then
+    [[ "$1" == down ]] && { notify-send -a blackwall "Dictation is not set up yet"; "$here/blackwall-settings" voice; }
+    exit 0
+fi
+if [[ "$hold" == true ]]; then
+    if [[ "$1" == down ]]; then voxtype record start; else voxtype record stop; fi
+elif [[ "$1" == down ]]; then
+    voxtype record toggle
+fi

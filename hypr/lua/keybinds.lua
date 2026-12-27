@@ -42,6 +42,8 @@ hl.bind(SUPER .. " + CTRL + Q", run("hyprlock"))
 hl.bind(SUPER .. " + CTRL + SPACE",
     run(bw .. "/scripts/blackwall-settings"))
 hl.bind(SUPER .. " + I", run(bw .. "/scripts/blackwall-settings keys"))
+hl.bind(SUPER .. " + Z", run(bw .. "/scripts/blackwall-voice down"))
+hl.bind(SUPER .. " + Z", run(bw .. "/scripts/blackwall-voice up"), { release = true })
 hl.bind(SUPER .. " + M", run(bw .. "/scripts/blackwall-menu"))
 hl.bind(SUPER .. " + E", run(bw .. "/scripts/blackwall-tools emoji"))
 hl.bind(SUPER .. " + C", run(bw .. "/scripts/blackwall-tools colour"))

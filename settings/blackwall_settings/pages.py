@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -241,6 +242,46 @@ def screen_groups(f) -> list[tuple[str, list["Row"]]]:
     return out
 
 
+def said(key: str):
+    return {"get": lambda f: store.voice()[key], "set": lambda v: store.set_voice(**{key: v})}
+
+
+def voice_groups(f) -> list[tuple[str, list["Row"]]]:
+    v = store.voice()
+    ready = shutil.which("voxtype")
+    engine = [Row("choice", "Speech engine", {
+        "parakeet": "English, Russian and 23 more; no Georgian. Finds the language itself",
+        "whisper": "On this machine, every language. Larger models hear better and are slower",
+        "server": "Any server that speaks the OpenAI way, for example a Georgian model"}[v["engine"]],
+        options=[("parakeet", "Parakeet"), ("whisper", "Whisper"), ("server", "Server")], **said("engine"))]
+    if v["engine"] != "parakeet":
+        engine.append(Row("list", "Language", options=store.VOICE_LANGUAGES, **said("language")))
+    if v["engine"] == "whisper":
+        engine.append(Row("choice", "Model", options=[(m, m) for m in ("base", "small", "medium", "large-v3-turbo")], **said("model")))
+    if v["engine"] == "server":
+        engine += [Row("text", "Address", **said("endpoint")), Row("text", "Model", **said("model"))]
+    out = [] if ready else [("", [Row("button", "Voxtype is not installed", "Installs it and lets you choose a speech model",
+                                      options="Set it up", set=lambda _: spawn("kitty", "--class", "blackwall-job", "env", "START_TMUX=0",
+                                                                               store.SCRIPTS / "blackwall-voice", "setup"))])]
+    return out + [
+        ("Listening", engine),
+        ("Recent setups", [Row("items", "What you used before shows up here", options=voices)]),
+        ("Habits", [
+            Row("switch", "Hold the key to talk", "Otherwise press once to start and once to stop", **said("hold")),
+            Row("info", "Key", "Change it under Shortcuts", get=lambda f: f["kept"].get("keys", {}).get("super+z", "SUPER + Z") or "Off"),
+            Row("choice", "Put the words", options=[("paste", "Paste"), ("type", "Type"), ("clipboard", "Clipboard only")], **said("output")),
+            Row("switch", "Say the punctuation", "\u201cperiod\u201d becomes a full stop", **said("punctuation")),
+            Row("switch", "Sounds at start and stop", **said("sounds")),
+            Row("switch", "Pause music while talking", **said("pause")),
+        ])]
+
+
+def voices(f):
+    for one in f["kept"].get("voice", {}).get("recent", []):
+        yield store.voice_name(store.VOICE | one), "", [
+            ("Use", lambda o=one: store.set_voice(**o)), ("Remove", lambda o=one: store.forget_voice(o))]
+
+
 def shortcut_groups() -> list[tuple[str, list["Row"]]]:
     groups: dict[str, list[Row]] = {}
     for group, key, name in store.shortcuts():
@@ -374,6 +415,7 @@ def build(laptop: bool) -> list[Page]:
                     options=devices("sources"), words="microphone input"),
             ]),
         ]),
+        Page("voice", "\U000f036c", "Dictation", [], more=voice_groups),
         Page("notify", "\U000f009a", "Notifications", [
             ("", [
                 Row("switch", "Do not disturb", "Nothing pops up; the list still collects it",

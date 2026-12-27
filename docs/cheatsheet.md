@@ -1192,6 +1192,9 @@ blackwall-settings keys       # look display windows input keys power net sound 
 - Choices live in `~/.local/state/blackwall/settings.json`, outside the repo, so
   each machine keeps its own. Delete the file and reload to start over.
 
+**Dictation** (`SUPER+Z`, page "Dictation"): "Set it up" installs Voxtype. A setup
+you replace stays under "Recent setups" with a button to use it again.
+
 ## Calendar
 
 The **date** half of the waybar clock opens it. Three views in one pane:

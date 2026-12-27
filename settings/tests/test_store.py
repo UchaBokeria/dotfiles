@@ -83,6 +83,28 @@ class Store(unittest.TestCase):
         now = {"name": "DP-1", "width": 1, "height": 1, "refreshRate": 60.0, "x": 0, "y": 0, "scale": 1}
         self.assertIn("only screen", self.s.try_screen(now, off=True)[1])
 
+    def test_dictation(self):
+        import tomllib
+        s = self.s
+        s.VOICE_CONF = s.STATE / "voxtype/config.toml"
+        s.VOICE_CONF.parent.mkdir(parents=True)
+        s.VOICE_CONF.write_text("mine")
+        s.run = lambda *a, **k: (False, "")
+        s.set_voice(sounds=False)
+        self.assertEqual(s.load()["voice"].get("recent", []), [])       # a habit is no new setup
+        self.assertEqual((s.VOICE_CONF.parent / "config.toml.mine").read_text(), "mine")
+        s.set_voice(engine="whisper", language="en,ru", model="small")
+        conf = tomllib.loads(s.VOICE_CONF.read_text())
+        self.assertEqual((conf["whisper"]["language"], conf["hotkey"]["enabled"]), (["en", "ru"], False))
+        s.set_voice(engine="server", language="ka", model='a"b')
+        self.assertEqual(tomllib.loads(s.VOICE_CONF.read_text())["whisper"]["remote_model"], 'a"b')
+        self.assertFalse(s.set_voice(endpoint="somewhere")[0])
+        recent = s.load()["voice"]["recent"]
+        self.assertEqual([r["engine"] for r in recent], ["whisper", "parakeet"])
+        s.set_voice(**recent[0])                                        # back, and no doubles
+        self.assertEqual([r["engine"] for r in s.load()["voice"]["recent"]], ["server", "parakeet"])
+        self.assertEqual(s.voice()["model"], "small")
+
     def test_idle_times(self):
         self.s.subprocess = type("Quiet", (), {"Popen": staticmethod(lambda *a, **k: None), "DEVNULL": -3})
         self.assertEqual(self.s.idle_times(),
