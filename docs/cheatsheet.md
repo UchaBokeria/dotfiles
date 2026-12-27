@@ -1002,8 +1002,16 @@ opened. The RTX shows up only while something uses it.
 
 A message that stays until it is closed, also in Do Not Disturb: processor or Radeon at
 97 °C for 20 seconds (their limit is 100), RTX at 87 °C (it slows down at 89, switches off
-at 92), less than 7% of the memory left. The same one comes again after half an hour at the
-earliest.
+at 92), SSD at 84 °C, less than 7% of the memory left. The same one comes again after half an
+hour at the earliest. As long as it lasts there is also a red badge in the bar; a click opens
+the sensors. High and critical values carry a badge on the page and in the battery panel too.
+
+The **i** beside a value says what is normal, from where on it is critical and what to try.
+
+The laptop's fans follow the processor and graphics chips only. While it charges and does
+little, the chips stay cool, the fans stay off and the case still gets warm from the battery
+and the charging electronics. Settings, Performance, Fans, **Soft** keeps the two outer fans
+turning at their slowest instead (2400 rpm); it is remembered for the mode it was set in.
 
 ### Network
 
@@ -1246,7 +1254,7 @@ kernel is not part of a snapshot, so that needs the boot menu.
 |---|---|
 | `SUPER+E` | emoji, copied and pasted |
 | `SUPER+C` | colour of a point on the screen, copied as #rrggbb |
-| `SUPER+T` | the Reminders window. Type `20m tea`, `15:30 call`, `fri 10:00 dentist`; survives a restart |
+| `SUPER+T` | Reminders: tasks with states, steps, times and alarms. Type `20m tea`, `15:30 call`, `fri 10:00 dentist`, or click the time; survives a restart |
 | `SUPER+O` | text from the screen, or what a QR code says |
 
 ```
@@ -1266,6 +1274,12 @@ suggests at once and Tab completes; a click picks several, and the bar below ins
 removes them. Health shows the numbers of the machine and what can be cleaned.
 
 A right click on a button of the control center opens its settings.
+
+Without a time it is a task that waits in the list. A task has a state (To do, Doing, Waiting,
+Done; click the badge to change it) and can have steps: **Add a step**, Enter for the next one,
+Ctrl+Enter saves. The times and the alarm below belong to the line with the cursor, so every
+step can have its own. Below are times from now, the next seven days and every hour. Finished
+ones stay under Done for a week. Tasks are in `~/.local/state/blackwall/tasks.json`.
 
 A reminder that is due is a card at the bottom right, and stays in the notifications.
 Under the text field: **Alarm** rings until it is stopped, also in Do Not Disturb, with

@@ -4,7 +4,7 @@
     blackwall-perf status              everything below, as JSON
     blackwall-perf own on|off          limits of one's own for the mode in use
     blackwall-perf limit NAME WATTS    one of them (asusctl armoury list)
-    blackwall-perf fans default|quiet|cool      the fans in the mode in use
+    blackwall-perf fans default|quiet|soft|cool      the fans in the mode in use
     blackwall-perf slash off|MODE      the light on the lid
     blackwall-perf sound on|off        the sound at start
 
@@ -27,8 +27,12 @@ ATTRIBUTES = Path("/sys/class/firmware-attributes/asus-armoury/attributes")
 #: temperature: fan speed in percent. The firmware still slows everything down at its own limit.
 CURVES = {
     "quiet": "48c:2%,58c:8%,64c:14%,70c:24%,76c:36%,82c:52%,88c:75%,94c:100%",
+    # Never still: charging warms the battery, which the curves above do not feel. 3% is
+    # the slowest the two outer fans turn (2400 rpm); the louder middle one waits.
+    "soft": "30c:3%,46c:4%,54c:8%,62c:14%,67c:24%,71c:38%,75c:56%,80c:80%",
     "cool": "40c:14%,48c:24%,55c:34%,60c:45%,65c:56%,70c:70%,76c:85%,84c:100%",
 }
+MIDDLE = {"soft": "30c:0%,46c:2%,54c:8%,62c:14%,67c:24%,71c:38%,75c:56%,80c:80%"}
 SLASH = ("Static", "Bounce", "Slash", "Loading", "BitStream", "Transmission", "Flow", "Flux", "Phantom", "Spectrum", "Hazard",
          "Interfacing", "Ramp", "GameOver", "Start", "Buzzer")
 
@@ -115,7 +119,7 @@ def main() -> int:
         if arg == "default":
             command = [["fan-curve", "--mod-profile", mode, "--enable-fan-curves", "false"], ["fan-curve", "--default"]]
         else:
-            command = [["fan-curve", "--mod-profile", mode, "--fan", fan, "--data", CURVES[arg]] for fan in ("cpu", "gpu", "mid")]
+            command = [["fan-curve", "--mod-profile", mode, "--fan", fan, "--data", MIDDLE.get(arg, CURVES[arg]) if fan == "mid" else CURVES[arg]] for fan in ("cpu", "gpu", "mid")]
             command.append(["fan-curve", "--mod-profile", mode, "--enable-fan-curves", "true"])
     elif what == "slash" and arg in ("off", *SLASH):
         command = [["slash", "set", "--disable"]] if arg == "off" else [["slash", "set", "--enable", "--mode", arg]]

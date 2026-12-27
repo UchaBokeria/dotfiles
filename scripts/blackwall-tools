@@ -145,7 +145,7 @@ def remind(text: str) -> None:
         subprocess.Popen([Path(__file__).resolve().parent / "blackwall-reminders"], start_new_session=True)
         return
     try:
-        at, about = set_reminder(text)
+        at, about, _name = set_reminder(text)
     except ValueError as why:
         tell("No reminder set", str(why))
         sys.exit(f"no reminder set: {why}")
@@ -153,8 +153,9 @@ def remind(text: str) -> None:
     print(f"{at:%Y-%m-%d %H:%M}  {about}")
 
 
-def set_reminder(text: str, how: dict | None = None) -> tuple[datetime, str]:
-    at, about = when(text, datetime.now())
+def set_reminder(text: str, how: dict | None = None, at: datetime | None = None) -> tuple[datetime, str, str]:
+    """When, what, and the name it goes by. The time is in the text unless it is given."""
+    at, about = (at, text) if at else when(text, datetime.now())
     about = about or "Time is up"
     name = f"blackwall-remind-{at:%Y%m%d%H%M}-{os.getpid()}{time.time_ns() % 1000000}"
     UNITS.mkdir(parents=True, exist_ok=True)
@@ -163,8 +164,7 @@ def set_reminder(text: str, how: dict | None = None) -> tuple[datetime, str]:
     (STATE / "reminders").mkdir(parents=True, exist_ok=True)
     (STATE / "reminders" / name).write_text(about)
     if how:         # an alarm, its sound, or one that goes away by itself
-        (STATE / "reminders-how").mkdir(parents=True, exist_ok=True)
-        (STATE / "reminders-how" / name).write_text(json.dumps(how, ensure_ascii=False))
+        link(name, how)
     (UNITS / f"{name}.service").write_text(
         f"[Unit]\nDescription=Reminder\n[Service]\nType=oneshot\n"
         f"ExecStart={Path(__file__).resolve()} ring {name}\n")
@@ -176,7 +176,13 @@ def set_reminder(text: str, how: dict | None = None) -> tuple[datetime, str]:
     if done.returncode:
         drop(name)
         raise ValueError(done.stderr.strip())
-    return at, about
+    return at, about, name
+
+
+def link(name: str, way: dict) -> None:
+    """Write down what belongs to a reminder that is already set."""
+    (STATE / "reminders-how").mkdir(parents=True, exist_ok=True)
+    (STATE / "reminders-how" / name).write_text(json.dumps(way, ensure_ascii=False))
 
 
 def how(name: str) -> dict:

@@ -11,11 +11,14 @@
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
       label)))
 
-;; A temperature, or the fans. What is not there says so instead of 0.
-(defwidget heat_cell [label value ?hot]
-  (box :orientation "v" :space-evenly false :spacing 1
-    (label :class "heat-value num ${hot ? "hot" : ""}" :xalign 0 :text value)
-    (label :class "stat-label" :xalign 0 :text label)))
+;; A temperature, memory or the fans, with what is normal and what helps behind the i.
+(defwidget heat_cell [label value about ?level]
+  (box :orientation "v" :space-evenly false :spacing 1 :tooltip about
+    (label :class "heat-value num ${level}" :xalign 0 :text value)
+    (box :orientation "h" :space-evenly false :spacing 4
+      (label :class "stat-label" :xalign 0 :text label)
+      (label :class "about-i" :text "󰋽"))
+    (label :class "level ${level}" :halign "start" :visible {level != ""} :text {level == "critical" ? "Critical" : "High"})))
 
 ;; The one that matters most, so it is the size of a button, not of a word.
 (defwidget power_mode [value icon label about tip]
@@ -92,13 +95,14 @@
         (power_choice :value "full" :label "Full once" :current "" :command "charge" :tip "Fill it completely this one time, then the limit is back")))
 
     (eventbox :cursor "hand2"
-      (button :class "cc-card press" :tooltip "Every sensor, live" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings sensors &"
+      (button :class "cc-card press" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings sensors &"
         (box :orientation "h" :space-evenly false :spacing 4
           (box :orientation "h" :space-evenly true :hexpand true
-            (heat_cell :label "Processor" :value "${power.heat.cpu}°" :hot {power.heat.cpu >= 90})
-            (heat_cell :label "Graphics" :value {power.heat.gpu > 0 ? "${power.heat.gpu}°" : "–"} :hot {power.heat.gpu >= 90})
-            (heat_cell :label "SSD" :value {power.heat.ssd > 0 ? "${power.heat.ssd}°" : "–"} :hot {power.heat.ssd >= 75})
-            (heat_cell :label {power.heat.fan > 0 ? "Fans, rpm" : "Fans"} :value {power.heat.fan > 0 ? power.heat.fan : "Off"}))
+            (heat_cell :label "CPU" :value "${power.heat.cpu}°" :level {power.heat.level.cpu} :about {power.heat.about.cpu})
+            (heat_cell :label "GPU" :value {power.heat.gpu > 0 ? "${power.heat.gpu}°" : "–"} :level {power.heat.level.gpu} :about {power.heat.about.gpu})
+            (heat_cell :label "SSD" :value {power.heat.ssd > 0 ? "${power.heat.ssd}°" : "–"} :level {power.heat.level.ssd} :about {power.heat.about.ssd})
+            (heat_cell :label "Memory" :value "${power.heat.mem}%" :level {power.heat.level.mem} :about {power.heat.about.mem})
+            (heat_cell :label "Fans" :value {power.heat.fan > 0 ? power.heat.fan : "Off"} :level "" :about {power.heat.about.fan}))
           (label :class "arrow" :valign "center" :text "󰅂"))))
 
     ;; The whole card is a button to the full list.

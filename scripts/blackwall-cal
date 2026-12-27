@@ -79,6 +79,18 @@ def plans(data: dict, day: str) -> list[str]:
     return [i.get("text", "") for i in data.get(day, []) if not i.get("done")]
 
 
+def with_tasks(data: dict) -> dict:
+    """The plans, and with them the tasks of a day that have no time. Those with one are in reminders()."""
+    out = {day: list(found) for day, found in data.items() if day != "_notes"}
+    try:
+        for task in json.loads((REMINDERS.parent / "tasks.json").read_text()):
+            if task.get("day"):
+                out.setdefault(task["day"], []).append({"text": task["text"], "done": task["status"] == "done"})
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return out
+
+
 def read_zones() -> list[tuple[str, str]]:
     if not ZONES.exists():
         return list(DEFAULT_ZONES)
@@ -108,7 +120,7 @@ def cmd_month(arg: str | None) -> None:
     else:
         year, month = today.year, today.month
 
-    data, timed, notes = load(), reminders(), load().get("_notes", {})
+    data, timed, notes = with_tasks(load()), reminders(), load().get("_notes", {})
     weeks = []
     for week in CAL.monthdatescalendar(year, month):
         row = []
@@ -298,7 +310,7 @@ def cmd_zones() -> None:
 
 def cmd_due() -> None:
     iso = date.today().isoformat()
-    pending = [i["text"] for i in load().get(iso, []) if not i.get("done")]
+    pending = [i["text"] for i in with_tasks(load()).get(iso, []) if not i.get("done")]
     print(json.dumps(pending))
 
 

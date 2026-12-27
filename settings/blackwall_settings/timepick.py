@@ -174,7 +174,10 @@ class Picker(Gtk.Box):
         parts.append(self.wheels(start))
         self.append(parts)
         foot = Gtk.Box(spacing=12)
-        self.means = Gtk.Label(css_classes=["means"], xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END, margin_start=4)
+        # It takes what is left and asks for nothing, or the window would change its width with every turn.
+        self.means = Gtk.Label(css_classes=["means"], xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END, margin_start=4,
+                               width_chars=1, max_width_chars=1)
+        self.set_size_request(320 if day else -1, -1)
         self.set = Gtk.Button(label="Set", css_classes=["set"], can_focus=False)
         self.set.connect("clicked", lambda *_: self.finish())
         foot.append(self.means)

@@ -56,6 +56,14 @@ def test_what_is_critical(machine, monkeypatch):
     assert [one["key"] for one in sensors.critical()] == ["cpu", "rtx", "memory"]
 
 
+def test_the_i_says_what_is_normal(machine):
+    said = sensors.advice("rtx.heat")
+    assert said.startswith("Normal: ") and "High from 84 °C, critical from 87 °C" in said and "Try: " in said
+    assert sensors.advice("disk.read") == ""
+    assert sensors.Sensor("cpu.heat", "", 91, "°C").level == "high" and sensors.Sensor("cpu.heat", "", 98, "°C").level == "critical"
+    assert sensors.badge([{"key": "cpu", "title": "Processor at 98 °C"}, {"key": "memory", "title": "x"}]) == "Processor 98° +1"
+
+
 def test_an_alarm_is_said_once(machine):
     loader = SourceFileLoader("bw_power_alarms", str(SCRIPTS / "blackwall-power"))
     power = module_from_spec(spec_from_loader(loader.name, loader))

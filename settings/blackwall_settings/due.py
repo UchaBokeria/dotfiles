@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from ctypes import CDLL
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 os.environ.setdefault("GSK_RENDERER", "gl")     # Vulkan would wake a sleeping NVIDIA card
@@ -30,6 +30,9 @@ from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 from blackwall_theme.live import follow  # noqa: E402
 
 from .kit import EASE  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import blackwall_tasks as tasks  # noqa: E402
 
 ICONS = Path(__file__).resolve().parents[1] / "icons/hicolor/scalable/apps"
 BELL = "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
@@ -121,6 +124,7 @@ class Cards(Gtk.Window):
     def __init__(self, app, tools):
         super().__init__(application=app, decorated=False, default_width=396)
         self.tools, self.folder = tools, tools.STATE / "reminders-due"
+        self.tasks = tasks.Tasks(tools)
         self.cards: dict[str, Gtk.Widget] = {}
         self.sounds: dict[str, Sound] = {}
         Layer.init_for_window(self)
@@ -154,6 +158,8 @@ class Cards(Gtk.Window):
         late = datetime.now() - at
         when = f"{at:%H:%M}" if late.total_seconds() < 90 else f"{at:%a %H:%M}, while you were away"
         song = (what.get("sound") or {}).get("title", "")
+        if what.get("of"):          # a step of a checklist: of which one
+            text.append(Gtk.Label(label=what["of"], css_classes=["at"], xalign=0, ellipsize=Pango.EllipsizeMode.END))
         text.append(Gtk.Label(label=when + (f"  ·  {song}" if alarm and song else ""), css_classes=["at"], xalign=0, ellipsize=Pango.EllipsizeMode.END))
         top.append(text)
         card.append(top)
@@ -169,18 +175,21 @@ class Cards(Gtk.Window):
             self.sounds[name] = Sound(what.get("sound") or {})
             GLib.timeout_add_seconds(RINGS, lambda: self.hush(name) and False)
         elif not alarm and not what.get("stay", True):
-            GLib.timeout_add_seconds(STAYS, lambda: self.answer(name, what, 0) and False)
+            GLib.timeout_add_seconds(STAYS, lambda: self.answer(name, what, 0, True) and False)
 
     def hush(self, name: str) -> None:
         if sound := self.sounds.pop(name, None):
             sound.stop()
 
-    def answer(self, name: str, what: dict, minutes: int) -> None:
+    def answer(self, name: str, what: dict, minutes: int, by_itself: bool = False) -> None:
         card = self.cards.pop(name, None)
         if not card:
             return
         self.hush(name)
-        if minutes:
+        if what.get("task"):
+            later = datetime.now() + timedelta(minutes=minutes)
+            self.tasks.answered(what, later.strftime(tasks.FORMAT) if minutes else "", by_itself)
+        elif minutes:
             self.tools.set_reminder(f"{minutes}m {what['about']}", {k: what[k] for k in ("alarm", "stay", "sound") if k in what})
         (self.folder / name).unlink(missing_ok=True)
         self.box.remove(card)

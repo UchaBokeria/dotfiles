@@ -20,7 +20,56 @@ class Sensor:
     name: str
     value: float
     unit: str               # °C, %, W, GHz, rpm, GB, MB/s, V, or "" for a plain number
-    hot: float = 0          # from here on it is worth a warning
+
+    @property
+    def level(self) -> str:
+        """critical, high or nothing."""
+        return b.level(self.value) if (b := bounds(self.key)) else ""
+
+
+@dataclass
+class Bounds:
+    """What is normal for a sensor, from where on it is high and critical, and what helps."""
+    normal: str
+    high: float
+    critical: float
+    help: str
+
+    def level(self, value: float) -> str:
+        return "critical" if value >= self.critical else "high" if value >= self.high else ""
+
+
+AIR = "Lift it off the bed or blanket, clean the fans, close what works hard, or choose a calmer mode"
+#: By the start of a sensor's key. The limits of the chips: AMD and Intel give 100 °C;
+#: the RTX 5060 Laptop says 87, 89 and 92 of itself (nvidia-smi -q -d TEMPERATURE);
+#: the laptop's SSD gives 86 as its most and 88 as critical.
+BOUNDS = {
+    "cpu.load": Bounds("anything; 100% for minutes only while building, converting or playing", 101, 102, "See Processes for what is busy"),
+    "cpu.heat": Bounds("35 to 60 °C at rest, up to 95 °C under load", 90, 97, AIR),
+    "cpu.Core": Bounds("like the processor", 90, 97, AIR),
+    "gpu.heat": Bounds("35 to 60 °C at rest, up to 90 °C under load", 90, 97, AIR),
+    "rtx.heat": Bounds("45 to 82 °C while it works", 84, 87, "Lower the game's settings or frame rate, use Turbo for stronger fans, give it air"),
+    "ssd.heat": Bounds("30 to 60 °C, up to 75 °C while copying", 75, 84, "Let a long copy finish or pause it, give the machine air"),
+    "mem.load": Bounds("up to 80%", 85, 93, "Close browser tabs and programs you do not need; Processes shows the largest"),
+    "fan.": Bounds("off or slow at rest, up to 7000 rpm under load", 1e9, 1e9, "Off although it is hot? Settings, Performance, Fans, Soft or Cooler"),
+    "bat.watts": Bounds("5 to 25 W in use, up to 60 W while charging", 1e9, 1e9, "High on battery? Look at Processes, or use Silent"),
+    "bat.health": Bounds("above 80%", 1e9, 1e9, "It falls slowly by itself. A charge limit of 80% slows that down"),
+    "acpitz": Bounds("30 to 70 °C", 90, 105, AIR), "pch": Bounds("40 to 80 °C", 90, 100, AIR),
+    "mt7": Bounds("40 to 75 °C", 85, 95, "A long download warms it. Give the machine air"), "iwlwifi": Bounds("40 to 75 °C", 85, 95, "A long download warms it. Give the machine air"),
+}
+
+
+def bounds(key: str) -> Bounds | None:
+    return next((b for start, b in BOUNDS.items() if key.startswith(start)), None)
+
+
+def advice(key: str) -> str:
+    """The words behind the i: normal, critical, what to try."""
+    if not (b := bounds(key)):
+        return ""
+    unit = "%" if key == "mem.load" else " °C"
+    from_here = f"\nHigh from {b.high:.0f}{unit}, critical from {b.critical:.0f}{unit}" if b.high < 101 else ""
+    return f"Normal: {b.normal}{from_here}\nTry: {b.help}"
 
 
 def text(path: Path) -> str:
@@ -106,11 +155,9 @@ def rtx_now() -> dict:
         return {}
 
 
-#: Where it gets serious. The processor: AMD and Intel both give 100 °C as the most,
-#: and it slows itself down there. The RTX 5060 Laptop says it of itself (nvidia-smi
-#: -q -d TEMPERATURE): 87 °C is its most, it slows down at 89 and switches off at 92.
-CPU_MOST, RTX_MOST = 97, 87
-MEMORY_LEAST = 7        # percent still free
+#: Where it gets serious.
+CPU_MOST, RTX_MOST = BOUNDS["cpu.heat"].critical, BOUNDS["rtx.heat"].critical
+MEMORY_LEAST = 100 - BOUNDS["mem.load"].critical        # percent still free
 
 
 def critical() -> list[dict]:
@@ -123,9 +170,20 @@ def critical() -> list[dict]:
         out.append({"key": "gpu", "title": f"Radeon graphics at {now['gpu']} °C", "body": "Its limit is 100 °C. Give it air, or close what works hard"})
     if (card := rtx_now()) and card["heat"] >= RTX_MOST:
         out.append({"key": "rtx", "title": f"RTX at {card['heat']:.0f} °C", "body": "It slows down at 89 °C and switches off at 92 °C. Stop the game or the AI for a moment"})
+    if now["ssd"] >= BOUNDS["ssd.heat"].critical:
+        out.append({"key": "ssd", "title": f"SSD at {now['ssd']} °C", "body": "It slows down to protect itself. Pause a long copy, give the machine air"})
     if (free := free_memory()) < MEMORY_LEAST:
         out.append({"key": "memory", "title": f"Memory is almost full, {free:.0f}% left", "body": ""})
     return out
+
+
+def badge(found: list[dict]) -> str:
+    """The first of them as short as the bar needs it."""
+    if not found:
+        return ""
+    number = re.search(r"\d+", found[0]["title"])
+    return {"cpu": "Processor", "gpu": "Graphics", "rtx": "RTX", "ssd": "SSD", "memory": "Memory"}[found[0]["key"]] + " " + (
+        "full" if found[0]["key"] == "memory" else f"{number[0]}°") + (f" +{len(found) - 1}" if len(found) > 1 else "")
 
 
 def free_memory() -> float:
@@ -139,7 +197,10 @@ def brief() -> dict:
     found = chips()
     first = lambda names: next((h[0][1] for n in names for c in found.get(n, []) if (h := heats(c))), 0)
     fans = [number(f) or 0 for c in found.get("asus", []) for f in c.glob("fan*_input")]
-    return {"cpu": round(first(CPUS)), "gpu": round(first(["amdgpu"])), "ssd": round(first(["nvme"])), "fan": round(max(fans, default=0))}
+    out = {"cpu": round(first(CPUS)), "gpu": round(first(["amdgpu"])), "ssd": round(first(["nvme"])), "fan": round(max(fans, default=0)),
+           "mem": round(100 - free_memory())}
+    return out | {"level": {k: BOUNDS[f"{k}.{'load' if k == 'mem' else 'heat'}"].level(out[k]) for k in ("cpu", "gpu", "ssd", "mem")},
+                  "about": {k: advice(key) for k, key in (("cpu", "cpu.heat"), ("gpu", "gpu.heat"), ("ssd", "ssd.heat"), ("mem", "mem.load"), ("fan", "fan."))}}
 
 
 class Reader:
@@ -178,9 +239,9 @@ class Reader:
         for chip in (c for n in CPUS for c in found.get(n, [])):
             for label, heat in heats(chip):
                 whole = not label.startswith("Core ")
-                out.append(Sensor("cpu.heat" if whole and not out else f"cpu.{label}", "Temperature" if whole and not out else label or "Temperature", heat, "°C", 90))
+                out.append(Sensor("cpu.heat" if whole and not out else f"cpu.{label}", "Temperature" if whole and not out else label or "Temperature", heat, "°C"))
         if loads:
-            out.append(Sensor("cpu.load", "Load", sum(loads) / len(loads), "%", 90))
+            out.append(Sensor("cpu.load", "Load", sum(loads) / len(loads), "%"))
         if clocks:
             out += [Sensor("cpu.clock", "Speed, average", sum(clocks) / len(clocks), "GHz"), Sensor("cpu.top", "Speed, fastest core", max(clocks), "GHz")]
         slowed = number(SYS / "devices/system/cpu/cpu0/thermal_throttle/package_throttle_count")
@@ -191,7 +252,7 @@ class Reader:
     def graphics(self, found) -> list[Sensor]:
         out = []
         for chip in found.get("amdgpu", []):
-            out += [Sensor("gpu.heat", "Temperature", heat, "°C", 90) for _label, heat in heats(chip)[:1]]
+            out += [Sensor("gpu.heat", "Temperature", heat, "°C") for _label, heat in heats(chip)[:1]]
             if (clock := number(chip / "freq1_input")) is not None:
                 out.append(Sensor("gpu.clock", "Speed", clock / 1e9, "GHz"))
             watts = number(chip / "power1_average") or number(chip / "power1_input")
@@ -199,7 +260,7 @@ class Reader:
                 out.append(Sensor("gpu.watts", "Power, with the processor", watts / 1e6, "W"))
         for card in cards()[:1]:
             if (busy := number(card / "gpu_busy_percent")) is not None:
-                out.append(Sensor("gpu.load", "Load", busy, "%", 95))
+                out.append(Sensor("gpu.load", "Load", busy, "%"))
             used = sum(number(card / f"mem_info_{kind}_used") or 0 for kind in ("vram", "gtt"))
             if used:
                 out.append(Sensor("gpu.memory", "Memory in use", used / 1e9, "GB"))
@@ -209,7 +270,7 @@ class Reader:
         if time.monotonic() - self.asked > 3:
             self.card, self.asked = rtx_now(), time.monotonic()
         card = self.card
-        return [Sensor("rtx.heat", "Temperature", card["heat"], "°C", RTX_MOST), Sensor("rtx.load", "Load", card["load"], "%"),
+        return [Sensor("rtx.heat", "Temperature", card["heat"], "°C"), Sensor("rtx.load", "Load", card["load"], "%"),
                 Sensor("rtx.watts", "Power", card["watts"], "W"), Sensor("rtx.clock", "Speed", card["clock"] / 1000, "GHz"),
                 Sensor("rtx.memory", f"Memory in use, of {card['total'] / 1024:.0f} GB", card["used"] / 1024, "GB")] if card else []
 
@@ -246,7 +307,7 @@ class Reader:
         if "MemTotal" not in memory:
             return []
         used = memory["MemTotal"] - memory["MemAvailable"]
-        out = [Sensor("mem.load", "In use", 100 * used / memory["MemTotal"], "%", 90), Sensor("mem.used", "Used", used, "GB"),
+        out = [Sensor("mem.load", "In use", 100 * used / memory["MemTotal"], "%"), Sensor("mem.used", "Used", used, "GB"),
                Sensor("mem.free", "Free for programs", memory["MemAvailable"], "GB")]
         if memory.get("SwapTotal"):
             out.append(Sensor("mem.swap", "Moved to swap", memory["SwapTotal"] - memory["SwapFree"], "GB"))
@@ -255,7 +316,7 @@ class Reader:
     def moving(self, found) -> list[Sensor]:
         out = []
         for i, chip in enumerate(found.get("nvme", [])):
-            out += [Sensor(f"ssd.heat.{i}", "SSD temperature" + (f" {i + 1}" if i else ""), heat, "°C", 75) for _label, heat in heats(chip)[:1]]
+            out += [Sensor(f"ssd.heat.{i}", "SSD temperature" + (f" {i + 1}" if i else ""), heat, "°C") for _label, heat in heats(chip)[:1]]
         read = wrote = 0
         for line in text(PROC / "diskstats").splitlines():
             part = line.split()
@@ -273,7 +334,7 @@ class Reader:
         for name, some in found.items():
             title = "Wi-Fi" if re.match(r"mt7|iwlwifi|ath\d|rtw", name) else "Chipset" if name.startswith("pch_") else "Mainboard" if name == "acpitz" else ""
             for chip in some if title else []:
-                out += [Sensor(f"{name}.heat", f"{title} temperature", heat, "°C", 90) for _label, heat in heats(chip)[:1]]
+                out += [Sensor(f"{name}.heat", f"{title} temperature", heat, "°C") for _label, heat in heats(chip)[:1]]
         return out
 
 

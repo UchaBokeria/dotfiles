@@ -440,8 +440,8 @@ def performance(f: dict) -> list:
         ("Now", [Row("info", "Processor", get=lambda f: f"{now['cpu']} °C"),
                  Row("info", "Fans", get=lambda f: f"{fans} turns a minute" if fans else "Off")]),
         ("Power", limits),
-        ("Fans", [Row("choice", "In this mode", get=lambda f: f["perf"]["fans"], set=lambda v: store.script("perf", "fans", v, timeout=30),
-                      options=[("quiet", "Quieter"), ("default", "As shipped"), ("cool", "Cooler")], words="curve noise")]),
+        ("Fans", [Row("choice", "In this mode", "Soft never stops them: charging warms the case, not the chip the fans watch", get=lambda f: f["perf"]["fans"], set=lambda v: store.script("perf", "fans", v, timeout=30),
+                      options=[("quiet", "Quieter"), ("default", "As shipped"), ("soft", "Soft"), ("cool", "Cooler")], words="curve noise")]),
         ("The laptop itself", [
             Row("list", "Light on the lid", "Slash", get=lambda f: f["perf"]["slash"], set=lambda v: store.script("perf", "slash", v),
                 options=[("off", "Off")] + [(m, m) for m in SLASH]),

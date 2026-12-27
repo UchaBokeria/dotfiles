@@ -54,6 +54,7 @@ NOT_ON_PATH = {
     # Imported by blackwall-notify and blackwall-quiet, not run.
     "blackwall_glyphs.py",
     "blackwall_sensors.py",
+    "blackwall_tasks.py",
 }
 
 

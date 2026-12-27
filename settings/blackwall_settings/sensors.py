@@ -26,7 +26,13 @@ def css(t) -> str:
 .live {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: {t.r_lg}; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .live .words {{ padding: 13px 16px 34px 16px; }}
 .live .trace {{ color: {t.accent.css}; }}
-.live.hot .trace, .live.hot .number, .now.hot {{ color: {t.warn.css}; }}
+.live.high .trace, .live.high .number, .now.high {{ color: {t.warn.css}; }}
+.live.critical .trace, .live.critical .number, .now.critical {{ color: {t.bad.css}; }}
+.level {{ font-size: {t.size(11)}; font-weight: 700; border-radius: 999px; padding: 1px 8px; }}
+.level.high {{ color: {t.warn.css}; background: {t.warn_hi.css}; }}
+.level.critical {{ color: {t.bad.css}; background: {t.bad_hi.css}; }}
+.i {{ font-family: {t.font_icon}; font-size: {t.size(15)}; color: {t.faint.css}; transition: color 160ms; }}
+.i:hover {{ color: {t.accent.css}; }}
 .why {{ font-size: {t.size(14)}; color: {t.muted.css}; }}
 .now, .was {{ font-size: {t.size(14)}; font-feature-settings: "tnum"; }}
 .now {{ font-weight: 600; }}
@@ -41,15 +47,40 @@ def css(t) -> str:
 """
 
 
+def grade(widget: Gtk.Widget, level: str) -> None:
+    for one in ("high", "critical"):
+        (widget.add_css_class if one == level else widget.remove_css_class)(one)
+
+
+def info(key: str) -> Gtk.Label:
+    """The i in a circle: what is normal, what is critical, what to try."""
+    return Gtk.Label(label="󰋽", css_classes=["i"], tooltip_text=sensors.advice(key), visible=bool(sensors.advice(key)))
+
+
+class Badge(Gtk.Label):
+    def __init__(self):
+        super().__init__(css_classes=["level"], visible=False, valign=Gtk.Align.CENTER)
+
+    def put(self, level: str) -> None:
+        grade(self, level)
+        self.set_label(level.capitalize())
+        self.set_visible(bool(level))
+
+
 class Tile(Gtk.Overlay):
     """A number, and what it did in the last two minutes below it."""
 
-    def __init__(self, title: str):
+    def __init__(self, title: str, key: str):
         super().__init__(css_classes=["live"], overflow=Gtk.Overflow.HIDDEN, hexpand=True)
         self.points: deque[float] = deque(maxlen=KEPT)
         self.unit = "%"
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=["words"])
-        words.append(Gtk.Label(label=title, css_classes=["hint"], xalign=0))
+        head = Gtk.Box(spacing=6)
+        head.append(Gtk.Label(label=title, css_classes=["hint"], xalign=0))
+        head.append(info(key))
+        self.badge = Badge()
+        head.append(self.badge)
+        words.append(head)
         self.number = Gtk.Label(label="…", css_classes=["number"], xalign=0)
         words.append(self.number)
         self.set_child(words)
@@ -61,7 +92,8 @@ class Tile(Gtk.Overlay):
         self.unit = one.unit
         self.points.append(one.value)
         self.number.set_label(sensors.shown(one.value, one.unit))
-        (self.add_css_class if one.hot and one.value >= one.hot else self.remove_css_class)("hot")
+        grade(self, one.level)
+        self.badge.put(one.level)
         self.line.queue_draw()
 
     def draw(self, area, c, wide, high) -> None:
@@ -172,10 +204,11 @@ class Sensors(Gtk.Box):
         for key, one in every.items():
             low, high = self.range.get(key, (one.value, one.value))
             self.range[key] = low, high = min(low, one.value), max(high, one.value)
-            name, shown, least, most = self.lines[key]
+            name, shown, least, most, badge = self.lines[key]
             name.set_label(one.name)            # the battery's changes with what it does
             shown.set_label(sensors.shown(one.value, one.unit))
-            (shown.add_css_class if one.hot and one.value >= one.hot else shown.remove_css_class)("hot")
+            grade(shown, one.level)
+            badge.put(one.level)
             least.set_label(sensors.shown(low, one.unit))
             most.set_label(sensors.shown(high, one.unit))
         for (load, clock), bar in zip(now["cores"], self.cores):
@@ -191,7 +224,7 @@ class Sensors(Gtk.Box):
         grid = Gtk.Grid(column_homogeneous=True, column_spacing=10, row_spacing=10)
         for key, title in TILES:
             if key in there or key == "fan" and any(k.startswith("fan.") for k in there):
-                tile = self.tiles[key] = Tile(title)
+                tile = self.tiles[key] = Tile(title, "fan." if key == "fan" else key)
                 if key in old:
                     tile.points = old[key].points
                 many = len(self.tiles) - 1
@@ -203,7 +236,7 @@ class Sensors(Gtk.Box):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
             card.append(self.line(("", "Now", "Lowest", "Highest"), "heads"))
             for one in some:
-                line = self.line((one.name, "", "", ""), "sense")
+                line = self.line((one.name, "", "", ""), "sense", one.key)
                 self.lines[one.key] = line.parts
                 card.append(line)
             if title == "Processor":
@@ -219,12 +252,19 @@ class Sensors(Gtk.Box):
                                        xalign=0, wrap=True, margin_top=14, margin_start=4))
         GLib.idle_add(lambda: self.field.get_vadjustment().set_value(at) and False)
 
-    def line(self, words: tuple, style: str) -> Gtk.Box:
+    def line(self, words: tuple, style: str, key: str = "") -> Gtk.Box:
         box = Gtk.Box(spacing=8, css_classes=[style])
-        box.parts = []
-        for i, word in enumerate(words):
-            label = Gtk.Label(label=word, xalign=0 if i == 0 else 1, hexpand=i == 0, ellipsize=Pango.EllipsizeMode.END if i == 0 else Pango.EllipsizeMode.NONE,
-                              width_chars=-1 if i == 0 else 9, css_classes=[] if style == "heads" else ["name" if i == 0 else "now" if i == 1 else "was"])
-            box.append(label)
-            box.parts.append(label)
+        name = Gtk.Label(label=words[0], xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["name"] if key else [])
+        box.append(name)
+        badge = Badge()
+        if key:
+            box.append(info(key))
+            box.append(badge)
+        box.append(Gtk.Box(hexpand=True))
+        box.parts = [name]
+        for n, word in enumerate(words[1:]):
+            number = Gtk.Label(label=word, xalign=1, width_chars=9, css_classes=[] if not key else ["was"] if n else ["now"])
+            box.append(number)
+            box.parts.append(number)
+        box.parts.append(badge)
         return box

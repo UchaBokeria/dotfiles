@@ -51,6 +51,7 @@ WINDOWS = STATE / "windows.lua"
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
 WATCH_PID = RUN / "power-watch.pid"
 IDLE = RUN / "idle"                      # the furthest idle step reached, until input
+ALARMS = RUN / "alarms.json"              # what is critical now, for the badge in the bar
 AUTOLOGIN = Path("/etc/sddm.conf.d/10-autologin.conf")
 REPO_WATCH = HOME / ".config/repo-watch/config.json"
 REPO = Path(__file__).resolve().parent.parent
@@ -881,11 +882,34 @@ def alarm(one: dict) -> None:
     run("notify-send", "-a", "Alarm", "-u", "critical", "-t", "0", "-h", f"string:x-canonical-private-synchronous:alarm-{one['key']}", one["title"], body)
 
 
+def note(found: list[dict]) -> None:
+    """What the badge in the bar shows. The bar is told only when that changes."""
+    now = json.dumps(found, ensure_ascii=False) if found else ""
+    if now != read(ALARMS):
+        write(ALARMS, now)
+        subprocess.run(["pkill", "-RTMIN+12", "-x", "waybar"], check=False)
+
+
+def alarm_bar() -> dict:
+    found = json.loads(read(ALARMS) or "[]")
+    if not found:
+        return {"text": "", "class": "calm"}
+    memory = found[0]["key"] == "memory"
+    return {"text": f"<span font_family='Symbols Nerd Font'>{'󰍛' if memory else '󰈸'}</span> {sensors.badge(found)}", "class": "critical",
+            "tooltip": "\n".join(f"{one['title']}\n{one['body'] or 'Close something before Linux does'}" for one in found) + "\nClick for the sensors"}
+
+
 def keep_looking() -> None:
-    alarms = Alarms()
+    alarms, seen = Alarms(), {}
+    write(ALARMS, "")
     while True:
         try:
-            for one in alarms.look(time.monotonic(), sensors.critical()):
+            found = sensors.critical()
+            # A minute longer than it lasts: around the limit the badge would blink.
+            now = time.monotonic()
+            seen = {key: one for key, one in seen.items() if now - one[0] < 60} | {one["key"]: (now, one) for one in found}
+            note([one for _at, one in seen.values()])
+            for one in alarms.look(time.monotonic(), found):
                 alarm(one)
         except Exception as problem:            # noqa: BLE001 - the next look may work; the daemon must go on
             print(f"alarms: {problem}", file=sys.stderr)
@@ -1120,6 +1144,8 @@ def main(argv: list[str]) -> int:
         print(json.dumps(status()))
     elif what in ("bar", "gpu"):
         print(json.dumps(bar() if what == "bar" else gpu_bar(), ensure_ascii=False))
+    elif what == "alarm-bar":
+        print(json.dumps(alarm_bar(), ensure_ascii=False))
     elif what == "tmux":
         print(tmux(), end="")
     elif what == "watch":
