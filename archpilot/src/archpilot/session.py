@@ -138,9 +138,9 @@ class Session:
             return (f"cd {cwd} && codex resume {self.codex_thread}"
                     if self.codex_thread else f"cd {cwd} && codex")
         if self.engine_name == modes.OPENCODE:
-            if self.opencode_session:
-                return f"cd {cwd} && opencode run -s {self.opencode_session} -m {self.model} '…'"
-            return f"cd {cwd} && opencode run -m {self.model} '…'"
+            # Plain `opencode` is the interactive client; `run` wants a prompt.
+            return (f"cd {cwd} && opencode -s {self.opencode_session}"
+                    if self.opencode_session else f"cd {cwd} && opencode")
         return f"cd {cwd} && claude --resume {self.id}"
 
     #: An engine switch replays at most this much, so a long chat cannot turn

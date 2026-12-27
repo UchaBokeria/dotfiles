@@ -44,8 +44,9 @@ DEFAULTS: dict[str, Any] = {
         "binary": "codex",
     },
     "opencode": {
-        # Models the chip cycles through on opencode. Empty falls back to a
-        # short builtin list; set yours explicitly (e.g. Meta muse-spark).
+        # Models the chip cycles through on opencode, as "provider/model".
+        # Empty means "default" (whatever opencode.json says) followed by the
+        # favourites and recents from opencode's own model picker.
         "models": [],
         "binary": "opencode",
         # Ask-mode agent (read-only) and action-mode agent names.
@@ -157,7 +158,10 @@ class Config:
     def opencode_models(self) -> tuple:
         configured = tuple(str(m) for m in (self.data.get("opencode") or {}).get("models") or ()
                            if str(m).strip())
-        return configured or ("meta-lucky/muse-spark-1.3",)
+        if configured:
+            return configured
+        from .engine.opencode import available_models
+        return available_models()
 
     @property
     def opencode_binary(self) -> str:

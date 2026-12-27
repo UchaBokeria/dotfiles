@@ -206,7 +206,9 @@ def opencode_argv(
         argv.append("--standalone")
     if session_id:
         argv += ["-s", session_id]
-    if model and model != "default":
+    # opencode only takes "provider/model"; anything else ("default", a Claude
+    # alias left on the tab) would fail the turn, so opencode picks its own.
+    if "/" in model:
         argv += ["-m", model]
     argv += ["--agent", agent or OPENCODE_AGENT[mode]]
     return argv

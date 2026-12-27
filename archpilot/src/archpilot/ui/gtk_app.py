@@ -2013,10 +2013,10 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         return True
 
     def _run_cmdline(self, line: str) -> None:
-        # `:model` takes the active engine's names; Claude's and Codex's share
-        # none, so on Codex the daemon's list replaces the built-in one.
+        # `:model` takes the active engine's names. The engines share none, so
+        # off Claude the daemon's list replaces the built-in one.
         choices = (self.state.get("model_choices")
-                   if self.state.get("engine") == "codex" else None)
+                   if self.state.get("engine") in ("codex", "opencode") else None)
         intent = commands.parse(line, models=tuple(choices) if choices else None)
         if intent.failed:
             if intent.message:

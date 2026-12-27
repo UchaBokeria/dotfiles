@@ -58,6 +58,31 @@ def session_exists(session_id: str, binary: str = "opencode",
     return bool(session_id)
 
 
+#: How many of the user's opencode picks the model chip cycles through.
+SHORTLIST = 8
+
+
+def available_models() -> tuple[str, ...]:
+    """"default" plus the models the user picks in opencode itself.
+
+    "default" passes no -m, so opencode.json decides. The rest are opencode's
+    own favourites and recents, read from its state file: a full `opencode
+    models` is dozens of entries and costs over a second, and a list written
+    into ArchPilot goes stale (the old builtin provider no longer exists).
+    """
+    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
+    models = ["default"]
+    try:
+        data = json.loads((Path(state) / "opencode" / "model.json").read_text())
+        for entry in [*(data.get("favorite") or []), *(data.get("recent") or [])]:
+            provider, model = entry.get("providerID"), entry.get("modelID")
+            if provider and model and f"{provider}/{model}" not in models:
+                models.append(f"{provider}/{model}")
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return tuple(models[:SHORTLIST + 1])
+
+
 class OpencodeEngine:
     """One opencode session, driven a turn at a time.
 

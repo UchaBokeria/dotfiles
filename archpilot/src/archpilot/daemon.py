@@ -1000,8 +1000,7 @@ class Daemon:
             return
         session = Session.create(
             mode=self.cfg.default_mode,
-            model=(self._default_model(engine_name)
-                   if engine_name == modes.CODEX else self.cfg.default_model),
+            model=self._default_model(engine_name),
             effort=self.cfg.default_effort,
             cwd=Path(cwd or recorded_cwd) if (cwd or recorded_cwd) else None,
             engine_name=engine_name)

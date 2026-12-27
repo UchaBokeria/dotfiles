@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from archpilot import modes
+from archpilot import modes, persist
+from archpilot.config import Config
 from archpilot.engine.opencode import OpencodeEngine
 from archpilot.problems import MODEL, MISSING, classify
 from archpilot.session import Session
@@ -119,6 +120,38 @@ def test_model_passes_through_and_variant_is_dropped():
                                effort="max")
     assert argv[argv.index("-m") + 1] == "m/x"
     assert "--variant" not in argv
+
+
+@pytest.mark.parametrize("model", ["default", "sonnet", ""])
+def test_a_model_opencode_cannot_parse_is_not_passed(model):
+    assert "-m" not in modes.opencode_argv(mode=modes.ASK, cwd=CWD, model=model)
+
+
+def test_model_list_comes_from_opencode_not_from_us(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert Config().opencode_models == ("default",)
+    state = tmp_path / "opencode"
+    state.mkdir()
+    pick = lambda p, m: {"providerID": p, "modelID": m}
+    (state / "model.json").write_text(json.dumps({
+        "favorite": [pick("a", "one")],
+        "recent": [pick("b", "two/x"), pick("a", "one")]}))
+    assert Config().opencode_models == ("default", "a/one", "b/two/x")
+
+
+def test_resume_hint_opens_the_interactive_client():
+    session = Session.create(mode="ask", model="default", engine_name="opencode")
+    session.opencode_session = "ses_1"
+    assert session.resume_hint == f"cd {session.cwd} && opencode -s ses_1"
+
+
+@pytest.mark.parametrize("saved", ["meta-lucky/muse-spark-1.3", "opus"])
+def test_restored_tab_drops_a_model_that_cannot_work(saved, tmp_path):
+    restored = persist._build({
+        "id": "11111111-1111-1111-1111-111111111111", "cwd": str(tmp_path),
+        "mode": "ask", "model": saved, "engine": "opencode",
+        "opencode_session": "ses_1"})
+    assert restored is not None and restored.model == "default"
 
 
 def test_unknown_mode_rejected():
