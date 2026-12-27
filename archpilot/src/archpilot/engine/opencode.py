@@ -30,7 +30,7 @@ equivalent). Ask mode runs the `plan` agent with deny-by-default rules that
 ArchPilot supplies itself (modes.opencode_ask_env); action mode runs the
 `build` agent and relies on opencode's own permission config.
 
-Billing: opencode on Meta keys is METERED (MODEL_API_KEY* fish universals).
+Billing: API-key providers in opencode.json are METERED.
 That deliberately departs from the never-metered rule — nothing is stripped
 here, by decision, not by accident.
 """
@@ -136,7 +136,7 @@ class OpencodeEngine:
             binary=self._binary, agent=self._agent)
 
     def _env(self) -> dict[str, str]:
-        # Billing decision: metered Meta keys are left in place deliberately.
+        # Billing decision: metered provider keys are left in place deliberately.
         # Stripping them would break the engine; see module docstring.
         env = dict(os.environ)
         env.update(self._extra_env)

@@ -133,10 +133,6 @@
 - Ghost providers in `opencode models` (e.g. bare `meta/*`) come from
   `/connect → Other` entries in `~/.local/share/opencode/auth.json`, not
   from `opencode.json`.
-- Meta `https://api.meta.ai/v1` serves exactly 8 models (checked 2026-09-20):
-  `muse-spark-1.1`, `1.2`, `1.2-contributor`, `1.3`, `1.3-contributor`,
-  `muse-voice-transcribe-1.0`, `muse-image-1.0`, `sam-3.1`. No audio/sem
-  versions there — those need a different baseURL if they exist.
 - The bash tool is really bash (`set -Ux` fails with `set: -U: invalid
   option`). Wrap all fish builtins: `fish -c '...'`.
 - Custom parts: `bin/bridge.ts` (bun hub on 127.0.0.1:9225 for the ext),
