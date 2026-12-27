@@ -197,6 +197,9 @@ the graphics chip and the recording sign open their card in Settings, the player
 the volume of each app, "Shortcuts off" the list of shortcuts, the clock Reminders. On
 the Arch logo it is the app menu, the same as `SUPER+R`. The power mode is Fn+F5.
 
+The song in the middle: cover, title, and a line for how far it is. A click goes to the
+player; the pointer on it brings out back, pause and next. A middle click pauses.
+
 ## tmux
 
 Prefix **C-a**. `C-b` on its own toggles the status bar.
@@ -995,6 +998,9 @@ after a restart it is the only way.
 
 Every row is a control, not a readout.
 
+Settings, Network has the same and more room: Tailscale accounts, the way out to the
+internet through another machine, WireGuard and Fortinet.
+
 ### Audio
 
 The two sliders you reach for constantly stay in the control centre. This panel
@@ -1326,6 +1332,8 @@ blackwall-cal zone-find lisbon
 blackwall-cal zone-remove Asia/Bangkok
 ```
 ---
+
+The cities are also in Settings, Clock.
 
 ## Wallpapers
 
