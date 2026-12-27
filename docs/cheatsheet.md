@@ -1227,6 +1227,43 @@ Hyprland's own default picture.
 
 ---
 
+## Apps and workspaces after a restart
+
+Off until you switch it on. Suspend and lock keep everything anyway; this is
+for a real restart.
+
+```
+blackwall-session on        # and `off`, `toggle`
+blackwall-session status    # one line of JSON: on, saved_at, windows, apps
+blackwall-session save      # write the snapshot now
+blackwall-session restore --dry-run   # what would be started, starts nothing
+```
+
+While it is on, a daemon keeps a snapshot current, and the first login after a
+boot puts each window back on its workspace and monitor, with its floating
+state, size and fullscreen. It never does so twice per boot, or when windows are
+already open. Logging out and in again restores nothing.
+
+**What comes back.** Apps with a `.desktop` entry. Browsers reopen their own
+tabs. kitty returns in its folder, attached to the same tmux session, and
+tmux-continuum brings that session's panes back.
+
+**What does not.** Programs that ran inside a terminal; extra kitty tabs and
+splits (only the one in use); anything on a scratchpad (special workspace);
+apps with no `.desktop` entry (a notification names them); the exact shape of
+a tiled layout; groups and pinned windows; unsaved work inside any app.
+
+A window closed less than a minute before the restart comes back: closed
+windows stay in the snapshot until the desktop has been quiet that long, so
+that a shutdown closing them one by one does not empty it. Closing everything
+keeps the last snapshot too.
+
+The snapshot is `~/.local/state/blackwall/session-snapshot.json` (readable by
+you only), with the one before it in `session-snapshot.prev.json`. The login
+run logs to `$XDG_RUNTIME_DIR/blackwall/session.log`.
+
+---
+
 ## Scripts on PATH
 
 `scripts/link-bin` symlinks these into `/usr/local/bin`. Until it is run they

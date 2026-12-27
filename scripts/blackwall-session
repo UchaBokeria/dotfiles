@@ -1,0 +1,873 @@
+#!/usr/bin/env python3
+"""Bring open apps and workspaces back after a restart, when switched on.
+
+    blackwall-session on|off|toggle    the setting, off until you turn it on
+    blackwall-session status           one line of JSON for the control center
+    blackwall-session save             write the snapshot now
+    blackwall-session watch            the daemon that keeps the snapshot current
+    blackwall-session restore          once per boot, from blackwall-autostart
+    blackwall-session restore --dry-run    what would be started, nothing starts
+
+Only window class, place, size, kitty's folder and tmux session name are kept,
+plus titles of other apps to tell their windows apart. Command lines are never
+read into the snapshot: apps start from their installed .desktop entry only.
+
+The snapshot must survive the shutdown
+--------------------------------------
+When a session ends the windows close one by one, and a saver that follows the
+desktop would end up with whatever closed last. Four things prevent that:
+
+1. A closed window is not dropped when it closes. The automatic save keeps it,
+   marked with the time it went, until no window has closed for HOLD seconds.
+   While the desktop is shrinking, nothing leaves the snapshot.
+2. An empty desktop is never written.
+3. Nothing is written once systemd says the machine is stopping, and the
+   daemon stops at end of file on Hyprland's socket without a last save.
+4. The snapshot replaced by one with fewer windows, or by another session's,
+   is kept as session-snapshot.prev.json.
+
+After a boot, nothing is written until `restore` has had its turn, so the bare
+desktop cannot replace the snapshot it is about to be restored from.
+
+The price of (1): a window closed less than a minute before a restart comes
+back.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import re
+import select
+import shlex
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "blackwall"
+DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
+SETTINGS = STATE / "session.json"
+SNAPSHOT = STATE / "session-snapshot.json"
+PREVIOUS = STATE / "session-snapshot.prev.json"
+BOOTMARK = STATE / "session-boot"          # the last boot restore has dealt with
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+
+HOLD = 60            # quiet seconds before closed windows leave the snapshot
+DEBOUNCE = 5         # save this long after the last window event...
+DEBOUNCE_MAX = 15    # ...but not later than this after the first
+PERIOD = 60          # and this often with no events at all
+WAIT = 20            # for a started app to open its window
+RULE = "blackwall-session"
+
+EVENTS = ("openwindow", "closewindow", "movewindow", "workspace", "moveworkspace",
+          "changefloatingmode", "fullscreen", "focusedmon", "monitoradded", "monitorremoved")
+# The rice's own surfaces and dialogs that belong to something else.
+OWN = re.compile(r"(eww|rofi)([-_].*)?|dev\.archpilot\.ui|xdg-desktop-portal.*|.*polkit.*|"
+                 r".*pinentry.*|gcr-prompter", re.I)
+BROWSERS = {"google-chrome", "google-chrome-stable", "google-chrome-beta", "chromium",
+            "chromium-browser", "brave", "brave-browser"}
+# Their titles can show a command line, so none is kept.
+TERMINALS = re.compile(r".*(kitty|alacritty|foot|footclient|wezterm|konsole|xterm|ghostty|terminal).*", re.I)
+# One process however many windows: Electron apps and the like.
+SINGLE = {"signal", "whatsapp", "whatsapp desktop", "spotify", "code", "code-oss", "cursor",
+          "discord", "slack", "obsidian", "figma-linux"}
+
+
+# ---- small things ---------------------------------------------------------
+
+def run(*cmd: str, timeout: float = 5) -> str | None:
+    """Standard output, or None if the command failed."""
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def instance() -> str:
+    """The running Hyprland. tmux and daemons can carry a stale signature."""
+    base = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "hypr"
+    signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    if signature and (base / signature).is_dir():
+        return signature
+    live = sorted((p for p in base.glob("*") if (p / ".socket.sock").exists()),
+                  key=lambda p: p.stat().st_mtime)
+    return live[-1].name if live else signature
+
+
+def hyprctl(*args: str) -> str:
+    try:
+        return subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=5,
+                              env=os.environ | {"HYPRLAND_INSTANCE_SIGNATURE": instance()}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def query(what: str):
+    try:
+        return json.loads(hyprctl(what, "-j"))
+    except ValueError:
+        return None
+
+
+def clock() -> float:
+    return time.time()
+
+
+def notify(body: str) -> None:
+    run("notify-send", "-a", "Session", "Session", body)
+
+
+def load(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write(path: Path, text: str) -> None:
+    """Whole or not at all, readable by the owner only."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    with contextlib.suppress(FileNotFoundError):
+        tmp.unlink()
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def locked(name: str, wait: bool = True):
+    """True while the lock is ours, False if someone else has it and wait is off."""
+    RUN.mkdir(parents=True, exist_ok=True)
+    with open(RUN / f"session-{name}.lock", "a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except OSError:
+            yield False
+            return
+        yield True
+
+
+def is_on() -> bool:
+    return load(SETTINGS).get("on") is True
+
+
+def boot_id() -> str:
+    try:
+        return BOOT_ID.read_text().strip()
+    except OSError:
+        return ""
+
+
+def claimed() -> bool:
+    try:
+        return BOOTMARK.read_text().strip() == boot_id()
+    except OSError:
+        return False
+
+
+def claim() -> None:
+    write(BOOTMARK, boot_id() + "\n")
+
+
+def stopping() -> bool:
+    try:
+        done = subprocess.run(["systemctl", "is-system-running"], capture_output=True,
+                              text=True, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.stdout.strip() == "stopping"      # exits non-zero, so not run()
+
+
+# ---- reading the desktop --------------------------------------------------
+
+def monitor_box(m: dict) -> dict:
+    """Position and size in the coordinates windows are placed in."""
+    scale = m.get("scale") or 1
+    w, h = round(m["width"] / scale), round(m["height"] / scale)
+    if m.get("transform", 0) % 2:
+        w, h = h, w
+    return {"x": m["x"], "y": m["y"], "w": w, "h": h}
+
+
+def workspace_name(ws: dict) -> str:
+    """The form the dispatchers take."""
+    number = ws.get("id")
+    name = str(ws.get("name", ""))
+    if isinstance(number, int) and number > 0:
+        return str(number)
+    return name if name.isdigit() else f"name:{name}"
+
+
+def saveable(c: dict) -> bool:
+    ws = c.get("workspace") or {}
+    cls = c.get("class") or c.get("initialClass") or ""
+    return bool(c.get("mapped", True) and cls
+                and ws.get("type") != "special" and not str(ws.get("name", "")).startswith("special")
+                and not OWN.fullmatch(cls)
+                and not any(t.startswith("portal-dialogs") for t in c.get("tags") or []))
+
+
+def tmux_clients() -> dict | None:
+    """client pid -> (session, folder of its pane). None if tmux did not answer."""
+    listing = run("tmux", "list-clients", "-F", "#{client_pid}\t#{session_name}\t#{pane_current_path}")
+    if listing is None:
+        return None
+    rows = (line.split("\t", 2) for line in listing.splitlines())
+    return {int(pid): (session, path) for pid, session, path in (r for r in rows if len(r) == 3)}
+
+
+def kitty_windows(pid: int) -> list[dict] | None:
+    """For each OS window of one kitty: the pane in use. Same socket as
+    blackwall-paste; only the folder, the title and the pids are taken."""
+    listing = run("kitten", "@", "--to", f"unix:@mykitty-{pid}", "ls", timeout=3)
+    try:
+        os_windows = json.loads(listing or "")
+    except ValueError:
+        return None
+    found = []
+    for osw in os_windows:
+        tabs = osw.get("tabs") or []
+        tab = next((t for t in tabs if t.get("is_active")), tabs[0] if tabs else {})
+        wins = tab.get("windows") or []
+        win = next((w for w in wins if w.get("is_active")), wins[0] if wins else None)
+        if win:
+            procs = win.get("foreground_processes") or []
+            found.append({"title": win.get("title", ""),
+                          "cwd": win.get("cwd") or (procs[0].get("cwd") if procs else ""),
+                          "pids": [p.get("pid") for p in procs]})
+    return found
+
+
+def similarity(a: str, b: str) -> float:
+    from difflib import SequenceMatcher
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def pair(left: list, right: list, score) -> list[tuple]:
+    """Best pairs first, each item used once."""
+    ranked = sorted(((score(a, b), i, j) for i, a in enumerate(left) for j, b in enumerate(right)),
+                    key=lambda r: (-r[0], r[1], r[2]))
+    used_left, used_right, pairs = set(), set(), []
+    for _, i, j in ranked:
+        if i not in used_left and j not in used_right:
+            used_left.add(i)
+            used_right.add(j)
+            pairs.append((left[i], right[j]))
+    return pairs
+
+
+def add_kitty_details(records: list[tuple[dict, dict]]) -> None:
+    """Folder and tmux session for every kitty window. A key left out means
+    "could not be read", and the save keeps what it knew before."""
+    clients = tmux_clients()
+    by_pid: dict[int, list] = {}
+    for record, c in records:
+        by_pid.setdefault(c["pid"], []).append((record, c))
+    for pid, mine in by_pid.items():
+        inside = kitty_windows(pid)
+        if not inside:
+            continue
+        for (record, _), win in pair(mine, inside, lambda m, w: similarity(m[1].get("title", ""), w["title"])):
+            attached = next((clients[p] for p in win["pids"] if clients and p in clients), None)
+            if attached:
+                record["tmux"], record["cwd"] = attached[0], attached[1] or win["cwd"]
+            else:
+                record["cwd"] = win["cwd"]
+                if clients is not None:
+                    record["tmux"] = ""
+
+
+def collect() -> dict | None:
+    """The desktop as it is now, or None if Hyprland did not answer."""
+    clients, monitors, active = query("clients"), query("monitors"), query("activeworkspace")
+    if not isinstance(clients, list) or not monitors or not active:
+        return None
+    by_id = {m["id"]: m for m in monitors}
+    windows, kitties = [], []
+    for c in filter(saveable, clients):
+        mon = by_id.get(c.get("monitor")) or monitors[0]
+        record = {
+            "key": c.get("stableId") or c["address"],
+            "class": c.get("class") or c.get("initialClass"),
+            "initial_class": c.get("initialClass") or c.get("class"),
+            "workspace": workspace_name(c["workspace"]),
+            "monitor": mon["name"],
+            "floating": bool(c.get("floating")),
+            "at": [c["at"][0] - mon["x"], c["at"][1] - mon["y"]],
+            "size": list(c["size"]),
+            "fullscreen": int(c.get("fullscreen") or 0),
+            "fullscreen_client": int(c.get("fullscreenClient") or 0),
+        }
+        if record["class"] == "kitty":
+            kitties.append((record, c))
+        if not TERMINALS.fullmatch(record["class"]):
+            record["title"] = c.get("title", "")
+        windows.append(record)
+    if kitties:
+        add_kitty_details(kitties)
+    return {"version": 1, "saved_at": int(clock()), "boot": boot_id(), "instance": instance(),
+            "focused_workspace": workspace_name(active),
+            "monitors": {m["name"]: monitor_box(m) | {"active": workspace_name(m["activeWorkspace"])}
+                         for m in monitors},
+            "windows": windows}
+
+
+# ---- saving ---------------------------------------------------------------
+
+def same_session(a: dict, b: dict) -> bool:
+    return (a.get("boot"), a.get("instance")) == (b.get("boot"), b.get("instance"))
+
+
+def merge(old: dict, new: dict, now: float) -> dict:
+    """The new state, plus windows that closed while the desktop was still
+    shrinking. See "The snapshot must survive the shutdown" above."""
+    if not same_session(old, new):
+        return new
+    before = {w["key"]: w for w in old.get("windows", [])}
+    live = []
+    for w in new["windows"]:
+        kept = {k: before.get(w["key"], {}).get(k) for k in ("cwd", "tmux")}
+        live.append({k: v for k, v in kept.items() if v is not None} | w)
+    keys = {w["key"] for w in live}
+    gone = [{"gone": now} | w for key, w in before.items() if key not in keys]
+    if gone and now - max(w["gone"] for w in gone) >= HOLD:
+        gone = []
+    return new | {"windows": live + gone,
+                  "monitors": old.get("monitors", {}) | new["monitors"]}
+
+
+def save(auto: bool = False) -> bool:
+    """auto is the daemon's save, which holds on to closing windows; the
+    command line writes exactly what is open. Neither writes an empty desktop."""
+    state = collect()
+    if state is None or not state["windows"] or (auto and stopping()):
+        return False
+    with locked("save"):
+        old = load(SNAPSHOT)
+        if auto:
+            state = merge(old, state, clock())
+        lost = {w["key"] for w in old.get("windows", [])} - {w["key"] for w in state["windows"]}
+        if old.get("windows") and (lost or not same_session(old, state)):
+            write(PREVIOUS, json.dumps(old, ensure_ascii=False))
+        write(SNAPSHOT, json.dumps(state, ensure_ascii=False))
+    return True
+
+
+def auto_save() -> None:
+    if not (is_on() and claimed()):
+        return
+    with locked("restore", wait=False) as free:
+        if free:
+            save(auto=True)
+
+
+def event_socket() -> socket.socket | None:
+    path = Path(os.environ.get("XDG_RUNTIME_DIR", "")) / "hypr" / instance() / ".socket2.sock"
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.connect(str(path))
+    except OSError:
+        sock.close()
+        return None
+    return sock
+
+
+def watch() -> int:
+    with locked("watch", wait=False) as alone:
+        if not alone:
+            return 0
+        events = event_socket()
+        if events is None:
+            print("blackwall-session: no Hyprland event socket", file=sys.stderr)
+            return 1
+        last = time.monotonic()
+        buffer, first, due = b"", None, last + DEBOUNCE
+        while True:
+            next_save = min(due, last + PERIOD) if due else last + PERIOD
+            if select.select([events], [], [], max(0, next_save - time.monotonic()))[0]:
+                try:
+                    data = events.recv(65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    return 0                       # Hyprland is gone: no last save
+                *lines, buffer = (buffer + data).split(b"\n")
+                if any(line.split(b">>")[0].decode(errors="replace").removesuffix("v2") in EVENTS
+                       for line in lines):
+                    now = time.monotonic()
+                    first = first or now
+                    due = min(first + DEBOUNCE_MAX, now + DEBOUNCE)
+            now = time.monotonic()
+            if (due and now >= due) or now - last >= PERIOD:
+                first, due, last = None, None, now
+                try:
+                    auto_save()
+                except Exception as error:         # one bad answer must not end the daemon
+                    print(f"blackwall-session: save failed: {error!r}", file=sys.stderr)
+
+
+# ---- desktop entries ------------------------------------------------------
+
+def app_dirs() -> list[Path]:
+    system = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    roots = [DATA, DATA / "flatpak/exports/share", Path("/var/lib/flatpak/exports/share"),
+             *map(Path, system.split(":"))]
+    return [r / "applications" for r in roots]
+
+
+def exec_argv(line: str) -> list[str]:
+    """An Exec= line without the places for files and URLs."""
+    try:
+        words = shlex.split(line.replace("\\\\", "\\"))
+    except ValueError:
+        return []
+    return [w.replace("%%", "%") for w in words if not re.search(r"%[a-zA-Z]", w.replace("%%", ""))]
+
+
+def program(argv: list[str]) -> str:
+    rest = argv[1:] if argv and Path(argv[0]).name == "env" else argv
+    return next((Path(w).name for w in rest if "=" not in w and not w.startswith("-")), "")
+
+
+def desktop_entries() -> list[dict]:
+    seen, entries = set(), []
+    for folder in app_dirs():
+        for path in sorted(folder.glob("**/*.desktop")):
+            name = str(path.relative_to(folder)).replace("/", "-")
+            if name in seen:
+                continue                       # the user's copy wins
+            seen.add(name)
+            fields, inside = {}, False
+            try:
+                text = path.read_text(errors="replace")
+            except OSError:
+                continue
+            for line in text.splitlines():
+                line = line.strip()
+                if line.startswith("["):
+                    inside = line == "[Desktop Entry]"
+                elif inside and "=" in line:
+                    key, value = line.split("=", 1)
+                    fields.setdefault(key.strip(), value.strip())
+            argv = exec_argv(fields.get("Exec", ""))
+            if argv and fields.get("Hidden") != "true" and fields.get("Terminal") != "true":
+                entries.append({"id": name.removesuffix(".desktop"), "argv": argv,
+                                "wmclass": fields.get("StartupWMClass", ""),
+                                "shown": fields.get("NoDisplay") != "true"})
+    return entries
+
+
+def entry_for(window: dict, entries: list[dict]) -> dict | None:
+    """By StartupWMClass, then file name, then the program in Exec."""
+    classes = {(window.get(k) or "").lower() for k in ("class", "initial_class")} - {""}
+    tests = (lambda e: e["wmclass"].lower() in classes,
+             lambda e: e["id"].lower() in classes,
+             lambda e: program(e["argv"]).lower() in classes - {"env", "flatpak", "sh", "bash"}
+             and not any(a.startswith("--app") for a in e["argv"]))
+    for test in tests:
+        if found := [e for e in entries if test(e)]:
+            return min(found, key=lambda e: (not e["shown"], len(e["argv"])))
+    return None
+
+
+# ---- the plan -------------------------------------------------------------
+
+def kitty_command(binary: str, window: dict) -> list[str]:
+    folder = window.get("cwd") or ""
+    if not (folder and Path(folder).is_dir()):
+        folder = str(HOME)
+    # START_TMUX stops config.fish attaching every new shell to "default".
+    if name := window.get("tmux"):
+        return [binary, "--directory", folder, "/bin/sh", "-c",
+                'tmux new-session -A -s "$1"; exec env START_TMUX=1 "${SHELL:-/bin/sh}"', "sh", name]
+    return ["env", "START_TMUX=1", binary, "--directory", folder]
+
+
+def make_plan(snapshot: dict, entries: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(what to start, windows that cannot be). One group per started program."""
+    groups, shared, skipped = [], {}, []
+    order = lambda w: (w["workspace"].zfill(4), w["at"])      # tiled: left to right
+    for window in sorted(snapshot.get("windows", []), key=order):
+        entry = entry_for(window, entries)
+        if window["class"] == "kitty":
+            binary = entry["argv"][0] if entry else "kitty"
+            groups.append({"rank": 2, "entry": "kitty", "single": False,
+                           "command": kitty_command(binary, window), "windows": [window]})
+            continue
+        if entry is None:
+            skipped.append({"class": window["class"], "reason": "no desktop entry"})
+            continue
+        argv = list(entry["argv"])
+        browser = program(argv).lower() in BROWSERS and not any(a.startswith("--app") for a in argv)
+        if browser:
+            at = argv.index("--") if "--" in argv else len(argv)
+            argv.insert(at, "--restore-last-session")
+        single = browser or window["class"].lower() in SINGLE
+        if single and entry["id"] in shared:
+            shared[entry["id"]]["windows"].append(window)
+            continue
+        group = {"rank": 0 if browser else 1, "entry": entry["id"], "single": single,
+                 "command": argv, "windows": [window]}
+        if single:
+            shared[entry["id"]] = group
+        groups.append(group)
+    # Browsers first: they may bring web apps back with them.
+    return sorted(groups, key=lambda g: g["rank"]), skipped
+
+
+def usable_snapshot() -> dict:
+    current = load(SNAPSHOT)
+    return current if current.get("windows") else load(PREVIOUS)
+
+
+def why_not() -> str:
+    """Why restore would do nothing now, or ""."""
+    if claimed():
+        return "already done since this boot"
+    if not is_on():
+        return "switched off"
+    clients = query("clients")
+    if not isinstance(clients, list):
+        return "Hyprland does not answer"
+    if any(map(saveable, clients)):
+        return "windows are already open"
+    if not usable_snapshot().get("windows"):
+        return "nothing saved"
+    return ""
+
+
+def dry_run() -> int:
+    groups, skipped = make_plan(usable_snapshot(), desktop_entries())
+    reason = why_not()
+    print(json.dumps({
+        "would_restore": not reason, "reason": reason,
+        "start": [{"command": g["command"], "entry": g["entry"],
+                   "windows": [{k: w.get(k) for k in ("class", "workspace", "monitor", "floating",
+                                                      "at", "size", "fullscreen")}
+                               for w in g["windows"]]} for g in groups],
+        "skipped": skipped,
+        "focused_workspace": usable_snapshot().get("focused_workspace"),
+    }, indent=2, ensure_ascii=False))
+    return 0
+
+
+# ---- restoring ------------------------------------------------------------
+
+def lua(text: str) -> str:
+    """A Lua string literal."""
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + re.sub(r"[\x00-\x1f\x7f]", lambda m: f"\\{ord(m[0]):03d}", escaped) + '"'
+
+
+def dispatch(expression: str) -> bool:
+    answer = hyprctl("dispatch", expression).strip()
+    if answer != "ok":
+        print(f"blackwall-session: {expression}: {answer or 'no answer'}", file=sys.stderr)
+    return answer == "ok"
+
+
+def launch(argv: list[str], workspace: str) -> None:
+    """Started by Hyprland, with rules for its first window only: straight to
+    its workspace, without taking the keyboard."""
+    dispatch(f"hl.dsp.exec_cmd({lua(shlex.join(argv))}, {{ workspace = {lua(workspace + ' silent')}, "
+             'no_initial_focus = true, focus_on_activate = false, suppress_event = "maximize activatefocus" })')
+
+
+@contextlib.contextmanager
+def quiet_windows(group: dict):
+    """A browser opens several windows and the rules above reach only one, so
+    its class gets a rule for as long as it is starting."""
+    if not group["single"]:
+        yield
+        return
+    classes = sorted({w[k] for w in group["windows"] for k in ("class", "initial_class") if w.get(k)})
+    pattern = "^(" + "|".join(map(re.escape, classes)) + ")$"
+    hyprctl("eval", f"hl.window_rule({{ name = {lua(RULE)}, match = {{ class = {lua(pattern)} }}, "
+                    'no_initial_focus = true, focus_on_activate = false, '
+                    'suppress_event = "maximize activatefocus" })')
+    try:
+        yield
+    finally:
+        hyprctl("eval", f"hl.window_rule({{ name = {lua(RULE)}, enabled = false }})")
+
+
+class Opened:
+    """Wakes when Hyprland reports a new window."""
+
+    def __init__(self):
+        self.sock = event_socket()
+
+    def wait(self, timeout: float) -> None:
+        if self.sock is None:
+            time.sleep(min(timeout, 0.25))
+            return
+        deadline = time.monotonic() + timeout
+        while (left := deadline - time.monotonic()) > 0:
+            if not select.select([self.sock], [], [], left)[0]:
+                return
+            data = self.sock.recv(65536)
+            if not data:
+                self.sock = None
+                return
+            if b"openwindow>>" in data:
+                return
+
+
+def belongs(client: dict, group: dict, entries: list[dict]) -> bool:
+    mine = {(w.get(k) or "").lower() for w in group["windows"] for k in ("class", "initial_class")}
+    live = {"class": client.get("class", ""), "initial_class": client.get("initialClass", "")}
+    if mine & {v.lower() for v in live.values() if v}:
+        return True
+    entry = entry_for(live, entries)
+    return bool(entry) and entry["id"] == group["entry"]
+
+
+def await_windows(opened: Opened, group: dict, entries: list, taken: set, want: int) -> list[dict]:
+    """New windows of this app: until there are `want`, or WAIT passes with no new one."""
+    found, deadline = [], time.monotonic() + WAIT
+    while True:
+        clients = query("clients") or []
+        now = [c for c in clients if c["address"] not in taken and c.get("mapped", True)
+               and belongs(c, group, entries)]
+        if len(now) > len(found):
+            deadline = time.monotonic() + WAIT
+        found = now
+        left = deadline - time.monotonic()
+        if len(found) >= want or left <= 0:
+            return found
+        opened.wait(left)
+
+
+def assign(windows: list[dict], clients: list[dict]) -> list[tuple[dict, dict]]:
+    """Saved window to live window: by class, then the closest title. The
+    workspace breaks ties, which is what tells two kitties apart."""
+    def score(w, c):
+        return (4 * (w["class"].lower() == c.get("class", "").lower())
+                + 2 * similarity(w.get("title", ""), c.get("title", ""))
+                + (workspace_name(c["workspace"]) == w["workspace"]))
+    return pair(windows, clients, score)
+
+
+def position(window: dict, saved: dict, monitors: list[dict]) -> tuple[int, int, int, int]:
+    """Where a floating window goes: as saved on an unchanged monitor, else
+    pushed back inside whatever is there."""
+    by_name = {m["name"]: monitor_box(m) for m in monitors}
+    mon = by_name.get(window["monitor"]) or monitor_box(
+        next((m for m in monitors if m.get("focused")), monitors[0]))
+    (x, y), (w, h) = window["at"], window["size"]
+    old = saved.get("monitors", {}).get(window["monitor"], {})
+    if window["monitor"] not in by_name or (old.get("w"), old.get("h")) != (mon["w"], mon["h"]):
+        w, h = min(w, mon["w"]), min(h, mon["h"])
+        x, y = max(0, min(x, mon["w"] - w)), max(0, min(y, mon["h"] - h))
+    return mon["x"] + x, mon["y"] + y, w, h
+
+
+def place(window: dict, client: dict, saved: dict, monitors: list[dict]) -> bool:
+    """Workspace, monitor, floating, position and size. True if a workspace
+    had to be moved to another monitor. Fullscreen comes last, in restore."""
+    target = f"window = {lua('address:' + client['address'])}"
+    ws = lua(window["workspace"])
+    if client.get("fullscreen"):
+        dispatch(f'hl.dsp.window.fullscreen_state({{ internal = 0, client = 0, action = "set", {target} }})')
+    dispatch(f"hl.dsp.window.move({{ workspace = {ws}, follow = false, {target} }})")
+    moved = False
+    if window["monitor"] in {m["name"] for m in monitors}:
+        on = next((s.get("monitor") for s in query("workspaces") or []
+                   if workspace_name(s) == window["workspace"]), window["monitor"])
+        if on != window["monitor"]:
+            moved = dispatch(f"hl.dsp.workspace.move({{ workspace = {ws}, monitor = {lua(window['monitor'])} }})")
+    action = "enable" if window["floating"] else "disable"
+    dispatch(f'hl.dsp.window.float({{ action = "{action}", {target} }})')
+    if window["floating"] and not window["fullscreen"]:
+        x, y, w, h = position(window, saved, monitors)
+        dispatch(f"hl.dsp.window.resize({{ x = {w}, y = {h}, relative = false, {target} }})")
+        dispatch(f"hl.dsp.window.move({{ x = {x}, y = {y}, relative = false, {target} }})")
+    return moved
+
+
+def resurrect_sessions() -> set[str]:
+    """The sessions tmux-continuum is going to bring back."""
+    for folder in (HOME / ".tmux/resurrect", DATA / "tmux/resurrect"):
+        with contextlib.suppress(OSError):
+            rows = (line.split("\t") for line in (folder / "last").read_text(errors="replace").splitlines())
+            return {r[1] for r in rows if len(r) > 1 and r[0] == "pane"}
+    return set()
+
+
+def prepare_tmux(names: set[str]) -> None:
+    """Let tmux-resurrect finish before any terminal attaches. A terminal that
+    created its session first would get an empty shell, not the saved panes."""
+    wanted = names & resurrect_sessions()
+    if not wanted or run("tmux", "list-sessions") is not None:
+        return
+    # Starting the server makes continuum restore. The placeholder session is
+    # removed by resurrect itself when it restores into an empty server.
+    if run("tmux", "new-session", "-d") is None:
+        return
+    # continuum counts tmux processes as the server starts and skips the
+    # restore if it sees extra ones, so stay quiet for a moment.
+    time.sleep(2)
+    deadline = time.monotonic() + WAIT
+    while wanted and time.monotonic() < deadline:
+        wanted = {n for n in wanted if run("tmux", "has-session", "-t", f"={n}") is None}
+        time.sleep(0.25)
+
+
+def open_group(group: dict, opened: Opened, entries: list, taken: set,
+               saved: dict, monitors: list) -> tuple[list, bool]:
+    """Start one program as often as it takes and place what it opens."""
+    done, moved, pending = [], False, list(group["windows"])
+    with quiet_windows(group):
+        launched = False
+        while pending:
+            # A browser may already have brought a web app back.
+            found = [] if group["entry"] == "kitty" else [
+                c for c in query("clients") or []
+                if c["address"] not in taken and c.get("mapped", True) and belongs(c, group, entries)]
+            if not found:
+                if launched and group["single"]:
+                    break
+                if group["entry"] == "kitty":
+                    taken.update(c["address"] for c in query("clients") or [])
+                launch(group["command"], pending[0]["workspace"])
+                launched = True
+                found = await_windows(opened, group, entries, taken,
+                                      len(pending) if group["single"] else 1)
+                if not found:
+                    break
+            for window, client in assign(pending, found):
+                moved |= place(window, client, saved, monitors)
+                taken.add(client["address"])
+                pending.remove(window)
+                done.append((window, client["address"]))
+    return done, moved
+
+
+def restore() -> int:
+    with locked("restore", wait=False) as free:
+        if not free:
+            return 0
+        reason = why_not()
+        monitors = query("monitors")
+        if reason == "Hyprland does not answer" or not monitors:
+            print("blackwall-session: Hyprland is not ready", file=sys.stderr)
+            return 1
+        if not claimed():
+            claim()                            # once per boot, whatever follows
+        if reason:
+            print(f"blackwall-session: nothing restored: {reason}")
+            return 0
+
+        saved, entries = usable_snapshot(), desktop_entries()
+        groups, skipped = make_plan(saved, entries)
+        start = query("activeworkspace") or {}
+        prepare_tmux({w["tmux"] for g in groups for w in g["windows"] if w.get("tmux")})
+        # What is here already (a scratchpad, say) is never claimed or moved.
+        opened, taken = Opened(), {c["address"] for c in query("clients") or []}
+        placed, moved, failed = [], False, []
+        for group in groups:
+            done, shifted = open_group(group, opened, entries, taken, saved, monitors)
+            placed.append((group, done))
+            moved |= shifted
+            failed += [group["entry"]] * (len(group["windows"]) - len(done))
+
+        # Titles settle and splash screens go while the rest is starting.
+        for group, done in placed:
+            if len(done) > 1:
+                addresses = {a for _, a in done}
+                live = [c for c in query("clients") or [] if c["address"] in addresses]
+                again = assign([w for w, _ in done], live)
+                done[:] = [(w, c["address"]) for w, c in again]
+                for window, client in again:
+                    place(window, client, saved, monitors)
+        for _, done in placed:
+            for window, address in done:
+                if window["fullscreen"] or window["fullscreen_client"]:
+                    dispatch("hl.dsp.window.fullscreen_state({ "
+                             f"internal = {window['fullscreen']}, client = {window['fullscreen_client']}, "
+                             f'action = "set", window = {lua("address:" + address)} }})')
+
+        finish_focus(saved, placed, start, moved)
+        count = sum(len(done) for _, done in placed)
+        problems = sorted({s["class"] for s in skipped})
+        print(f"blackwall-session: restored {count} windows; skipped {problems}; failed {failed}")
+        if problems or failed:
+            lines = ([f"No desktop entry: {', '.join(problems)}"] if problems else []) + (
+                [f"No window appeared: {', '.join(sorted(set(failed)))}"] if failed else [])
+            notify("\n".join(lines))
+    return 0
+
+
+def finish_focus(saved: dict, placed: list, start: dict, moved: bool) -> None:
+    """Show what was on screen. Every placement was silent, so another
+    workspace or a window of their own in focus means the user is working, and
+    is left where they are."""
+    now = query("activeworkspace") or {}
+    if not moved and start and now and workspace_name(now) != workspace_name(start):
+        return
+    focus = (query("activewindow") or {}).get("address")
+    if focus and focus not in {address for _, done in placed for _, address in done}:
+        return
+    used = {w["workspace"] for _, done in placed for w, _ in done}
+    focused = saved.get("focused_workspace")
+    visible = [m.get("active") for m in saved.get("monitors", {}).values()]
+    for ws in [v for v in visible if v in used and v != focused] + [focused]:
+        if ws and ws != workspace_name(query("activeworkspace") or {}):
+            dispatch(f"hl.dsp.focus({{ workspace = {lua(ws)} }})")
+
+
+# ---- commands -------------------------------------------------------------
+
+def status() -> dict:
+    snapshot = load(SNAPSHOT)
+    windows = snapshot.get("windows", [])
+    return {"on": is_on(), "saved_at": snapshot.get("saved_at", 0), "windows": len(windows),
+            "apps": sorted({w["class"] for w in windows})}
+
+
+def switch(want: str) -> None:
+    on = not is_on() if want == "toggle" else want == "on"
+    write(SETTINGS, json.dumps({"on": on}) + "\n")
+    if on:
+        # What is open now is this session: do not restore on top of it.
+        claim()
+        save()
+    print("on" if on else "off")
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    what, rest = argv[0], argv[1:]
+    if what in ("on", "off", "toggle") and not rest:
+        switch(what)
+    elif what == "status" and not rest:
+        print(json.dumps(status(), separators=(",", ":")))
+    elif what == "save" and not rest:
+        if not save():
+            print("blackwall-session: nothing to save", file=sys.stderr)
+            return 1
+    elif what == "watch" and not rest:
+        return watch()
+    elif what == "restore" and rest in ([], ["--dry-run"]):
+        return dry_run() if rest else restore()
+    else:
+        print(f"blackwall-session: cannot do {' '.join(argv)!r}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
