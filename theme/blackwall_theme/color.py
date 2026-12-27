@@ -14,6 +14,7 @@ once and only its spelling changes.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -142,6 +143,72 @@ class Colour:
             if current.contrast(background) >= ratio:
                 return current
         return target.alpha(self.a * 100)
+
+    # ---- perceptual space -----------------------------------------------
+    # OKLCH is where repair.py works: lightness, chroma and hue can be moved
+    # one at a time there, which sRGB cannot do.
+
+    @property
+    def oklab(self) -> tuple[float, float, float]:
+        def linear(v: int) -> float:
+            s = v / 255
+            return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+        r, g, b = linear(self.r), linear(self.g), linear(self.b)
+        l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+        m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+        s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+        return (
+            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+        )
+
+    @property
+    def oklch(self) -> tuple[float, float, float]:
+        """(lightness 0-1, chroma, hue in degrees)."""
+        light, a, b = self.oklab
+        return light, math.hypot(a, b), math.degrees(math.atan2(b, a)) % 360
+
+    def distance(self, other: "Colour") -> float:
+        """How different two colours look (Euclidean distance in OKLab)."""
+        return math.dist(self.oklab, other.oklab)
+
+    @classmethod
+    def from_oklch(cls, light: float, chroma: float, hue: float) -> "Colour":
+        """The sRGB colour nearest to this. Out of gamut costs chroma, never
+        lightness or hue."""
+        light = max(0.0, min(1.0, light))
+        rad = math.radians(hue)
+
+        def linear_rgb(c: float) -> tuple[float, float, float]:
+            a, b = c * math.cos(rad), c * math.sin(rad)
+            l = (light + 0.3963377774 * a + 0.2158037573 * b) ** 3
+            m = (light - 0.1055613458 * a - 0.0638541728 * b) ** 3
+            s = (light - 0.0894841775 * a - 1.2914855480 * b) ** 3
+            return (
+                4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+            )
+
+        def fits(rgb: tuple[float, float, float]) -> bool:
+            return all(-1e-4 <= v <= 1 + 1e-4 for v in rgb)
+
+        rgb = linear_rgb(chroma)
+        if not fits(rgb):
+            low, high = 0.0, chroma
+            for _ in range(20):
+                mid = (low + high) / 2
+                low, high = (mid, high) if fits(linear_rgb(mid)) else (low, mid)
+            rgb = linear_rgb(low)
+
+        def encode(v: float) -> int:
+            v = max(0.0, min(1.0, v))
+            s = v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+            return _clamp8(s * 255)
+
+        return cls(*(encode(v) for v in rgb))
 
     # ---- spellings -----------------------------------------------------
 

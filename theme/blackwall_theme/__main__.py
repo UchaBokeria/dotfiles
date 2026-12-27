@@ -5,6 +5,9 @@
     blackwall-theme --list          # what exists and where it goes
     blackwall-theme --dry-run       # print instead of writing
     blackwall-theme --check         # audit hand-written files against the scale
+    blackwall-theme --explain       # contrast before and after repair, current
+    blackwall-theme --explain IMG   # the same for any wallpaper, applying nothing
+    blackwall-theme --out DIR       # write under DIR instead of the live files
 
 Run by `scripts/setwall` immediately after `wallust run`, so a wallpaper change
 re-themes the whole rice in one pass.
@@ -18,8 +21,10 @@ import re
 import sys
 from pathlib import Path
 
-from .emit import gtk, hypr, hyprlua, plain, qt, rasi, scss, spicetify, swaync, wa
-from .palette import load
+from .emit import (gtk, hypr, hyprlua, plain, plaincolours, qt, rasi, scss,
+                   spicetify, swaync, wa)
+from .explain import explain
+from .palette import _from_mapping, load, load_backdrop
 from .tokens import build
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -43,6 +48,11 @@ TARGETS: dict[str, tuple] = {
                "Thunar as glass (imported by ~/.config/gtk-3.0/gtk.css)"),
     "eww": (scss.eww, ROOT / "eww" / "tokens.scss",
             "full token set as SCSS variables"),
+    "ewwcolors": (plaincolours.eww_colours, ROOT / "eww" / "colors.scss",
+                  "bg/fg/accent, read by archpilot"),
+    "rofiwallust": (plaincolours.rofi_colours,
+                    ROOT / "rofi" / "colors" / "wallust.rasi",
+                    "colours for the type-6 and type-7 launchers"),
     "rofi": (rasi.rofi, ROOT / "rofi" / "shared" / "blackwall.rasi",
              "the shared glass shell for every launcher"),
     "swaync": (swaync.swaync, CONFIG / "swaync" / "style.css",
@@ -96,6 +106,17 @@ def splice(path: Path, body: str) -> str:
         _, tail = rest.split(END, 1)
         return head + block + tail.lstrip("\n")
     return current.rstrip("\n") + "\n\n" + block
+
+
+def redirected(path: Path, out: Path | None) -> Path:
+    """Where `path` goes under `--out`: repo files at their repo-relative path,
+    ~/.config files under `config/`."""
+    if out is None:
+        return path
+    # ROOT first: the repo itself normally lives inside ~/.config.
+    if path.is_relative_to(ROOT):
+        return out / path.relative_to(ROOT)
+    return out / "config" / path.relative_to(CONFIG)
 
 
 # --------------------------------------------------------------------------
@@ -158,6 +179,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="audit hand-written files against the radius scale")
     parser.add_argument("--palette", type=Path, default=None,
                         help="read this palette JSON instead of the usual sources")
+    parser.add_argument("--wallpaper", type=Path, default=None,
+                        help="measure this image as what is behind the text "
+                             "(default: the current wallpaper)")
+    parser.add_argument("--explain", nargs="?", const="", metavar="IMAGE",
+                        help="show contrast before and after repair, and stop")
+    parser.add_argument("--out", type=Path, default=None,
+                        help="write every target under this directory instead")
     parser.add_argument("-q", "--quiet", action="store_true")
     args = parser.parse_args(argv)
 
@@ -171,12 +199,27 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         return check()
 
+    if args.explain is not None:
+        if args.explain:
+            from .wallust import derive
+
+            image = Path(args.explain).expanduser().resolve()
+            data = derive(image) if image.is_file() else None
+            if data is None:
+                parser.error(f"wallust could not read {args.explain}")
+            found = _from_mapping(data, f"wallust ({image.name})")
+            palette = load_backdrop(found, image)
+        else:
+            palette = load(args.palette, args.wallpaper)
+        print(explain(palette))
+        return 0
+
     unknown = set(args.targets) - set(TARGETS)
     if unknown:
         parser.error(f"unknown target(s): {', '.join(sorted(unknown))}")
     wanted = args.targets or list(TARGETS)
 
-    palette = load(args.palette)
+    palette = load(args.palette, args.wallpaper)
     tokens = build(palette)
 
     if not args.quiet and not args.dry_run:
@@ -186,10 +229,11 @@ def main(argv: list[str] | None = None) -> int:
 
     written = 0
     for name in wanted:
-        render, path, _ = TARGETS[name]
+        render, live, _ = TARGETS[name]
+        path = redirected(live, args.out)
         body = render(tokens)
         if name in SPLICED:
-            body = splice(path, body)
+            body = splice(live, body)
         if args.dry_run:
             print(f"\n{'=' * 8} {name} -> {path} {'=' * 8}\n{body}")
             continue

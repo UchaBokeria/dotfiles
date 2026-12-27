@@ -27,6 +27,8 @@ from dataclasses import dataclass
 
 from .color import BLACK, WHITE, Colour
 from .palette import Palette
+from .repair import (ACCENT_FALLBACK, BAR_ALPHA, PANEL_ALPHA, lift,  # noqa: F401
+                     repair, usable_accent)
 
 # --------------------------------------------------------------------------
 # Fixed colours. These are deliberately NOT palette-derived: a warning has to
@@ -38,8 +40,6 @@ BAD = Colour.parse("#D2696A")
 GOOD = Colour.parse("#7FB88A")
 #: iOS system blue, mixed toward the palette accent for the informational role.
 IOS_BLUE = Colour.parse("#5AC8FA")
-#: Used when the wallpaper cannot supply a usable accent of its own.
-ACCENT_FALLBACK = Colour.parse("#6397E2")
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,8 @@ class Tokens:
     bg: Colour
     fg: Colour
     accent: Colour
+    #: kitty's background_opacity: 0.40 unless the wallpaper is too bright.
+    term_opacity: str
 
     # ---- glass ---------------------------------------------------------
     #: Panels you read text in: rofi, eww, mako, the widget.
@@ -176,52 +178,51 @@ class Tokens:
         )
 
 
-def usable_accent(accent: Colour, bg: Colour) -> Colour:
-    """Guarantee the accent is actually visible against the background.
-
-    An accent has exactly one job: to be obviously different from everything
-    around it. A greyscale wallpaper cannot supply one - arch-logo-dark.png is
-    48 shades of near-identical grey and yields rgb(37, 37, 37) against a
-    background of rgb(31, 31, 31), a contrast ratio of 1.05. Every selected
-    state in the rice - the calendar's current day, an enabled toggle, the
-    active workspace - rendered invisible.
-
-    The two failures need different repairs. Chroma cannot be invented from
-    grey, so a colourless accent is replaced outright. An accent that does have
-    a hue but sits too close to the background is brightened instead - keeping
-    the wallpaper's colour is the whole point of deriving from it, and only the
-    lightness was wrong.
-    """
-    if accent.chroma < 0.10:
-        return ACCENT_FALLBACK.readable_on(bg, 3.0)
-    if accent.contrast(bg) < 1.6:
-        return accent.readable_on(bg, 1.6)
-    return accent
+def _dim(fg: Colour, percent: int, backgrounds, floor: float) -> Colour:
+    """`fg` at `percent`, made more opaque if that would be too faint to read."""
+    while percent < 100 and any(
+            fg.alpha(percent).over(backgrounds[0]).contrast(back) < floor
+            for back in backgrounds):
+        percent += 1
+    return fg.alpha(percent)
 
 
 def build(palette: Palette) -> Tokens:
-    bg = palette.bg.opaque()
-    accent = usable_accent(palette.accent.opaque(), bg)
     # Wallpaper palettes carry no contrast guarantee - a washed-out photo can
-    # hand back a foreground a shade off its own background. Everything below
-    # derives from `fg`, so correcting it once here corrects the whole system.
-    fg = palette.fg.opaque().readable_on(bg, 7.0)
+    # hand back a foreground a shade off its own background. repair() fixes the
+    # whole palette here, once, so every surface gets the same corrected one.
+    fixed = repair(palette)
+    palette, s = fixed.palette, fixed.surfaces
+    bg, fg = palette.bg, palette.fg
+    accent = usable_accent(palette.accent, bg)
+    link = lift(accent.mix(IOS_BLUE, 0.72), s.normal())
+    # The status colours keep their hue and only lighten, and only if a bright
+    # wallpaper behind the terminal would otherwise swallow them.
+    status = ((bg, 4.5), (s.brightest, 3.0))
+    warn, bad, good = (lift(c, status) for c in (WARN, BAD, GOOD))
+    # Muted and faint are fg made see-through; measured on bg and on a panel.
+    muted = _dim(fg, 66, (bg, s.panel), 4.5)
+    faint = _dim(fg, 40, (bg, s.panel), 3.0)
+    # The bar and the panels get more opaque only on a very bright wallpaper.
+    thin_up = round((s.bar_alpha - BAR_ALPHA) * 100)
+    glass_up = round((s.panel_alpha - PANEL_ALPHA) * 100)
 
     return Tokens(
         palette=palette,
         bg=bg,
         fg=fg,
         accent=accent,
+        term_opacity=f"{s.term_opacity:.2f}",
 
         # Tuned against a busy wallpaper. 82/78/82 read as painted-on rather
         # than glass; 62/56/64 looked right but lost the footer text entirely.
-        glass_hi=bg.mix(fg, 0.13).alpha(72),
-        glass=bg.alpha(68),
-        glass_lo=bg.darken(0.30).alpha(74),
+        glass_hi=bg.mix(fg, 0.13).alpha(72 + glass_up),
+        glass=bg.alpha(68 + glass_up),
+        glass_lo=bg.darken(0.30).alpha(74 + glass_up),
         glass_tint=bg.mix(accent, 0.12).alpha(14),
-        thin_hi=bg.mix(fg, 0.16).alpha(58),
-        thin=bg.alpha(55),
-        thin_lo=bg.darken(0.30).alpha(60),
+        thin_hi=bg.mix(fg, 0.16).alpha(58 + thin_up),
+        thin=bg.alpha(55 + thin_up),
+        thin_lo=bg.darken(0.30).alpha(60 + thin_up),
         scrim=BLACK.alpha(45),
 
         rim=WHITE.alpha(16),
@@ -235,8 +236,8 @@ def build(palette: Palette) -> Tokens:
         sunken_deep=BLACK.alpha(34),
         hover=fg.alpha(9),
 
-        muted=fg.alpha(66),
-        faint=fg.alpha(40),
+        muted=muted,
+        faint=faint,
         # Text sitting on a filled accent. Whichever of the palette's own two
         # poles reads better there, so a pale accent gets dark text.
         on_accent=(bg if bg.contrast(accent) >= fg.contrast(accent) else fg),
@@ -245,15 +246,15 @@ def build(palette: Palette) -> Tokens:
         accent_lo=accent.alpha(16),
         accent_edge=accent.alpha(48),
         accent_deep=accent.mix(bg, 0.35),
-        link=accent.mix(IOS_BLUE, 0.72),
-        link_edge=accent.mix(IOS_BLUE, 0.72).alpha(55),
-        warn=WARN,
-        warn_hi=WARN.alpha(22),
-        warn_edge=WARN.alpha(45),
-        bad=BAD,
-        bad_hi=BAD.alpha(20),
-        bad_edge=BAD.alpha(45),
-        good=GOOD,
+        link=link,
+        link_edge=link.alpha(55),
+        warn=warn,
+        warn_hi=warn.alpha(22),
+        warn_edge=warn.alpha(45),
+        bad=bad,
+        bad_hi=bad.alpha(20),
+        bad_edge=bad.alpha(45),
+        good=good,
 
         # Three steps and a pill. The rice had twelve ad-hoc radii before this
         # (7 8 9 10 12 14 15 16 20 28 100% 999); these five replace all of them.

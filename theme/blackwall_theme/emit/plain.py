@@ -140,6 +140,9 @@ def kitty(tokens: Tokens) -> str:
 background {t.bg.hex6}
 foreground {t.fg.hex6}
 
+# Raised above 0.40 only when the wallpaper is too bright to read text over.
+background_opacity {t.term_opacity}
+
 cursor            {p.cursor.hex6}
 cursor_text_color {t.bg.hex6}
 

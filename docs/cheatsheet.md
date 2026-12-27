@@ -397,11 +397,43 @@ setwall ~/path/to/image.jpg   # wallpaper + re-theme everything
 blackwall-theme               # re-derive tokens without changing wallpaper
 blackwall-theme --list        # every target and where it is written
 blackwall-theme --check       # audit hand-written files against the radius scale
+blackwall-theme --explain IMG # what a wallpaper does to readability; applies nothing
 theme/run-tests               # the token system, the scripts, the tmux guard
 ```
 
 **Never hardcode a colour, radius or gap in a surface's config.** Edit
 `theme/blackwall_theme/tokens.py` and re-run the generator.
+
+### Readability
+
+wallust promises nothing about contrast, so every palette passes through
+`theme/blackwall_theme/repair.py` before any surface sees it. It keeps main text
+at 7:1, the terminal's normal colours at 4.5:1 and dim text at 3:1, keeps the
+background dark, and makes sure red, green and yellow still mean something. A
+palette that already does all that is used exactly as wallust made it.
+
+Terminals are see-through, so the colours are also checked against what is
+really drawn: `bg` at kitty's opacity over the blurred (hyprglass or plain)
+wallpaper. There the normal colours may drop to 4.25:1 in front of its typical
+part and 3.5:1 in front of its brightest 1%. When a wallpaper is so bright that no colour could manage that,
+kitty, the bar or the panels are made more opaque instead: a little for white
+patches under glass, more without the plugin. The bar has no glass, so it
+reaches that point first; only the top of the wallpaper counts for it.
+
+Colour 0 is ANSI "black", a fill behind other colours, and stays dark.
+
+```
+blackwall-theme --explain                 # the current wallpaper
+blackwall-theme --explain some.jpg        # any other, nothing is applied
+BLACKWALL_BACKDROP=blur blackwall-theme --explain some.jpg   # without the plugin
+```
+
+`setwall` runs wallust with `--skip-sequences`: otherwise wallust pushes its
+unrepaired colours straight into every open terminal.
+
+The terminal rises to more than 0.40 opacity through `background_opacity` in the
+generated `kitty/colors.conf`; a kitty started before
+`dynamic_background_opacity` was in `kitty.conf` picks that up when restarted.
 
 In nvim `<leader>st` opens the theme switcher (same as `<leader>tst`, or
 `:SetTheme <name>`); the choice is saved to

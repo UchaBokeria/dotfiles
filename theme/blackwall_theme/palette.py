@@ -21,9 +21,10 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .backdrop import Backdrop, measure
 from .color import Colour
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -34,6 +35,8 @@ WALLUST_CACHE = Path(
     os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")
 ) / "wallust"
 EWW_COLORS = ROOT / "eww" / "colors.scss"
+#: setwall records the wallpaper here before it derives anything.
+LAST_WALLPAPER = HANDOFF.parent.parent / "last_wallpaper"
 
 #: Last resort. The rice's own colours, so a checkout with no wallpaper set
 #: still renders as blackwall rather than as unstyled grey.
@@ -71,6 +74,12 @@ class Palette:
     cursor: Colour
     ansi: tuple[Colour, ...]
     source: str = "builtin"
+    #: The wallpaper behind translucent surfaces; None when unknown, and then
+    #: contrast is only checked against `background`.
+    backdrop: Backdrop | None = None
+    #: Set by repair.py, which keeps the accent apart from color1: color1 has
+    #: to read as red, the accent follows the wallpaper.
+    accent_colour: Colour | None = None
 
     @property
     def bg(self) -> Colour:
@@ -82,8 +91,9 @@ class Palette:
 
     @property
     def accent(self) -> Colour:
-        """color1 - what every existing template in this rice already uses."""
-        return self.ansi[1]
+        """color1 - what every existing template in this rice already uses -
+        until repair.py has had to turn color1 into a red."""
+        return self.accent_colour or self.ansi[1]
 
     @property
     def accent2(self) -> Colour:
@@ -157,8 +167,34 @@ def _from_eww_scss() -> tuple[dict, str] | None:
     )
 
 
-def load(explicit: Path | None = None) -> Palette:
-    """Best available palette, with where it came from recorded on it."""
+def current_wallpaper() -> Path | None:
+    try:
+        text = LAST_WALLPAPER.read_text().strip()
+    except OSError:
+        return None
+    return Path(text) if text else None
+
+
+def load(explicit: Path | None = None,
+         wallpaper: Path | None = None) -> Palette:
+    """Best available palette, with where it came from recorded on it.
+
+    The wallpaper behind it is measured too: the one named, or else the current
+    one. An explicit palette file says nothing about what is on screen, so it
+    gets a backdrop only when a wallpaper is named with it.
+    """
+    found = _load(explicit)
+    if wallpaper is None and explicit is None:
+        wallpaper = current_wallpaper()
+    return found if wallpaper is None else load_backdrop(found, wallpaper)
+
+
+def load_backdrop(palette: Palette, wallpaper: Path) -> Palette:
+    """The same palette, knowing what `wallpaper` puts behind it."""
+    return replace(palette, backdrop=measure(wallpaper))
+
+
+def _load(explicit: Path | None) -> Palette:
     if explicit is not None:
         data = _read_json(explicit)
         if data is None:

@@ -454,7 +454,7 @@ title = "Extract the first palette from a wallpaper (wallust)"
 run = [
   "mkdir -p \"$HOME/.cache/blackwall\"",
   "wall=$(cat \"$HOME/.cache/last_wallpaper\" 2>/dev/null || true); test -f \"$wall\" || printf '%s\\n' \"$HOME/.config/wallpapers/cyberpunk.png\" > \"$HOME/.cache/last_wallpaper\"",
-  "wallust run \"$(cat \"$HOME/.cache/last_wallpaper\")\" --backend thumb --quiet || wallust run \"$(cat \"$HOME/.cache/last_wallpaper\")\" --backend thumb --threshold 5 --quiet || wallust run \"$(cat \"$HOME/.cache/last_wallpaper\")\" --quiet",
+  "wallust run \"$(cat \"$HOME/.cache/last_wallpaper\")\" --backend thumb --quiet --skip-sequences || wallust run \"$(cat \"$HOME/.cache/last_wallpaper\")\" --backend thumb --threshold 5 --quiet --skip-sequences || wallust run \"$(cat \"$HOME/.cache/last_wallpaper\")\" --quiet --skip-sequences",
 ]
 check = "test -s \"$HOME/.cache/blackwall/palette.json\""
 root = false
@@ -465,11 +465,9 @@ after = ["wallust-fallback", "repo-location"]
 note = """
 STEP 1 OF THE THEME PIPELINE. wallust owns colour EXTRACTION only; it cannot do
 colour arithmetic (theme/blackwall_theme/palette.py docstring, scripts/setwall
-header). wallust/wallust.toml writes five templates:
-  ~/.config/rofi/colors/wallust.rasi, ~/.config/wlogout/colors/colors.css,
-  ~/.config/waybar/colors.css, ~/.config/eww/colors.scss and the agreed
-  handoff ~/.cache/blackwall/palette.json.
-All of those land inside the repo through the ~/.config symlinks.
+header). wallust/wallust.toml writes one template, the agreed handoff
+~/.cache/blackwall/palette.json. Every other colour file is written by the
+`tokens` step, which repairs the palette for readability first.
 The threshold walk mirrors derive_palette() in scripts/setwall: flat wallpapers
 (the Arch-logo set) hold fewer than wallust's default 10 distinct colours and
 wallust exits 1 on them.
@@ -497,7 +495,7 @@ docstring: 'setwall must work on a fresh boot before any project environment
 exists'), so it needs no venv - only python3 (3.14.7 here; it uses PEP 604 /
 `from __future__ import annotations`, so >= 3.10).
 
-TARGETS (theme/blackwall_theme/__main__.py:29-78), 21 of them:
+TARGETS (theme/blackwall_theme/__main__.py), 23 of them:
   in-repo : hypr/lua/colors.lua, hypr/configs/colors.conf, waybar/tokens.css,
             wlogout/colors/tokens.css, .themes/wallust/gtk-3.0/colors.css,
             .themes/wallust/gtk-3.0/thunar.css, eww/tokens.scss,
