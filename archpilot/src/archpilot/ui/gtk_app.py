@@ -525,30 +525,9 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, "Show the password")
         entry.connect("icon-press", lambda e, _pos: self._show_password(not e.get_visibility()))
 
-        # Remembered in the daemon's memory only, and only ever handed to a
-        # command that was approved: see Daemon.ask_password.
-        row = Gtk.Box(spacing=6)
-        hint = Gtk.Label(label="remember", xalign=0)
-        hint.add_css_class("hint")
-        row.append(hint)
-        choices = {}
-        for key, label, tip in (("once", "no", "Ask again next time"),
-                                ("15m", "15 minutes", "Approved commands do not ask again for 15 minutes"),
-                                ("restart", "until restart", "Forgotten when ArchPilot or the machine restarts")):
-            choices[key] = self._button(label, "chip", lambda _b, k=key: self._remember(k), tip)
-            choices[key].add_css_class("keep")
-            row.append(choices[key])
         box.append(title)
         box.append(entry)
-        box.append(row)
-        self._password_keep = "once"
-        choices["once"].add_css_class("on")
-        return {"root": box, "title": title, "entry": entry, "keep": choices}
-
-    def _remember(self, choice: str) -> None:
-        self._password_keep = choice
-        for key, button in self.password["keep"].items():
-            (button.add_css_class if key == choice else button.remove_css_class)("on")
+        return {"root": box, "title": title, "entry": entry}
 
     def _show_password(self, on: bool) -> None:
         entry = self.password["entry"]
@@ -2284,7 +2263,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self._render_prompt()
 
     def _submit_password(self, entry: Gtk.Entry) -> None:
-        self._send({"op": ipc.OP_PASSWORD, "value": entry.get_text(), "keep": self._password_keep})
+        self._send({"op": ipc.OP_PASSWORD, "value": entry.get_text()})
         entry.set_text("")
         self._show_password(False)
 

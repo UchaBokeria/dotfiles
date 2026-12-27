@@ -72,10 +72,6 @@ def split_directives(text: str) -> tuple[str, str | None, str | None]:
     return " ".join(words), model, mode
 
 
-#: "remember" choices of the password field, in seconds.
-KEEP_PASSWORD = {"15m": 15 * 60, "restart": float("inf")}
-
-
 class Daemon:
     def __init__(self) -> None:
         self.cfg = config.load()
@@ -107,14 +103,6 @@ class Daemon:
         #: Unsent input, so closing and reopening the window does not lose what
         #: you were half-way through typing. Cleared only by starting a new chat.
         self.draft = ""
-        #: (password, monotonic deadline) while the user asked to remember it.
-        #: Lives here and nowhere else: a keyring or a file could be read by
-        #: any program of this user, the model's commands included.
-        self._kept: tuple[str, float] | None = None
-        self._keep_next = ""
-        #: The sudo process that got it last. The same one asking again means it
-        #: was refused.
-        self._kept_sudo = 0
         #: Pending password request, if the widget is being asked right now.
         self._password: asyncio.Future[str] | None = None
         self._password_prompt = ""
@@ -577,9 +565,9 @@ class Daemon:
         """Ask the user for a sudo password on behalf of the askpass helper.
 
         Refused unless armed by an approved elevated command. The password is
-        held in a Future, handed to exactly one caller, and never logged or
-        written to disk. With "remember" it stays in this process for the time
-        chosen, and still only answers an approved command.
+        held in a Future, handed to exactly one caller, and never stored,
+        logged, or written to disk - sudo's own timestamp cache handles repeats,
+        so there is nothing for archpilot to remember.
         """
         if not self._sudo_armed:
             with contextlib.suppress(ConnectionError, RuntimeError):
@@ -589,15 +577,6 @@ class Daemon:
                 }))
                 await writer.drain()
             return
-
-        sudo = int(msg.get("sudo") or 0)
-        if self._kept and time.monotonic() < self._kept[1] and sudo and sudo != self._kept_sudo:
-            self._kept_sudo = sudo
-            with contextlib.suppress(ConnectionError, RuntimeError):
-                writer.write(ipc.encode({"password": self._kept[0], "reason": ""}))
-                await writer.drain()
-            return
-        self._kept = None
 
         # Arming lasts for the approved command's execution, not one prompt:
         # sudo retries up to three times, and a typo should not mean starting
@@ -617,8 +596,6 @@ class Daemon:
             self._password = None
             self._password_prompt = ""
 
-        if password and (seconds := KEEP_PASSWORD.get(self._keep_next)):
-            self._kept, self._kept_sudo = (password, time.monotonic() + seconds), sudo
         with contextlib.suppress(ConnectionError, RuntimeError):
             writer.write(ipc.encode({"password": password,
                                      "reason": "" if password else "declined or timed out"}))
@@ -627,10 +604,9 @@ class Daemon:
         del password
         await self.push_state()
 
-    def submit_password(self, value: str, keep: str = "once") -> bool:
+    def submit_password(self, value: str) -> bool:
         if self._password is None or self._password.done():
             return False
-        self._keep_next = keep
         self._password.set_result(value)
         return True
 
@@ -683,7 +659,7 @@ class Daemon:
                     break
 
                 elif op == ipc.OP_PASSWORD:
-                    ok = self.submit_password(msg.get("value") or "", str(msg.get("keep") or "once"))
+                    ok = self.submit_password(msg.get("value") or "")
                     writer.write(ipc.encode({"ok": ok}))
                     await writer.drain()
 
