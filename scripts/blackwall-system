@@ -135,6 +135,9 @@ def update() -> int:
             return 1
         title("Packages")
         results["packages"] = do("yay", "-Syu")
+        if spotify_plain():
+            title("Spotify's colours")
+            results["spotify"] = spotify_look()
     title("Rice")
     results["rice"] = rice()
     title("AI tools")
@@ -147,6 +150,24 @@ def update() -> int:
         print(f"  {GOOD + 'ok    ' if ok else BAD + 'failed'}{END} {name}")
     show(problems())
     return 0 if all(results.values()) else 1
+
+
+SPOTIFY = Path("/opt/spotify/Apps")
+
+
+def spotify_plain(apps: Path = SPOTIFY) -> bool:
+    """A Spotify update brings its own files back: packed again, without our colours."""
+    return (apps / "xpui.spa").exists() and shutil.which("spicetify") is not None \
+        and "blackwall" in out("spicetify", "config", "current_theme")
+
+
+def spotify_look() -> bool:
+    """Only this folder has to be ours; the program itself stays root's."""
+    if not os.access(SPOTIFY, os.W_OK) and not do("sudo", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(SPOTIFY)):
+        return False
+    done = subprocess.run(["spicetify", "-n", "backup", "apply"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    print("  Seen the next time Spotify starts." if done.returncode == 0 else f"  {WARN}{done.stdout.strip()[-300:]}{END}")
+    return done.returncode == 0
 
 
 def rice() -> bool:

@@ -90,3 +90,13 @@ def test_suggestions():
     assert P.suggest(everything, "nothing like it") == [] and P.suggest(everything, " ") == []
     assert P.complete(["audacity", "audacity-git", "audacious"], "aud") == "audaci"
     assert P.complete(["audacity"], "audacity") == "audacity" and P.complete([], "x") == "x"
+
+
+def test_spotify_is_dressed_again_only_after_an_update(tmp_path, monkeypatch):
+    monkeypatch.setattr(S.shutil, "which", lambda _: "/usr/bin/x")
+    monkeypatch.setattr(S, "out", lambda *_: "blackwall")
+    assert not S.spotify_plain(tmp_path)
+    (tmp_path / "xpui.spa").touch()
+    assert S.spotify_plain(tmp_path)
+    monkeypatch.setattr(S, "out", lambda *_: "")
+    assert not S.spotify_plain(tmp_path)
