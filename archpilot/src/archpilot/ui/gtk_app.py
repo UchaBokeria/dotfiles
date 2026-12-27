@@ -2265,8 +2265,9 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self._send({"op": ipc.OP_APPROVE, "id": self.state.get("pending_id", ""), "decision": decision})
 
     def _pick_mode(self, mode: str) -> None:
-        if self.state.get("mode") != mode:
-            self._cycle("mode")
+        # The mode itself, never "the next one": what this window last heard may be
+        # old, and a click on Ask must not be able to end in Act.
+        self._send({"op": ipc.OP_SET, "field": "mode", "value": mode})
 
     def _cmd_help(self, _button) -> None:
         self.help_open = not self.help_open
