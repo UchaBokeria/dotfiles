@@ -180,3 +180,6 @@ then `readb session end`. Exit 75 = busy, wait. `--no-stdin` in loops. APKs:
 Works on mobile data; `needs_wifi` = owner joins any Wi-Fi once (report it). Never touch
 the owner's calls or other apps. Reboots of PC/Blackwall need owner approval.
 <!-- readb-discovery:end -->
+
+## Chats that came from another machine
+If `~/dev/MIGRATED.md` exists, the chat histories on this machine were merged from other machines. Old messages name old paths; that file has the table to read them with.
