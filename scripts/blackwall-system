@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Look after the system, in a terminal. The System menu opens these.
+
+    blackwall-system update      everything at once, with a snapshot first
+    blackwall-system restore     one file, the rice, or all system files, from a snapshot
+    blackwall-system install     search Arch and AUR packages
+    blackwall-system remove      remove packages, with their size
+    blackwall-system health      what is wrong, and what repairs it
+    blackwall-system health --json
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+BOLD, DIM, ACCENT, WARN, BAD, GOOD, END = (f"\033[{c}m" for c in ("1", "2", "38;5;173", "33", "31", "32", "0"))
+#: What a new version of these means.
+RESTART = re.compile(r"^(linux(-lts|-zen|-g14)?|systemd|glibc|nvidia.*|mesa|amd-ucode)$")
+SESSION = re.compile(r"^(hyprland|aquamarine|hyprutils|hyprlang|hyprgraphics|hyprwire)$")
+
+
+def out(*cmd, timeout: int = 60) -> str:
+    try:
+        return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=timeout,
+                              stdin=subprocess.DEVNULL).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def do(*cmd) -> bool:
+    """Run it in front of the person; sudo may ask here."""
+    try:
+        return subprocess.run([str(c) for c in cmd]).returncode == 0
+    except OSError as why:
+        print(f"{BAD}{why}{END}")
+        return False
+
+
+def title(text: str) -> None:
+    print(f"\n{BOLD}{ACCENT}{text}{END}")
+
+
+def ask(text: str, default: bool = True) -> bool:
+    try:
+        said = input(f"{BOLD}{text}{END} {DIM}[{'Y/n' if default else 'y/N'}]{END} ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return default if not said else said in ("y", "yes")
+
+
+def choose(lines: list[str], prompt: str, *more) -> list[str]:
+    if not lines:
+        return []
+    done = subprocess.run(["fzf", "--prompt", f"{prompt}: ", "--reverse", "--height=80%", "--border=rounded",
+                           "--color=16,pointer:3,prompt:3,hl:3,hl+:3", *more],
+                          input="\n".join(lines), stdout=subprocess.PIPE, text=True)
+    return [line for line in done.stdout.splitlines() if line]
+
+
+# ---- update ----------------------------------------------------------------
+def pending() -> list[tuple[str, str, str]]:
+    """(package, old, new) for Arch and the AUR."""
+    lines = (out("checkupdates", timeout=120) if shutil.which("checkupdates") else out("yay", "-Qu", "--repo")).splitlines()
+    lines += out("yay", "-Qua", timeout=120).splitlines()
+    return updates(lines)
+
+
+def updates(lines: list[str]) -> list[tuple[str, str, str]]:
+    found = []
+    for line in lines:
+        if m := re.match(r"^(\S+) (\S+) -> (\S+)", line):
+            found.append((m[1], m[2], m[3]))
+    return found
+
+
+def warnings(names: list[str]) -> list[str]:
+    said = []
+    if any(RESTART.match(n) for n in names):
+        said.append("The kernel or a driver changes: restart afterwards.")
+    if any(SESSION.match(n) for n in names):
+        said.append("Hyprland changes: the glass is rebuilt by itself, log out and in afterwards.")
+    return said
+
+
+def snapper(config: str = "root") -> bool:
+    return Path(f"/etc/snapper/configs/{config}").exists()
+
+
+def snapshot(what: str) -> bool:
+    ok = True
+    if snapper():
+        for config in ("root", "home"):
+            if snapper(config):
+                number = subprocess.run(["sudo", "snapper", "-c", config, "create", "--cleanup-algorithm", "number",
+                                         "--print-number", "--description", what], stdout=subprocess.PIPE, text=True)
+                ok &= number.returncode == 0
+                print(f"  {config}: snapshot {number.stdout.strip() or 'FAILED'}")
+    else:
+        ok = subprocess.run([HERE / "blackwall-snapshot", "save", what], stdout=subprocess.DEVNULL).returncode == 0
+        print(f"  {WARN}No btrfs snapshots on this machine: only the rice is saved.{END}")
+    return ok
+
+
+def update() -> int:
+    title("Looking for updates")
+    found = pending()
+    for name, old, new in found:
+        mark = WARN if RESTART.match(name) or SESSION.match(name) else ""
+        print(f"  {mark}{name:<34}{END} {DIM}{old}{END}  {new}")
+    print(f"  {len(found)} packages" if found else "  Every package is up to date.")
+    for line in warnings([f[0] for f in found]):
+        print(f"  {WARN}{line}{END}")
+    news = out("yay", "-Pw", timeout=20)
+    if news:
+        title("News from Arch since the last update")
+        print("\n".join("  " + line for line in news.splitlines()[:25]))
+    if not ask("Update packages, the rice and the AI tools?"):
+        return 1
+    results = {}
+    if found:
+        title("Snapshot")
+        if not snapshot("before update") and not ask("The snapshot failed. Go on without one?", False):
+            return 1
+        title("Packages")
+        results["packages"] = do("yay", "-Syu")
+    title("Rice")
+    results["rice"] = rice()
+    title("AI tools")
+    for tool, words in (("claude", ["update"]), ("codex", ["update"]), ("opencode", ["upgrade"])):
+        if shutil.which(tool):
+            print(f"{DIM}{tool}{END}")
+            results[tool] = do(tool, *words)
+    title("Result")
+    for name, ok in results.items():
+        print(f"  {GOOD + 'ok    ' if ok else BAD + 'failed'}{END} {name}")
+    show(problems())
+    return 0 if all(results.values()) else 1
+
+
+def rice() -> bool:
+    git = ["git", "-C", str(REPO)]
+    if not out(*git, "rev-parse", "--abbrev-ref", "@{u}"):
+        print("  No remote to pull from.")
+        return True
+    subprocess.run([*git, "fetch", "-q"], timeout=60, stdin=subprocess.DEVNULL)
+    behind, ahead = (int(out(*git, "rev-list", "--count", r) or 0) for r in ("HEAD..@{u}", "@{u}..HEAD"))
+    if not behind:
+        print("  Up to date." + (f" {ahead} commits here are not on GitHub yet." if ahead else ""))
+        return True
+    if ahead:
+        print(f"  {WARN}{behind} new and {ahead} own commits: join them by hand.{END}")
+        return False
+    return do(*git, "pull", "--ff-only")
+
+
+# ---- restore ---------------------------------------------------------------
+def place(path: Path) -> tuple[str, Path, Path]:
+    """(snapper config, folder with its snapshots, path inside a snapshot)"""
+    if path.is_relative_to("/home") and snapper("home"):
+        return "home", Path("/home/.snapshots"), path.relative_to("/home")
+    return "root", Path("/.snapshots"), path.relative_to("/")
+
+
+def versions(lines: list[str]) -> list[tuple[str, int, int]]:
+    """(snapshot, changed, size), newest first, one per different version."""
+    seen, found = set(), []
+    for line in sorted(lines, key=lambda l: -int(l.split()[0])):
+        number, changed, size = line.split()
+        if (changed, size) not in seen:
+            seen.add((changed, size))
+            found.append((number, int(changed), int(size)))
+    return found
+
+
+def restore_file() -> int:
+    print(f"{DIM}The whole path; ~ works. It may be a file that is gone.{END}")
+    try:
+        said = input(f"{BOLD}File or folder:{END} ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return 1
+    if not said:
+        return 1
+    path = Path(os.path.abspath(os.path.expanduser(said)))
+    config, base, inside = place(path)
+    if not snapper(config):
+        print("There are no snapshots of that place on this machine.")
+        return 1
+    script = ('for d in "$1"/*/snapshot; do f="$d/$2"; [ -e "$f" ] || continue; '
+              'n=${d%/snapshot}; printf "%s %s %s\\n" "${n##*/}" "$(stat -c "%Y %s" "$f")" ""; done')
+    found = subprocess.run(["sudo", "sh", "-c", script, "sh", str(base), str(inside)], stdout=subprocess.PIPE, text=True)
+    lines = [" ".join(line.split()) for line in found.stdout.splitlines()]
+    options = {f"{time.strftime('%a %d %b %Y, %H:%M', time.localtime(at))}   {size} bytes   snapshot {n}": n
+               for n, at, size in versions(lines)}
+    chosen = choose(list(options), "version")
+    if not chosen:
+        print("Nothing chosen." if options else "No snapshot has it.")
+        return 1
+    source = base / options[chosen[0]] / "snapshot" / inside
+    if path.is_file():
+        subprocess.run(["sudo", "diff", "--color=always", "-u", str(path), str(source)])
+    if not ask(f"Put this version back at {path}?"):
+        return 1
+    if path.exists():
+        aside = path.with_name(f"{path.name}.before-restore-{time.strftime('%Y%m%d-%H%M%S')}")
+        if not do("sudo", "mv", path, aside):
+            return 1
+        print(f"The version of now is kept as {aside}")
+    return 0 if do("sudo", "cp", "-a", "--reflink=auto", source, path) else 1
+
+
+def restore_system() -> int:
+    if not snapper():
+        print("There are no system snapshots on this machine.")
+        return 1
+    rows = subprocess.run(["sudo", "snapper", "-c", "root", "--machine-readable", "csv", "list", "--columns",
+                           "number,date,description"], stdout=subprocess.PIPE, text=True).stdout.splitlines()[1:]
+    options = [r.replace(",", "   ", 2) for r in reversed(rows) if not r.startswith("0,")]
+    chosen = choose(options, "back to")
+    if not chosen:
+        return 1
+    number = chosen[0].split()[0]
+    then = out("sudo", "ls", f"/.snapshots/{number}/snapshot/usr/lib/modules").split()
+    if sorted(then) != sorted(p.name for p in Path("/usr/lib/modules").iterdir()):
+        # The kernel itself is on /boot, outside every snapshot.
+        print(f"{WARN}The kernel was another one then, and it is not part of a snapshot. Putting the files back would\n"
+              f"leave a system that does not start. Start that snapshot from the boot menu instead.{END}")
+        return 1
+    print("System files go back to that moment. Your own files in /home stay as they are.")
+    subprocess.run(f"sudo snapper -c root status {int(number)}..0 | tail -n 15; "
+                   f"echo; sudo snapper -c root status {int(number)}..0 | wc -l", shell=True)
+    if not ask("The number above is how many files change. Do it?", False) or not snapshot("before restore"):
+        return 1
+    done = do("sudo", "snapper", "-c", "root", "undochange", f"{int(number)}..0")
+    print(f"{WARN}Restart the computer now.{END}" if done else f"{BAD}That failed.{END}")
+    return 0 if done else 1
+
+
+def restore() -> int:
+    kinds = {"One file or folder": restore_file, "The rice, as it was at a saved moment": restore_rice,
+             "All system files": restore_system}
+    chosen = choose(list(kinds), "bring back")
+    return kinds[chosen[0]]() if chosen else 1
+
+
+def restore_rice() -> int:
+    chosen = choose(out(HERE / "blackwall-snapshot", "list").splitlines(), "rice")
+    m = re.search(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d", chosen[0]) if chosen else None
+    return 0 if m and do(HERE / "blackwall-snapshot", "restore", m[0]) else 1
+
+
+# ---- packages --------------------------------------------------------------
+def install() -> int:
+    print(f"{DIM}Loading the list…{END}")
+    here = set(out("pacman", "-Qq").splitlines())
+    names = [n for n in out("yay", "-Slq", timeout=120).splitlines() if n not in here]
+    chosen = choose(names, "install (Tab picks several)", "--multi", "--preview", "yay -Si {1} 2>/dev/null",
+                    "--preview-window=right,55%,wrap")
+    return 0 if chosen and do("yay", "-S", "--needed", "--", *chosen) else 1
+
+
+def remove() -> int:
+    names = set(out("pacman", "-Qqe").splitlines())
+    sizes, name = [], ""
+    for line in subprocess.run(["pacman", "-Qi"], capture_output=True, text=True, env=os.environ | {"LC_ALL": "C"}).stdout.splitlines():
+        if line.startswith("Name "):
+            name = line.split(":", 1)[1].strip()
+        elif line.startswith("Installed Size") and name in names:
+            number, unit = line.split(":", 1)[1].split()
+            sizes.append((float(number) * {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3}[unit], name))
+    lines = [f"{size / 1024**2:9.1f} MB  {name}" for size, name in sorted(sizes, reverse=True)]
+    chosen = choose(lines, "remove (Tab picks several)", "--multi", "--preview", "pacman -Qi {3}",
+                    "--preview-window=right,55%,wrap")
+    # -s takes what only they needed; pacman lists it all and asks.
+    return 0 if chosen and do("sudo", "pacman", "-Rs", "--", *[c.split()[-1] for c in chosen]) else 1
+
+
+# ---- health ----------------------------------------------------------------
+def problems() -> list[dict]:
+    """What is wrong: {"what", "more", "fix": [command], "fix_name"}"""
+    found = []
+
+    def add(what, more="", fix=None, name=""):
+        found.append({"what": what, "more": more, "fix": fix or [], "fix_name": name})
+    for scope in ("system", "user"):
+        failed = [line.split()[0] for line in out("systemctl", f"--{scope}", "--failed", "--plain", "--no-legend").splitlines()]
+        if failed:
+            root = ["sudo"] if scope == "system" else []
+            add(f"{len(failed)} {scope} services failed", ", ".join(failed),
+                [*root, "systemctl", f"--{scope}", "reset-failed"], "forget these failures")
+    seen = set()
+    for line in out("df", "--output=source,pcent,avail,target", "-x", "tmpfs", "-x", "devtmpfs", "-x", "efivarfs", "-x", "overlay",
+                    "-BG").splitlines()[1:]:
+        source, used, free, target = line.split(None, 3)
+        if source.startswith("/dev/") and source not in seen and int(used.rstrip("%")) >= 90:
+            seen.add(source)
+            add(f"{target} is {used} full", f"{free.rstrip('G')} GB free", [HERE / "blackwall-clean", "--run"], "clean what comes back by itself")
+    if not Path(f"/usr/lib/modules/{os.uname().release}").exists():
+        add("The kernel was updated", "Restart, or USB devices and drivers may not load")
+    new = [p for p in out("find", "/etc", "-name", "*.pacnew", timeout=10).splitlines()]
+    if new:
+        add(f"{len(new)} new default settings wait", ", ".join(new), ["sudo", "pacdiff"] if shutil.which("pacdiff") else None, "compare them")
+    glass = out(HERE / "blackwall-glass", "status", timeout=10)
+    if re.search(r"^loaded:?\s+(no|not)", glass, re.M | re.I):
+        add("The glass is not loaded", "", [HERE / "blackwall-glass", "keep"], "build it again")
+    late = behind(out("repo-watch", "list", timeout=20).splitlines())
+    if late:
+        add(f"{len(late)} projects need pulling", ", ".join(f"{name} ({n})" for name, n in late))
+    orphans = out("pacman", "-Qtdq").split()
+    if len(orphans) > 20:
+        add(f"{len(orphans)} packages nothing needs", " ".join(orphans[:12]) + " …", ["sudo", "pacman", "-Rns", "--", *orphans], "remove them")
+    return found
+
+
+def behind(table: list[str]) -> list[tuple[str, int]]:
+    """repo-watch list: a header, then columns two or more spaces apart."""
+    if not table or "BEHIND" not in table[0]:
+        return []
+    at = re.split(r"\s{2,}", table[0]).index("BEHIND")
+    rows = [re.split(r"\s{2,}", line) for line in table[1:]]
+    return [(r[0].rsplit("/", 1)[-1], int(r[at])) for r in rows if len(r) > at and r[at].isdigit() and int(r[at])]
+
+
+def show(found: list[dict]) -> None:
+    title("Health")
+    for one in found:
+        print(f"  {WARN}{one['what']}{END}  {DIM}{one['more'][:300]}{END}")
+    if not found:
+        print(f"  {GOOD}Nothing is wrong.{END}")
+
+
+def health() -> int:
+    found = problems()
+    if "--json" in sys.argv:
+        print(json.dumps(found, default=str))
+        return 0
+    show(found)
+    for one in found:
+        if one["fix"]:
+            print()
+            if ask(f"{one['what']}: {one['fix_name']}?", False):
+                do(*one["fix"])
+    return 0
+
+
+def main() -> int:
+    work = {"update": update, "restore": restore, "install": install, "remove": remove, "health": health}
+    if len(sys.argv) < 2 or sys.argv[1] not in work:
+        sys.exit(__doc__)
+    try:
+        code = work[sys.argv[1]]()
+    except KeyboardInterrupt:
+        code = 130
+    if "--wait" in sys.argv:
+        try:
+            input(f"\n{DIM}Enter closes this window{END}")
+        except (EOFError, KeyboardInterrupt):
+            pass
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

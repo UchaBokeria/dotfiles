@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Small helpers for the desktop.
+
+    blackwall-tools emoji                    pick one; it is copied and pasted
+    blackwall-tools colour                   the colour under the pointer, copied as #rrggbb
+    blackwall-tools remind [WHEN TEXT]       "20m tea", "15:30 call", "tomorrow 9:00 bank"
+    blackwall-tools reminders                what is still to come; pick one to drop it
+    blackwall-tools webapp [URL [NAME]]      a website as an app of its own
+    blackwall-tools webapp-remove            pick one to remove
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta
+from html.parser import HTMLParser
+from pathlib import Path
+
+HOME = Path.home()
+STATE = HOME / ".local/state/blackwall"
+UNITS = HOME / ".config/systemd/user"
+APPS = HOME / ".local/share/applications"
+ICONS = HOME / ".local/share/icons/blackwall-web"
+LAUNCH = HOME / ".config/rofi/blackwall/launch"
+
+
+def run(*cmd, **more) -> subprocess.CompletedProcess:
+    return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **more)
+
+
+def tell(title: str, text: str = "", *more) -> None:
+    run("notify-send", "-a", "blackwall", *more, title, text)
+
+
+def pick(prompt: str, lines: list[str], *more) -> str:
+    return run(LAUNCH, "list", "-dmenu", "-i", "-p", prompt, *more, input="\n".join(lines)).stdout.strip()
+
+
+def copy(text: str) -> None:
+    subprocess.run(["wl-copy"], input=text, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---- emoji -----------------------------------------------------------------
+BLOCKS = [(0x1F600, 0x1F64F), (0x1F900, 0x1F9FF), (0x1F300, 0x1F5FF), (0x1F680, 0x1F6FF), (0x1FA70, 0x1FAFF),
+          (0x2600, 0x27BF), (0x2190, 0x21FF), (0x2B00, 0x2BFF)]
+
+
+def emoji_list() -> list[str]:
+    out = []
+    for first, last in BLOCKS:
+        for code in range(first, last + 1):
+            name = unicodedata.name(chr(code), "")
+            if name and "EMOJI MODIFIER" not in name:
+                # Below U+1F000 a character is drawn as text unless asked otherwise.
+                sign = chr(code) + ("\ufe0f" if 0x2600 <= code <= 0x27BF else "")
+                out.append(f"{sign}  {name.lower()}")
+    return out
+
+
+def emoji() -> None:
+    recent = STATE / "emoji-recent"
+    last = recent.read_text().splitlines() if recent.exists() else []
+    window = json.loads(run("hyprctl", "activewindow", "-j").stdout or "{}")
+    chosen = pick("emoji", last + [e for e in emoji_list() if e not in last])
+    if not chosen:
+        return
+    STATE.mkdir(parents=True, exist_ok=True)
+    recent.write_text("\n".join([chosen] + [e for e in last if e != chosen][:23]) + "\n")
+    copy(chosen.split("  ", 1)[0])
+    if address := window.get("address"):
+        mods = "CTRL SHIFT" if window.get("class", "").lower() in ("kitty", "foot", "alacritty") else "CTRL"
+        run("hyprctl", "dispatch",
+            f'hl.dsp.send_shortcut({{ mods = "{mods}", key = "V", window = "address:{address}" }})')
+
+
+# ---- colour ----------------------------------------------------------------
+def colour() -> None:
+    if run("sh", "-c", "command -v hyprpicker").stdout:
+        value = run("hyprpicker", "-f", "hex", "-n").stdout.strip()
+    else:
+        spot = run("slurp", "-p", "-b", "00000000").stdout.strip()
+        if not spot:
+            return
+        shot = subprocess.run(["grim", "-g", spot, "-t", "ppm", "-"], capture_output=True).stdout
+        value = "#%02x%02x%02x" % tuple(shot[-3:]) if len(shot) > 3 else ""
+    if re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+        copy(value.lower())
+        tell(value.lower(), "copied")
+
+
+# ---- reminders -------------------------------------------------------------
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+LONG_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def when(text: str, now: datetime) -> tuple[datetime, str]:
+    """The moment and what is left of the text. ValueError when no time is found."""
+    words = text.split()
+    if words and words[0].lower() == "in":
+        words = words[1:]
+    if not words:
+        raise ValueError("no time given")
+    first = words[0].lower()
+    if m := re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m(?:in)?)?", first):
+        if m[1] or m[2]:
+            return now + timedelta(hours=int(m[1] or 0), minutes=int(m[2] or 0)), " ".join(words[1:])
+    day, used = None, 0
+    if first == "tomorrow":
+        day, used = now.date() + timedelta(days=1), 1
+    elif first == "today":
+        day, used = now.date(), 1
+    elif first in DAYS or first in LONG_DAYS:
+        day, used = now.date() + timedelta(days=(DAYS.index(first[:3]) - now.weekday() - 1) % 7 + 1), 1
+    elif re.fullmatch(r"\d{4}-\d\d-\d\d", first):
+        day, used = datetime.strptime(first, "%Y-%m-%d").date(), 1
+    clock = re.fullmatch(r"(\d{1,2}):(\d\d)", words[used]) if len(words) > used else None
+    if clock:
+        used += 1
+    elif day is None:
+        raise ValueError("start with a time: 20m, 1h30m, 15:30, tomorrow 9:00, fri 10:00")
+    hour, minute = (int(clock[1]), int(clock[2])) if clock else (9, 0)
+    at = datetime.combine(day or now.date(), datetime.min.time()).replace(hour=hour, minute=minute)
+    if day is None and at <= now:
+        at += timedelta(days=1)
+    if at <= now:
+        raise ValueError("that is in the past")
+    return at, " ".join(words[used:])
+
+
+def remind(text: str) -> None:
+    if not text:
+        text = run(LAUNCH, "compact", "-dmenu", "-p", "remind me", "-theme-str",
+                   'entry { placeholder: "20m tea,  15:30 call,  tomorrow 9:00 bank"; }', input="").stdout.strip()
+        if not text:
+            return
+    try:
+        at, about = when(text, datetime.now())
+    except ValueError as why:
+        tell("No reminder set", str(why))
+        sys.exit(f"no reminder set: {why}")
+    about = about or "Time is up"
+    name = f"blackwall-remind-{at:%Y%m%d%H%M}-{os.getpid()}"
+    UNITS.mkdir(parents=True, exist_ok=True)
+    # Files, not a transient timer: a reminder has to survive a restart, and
+    # Persistent shows one that was due while the machine was off.
+    (STATE / "reminders").mkdir(parents=True, exist_ok=True)
+    (STATE / "reminders" / name).write_text(about)
+    (UNITS / f"{name}.service").write_text(
+        f"[Unit]\nDescription=Reminder\n[Service]\nType=oneshot\n"
+        f"ExecStart={Path(__file__).resolve()} ring {name}\n")
+    (UNITS / f"{name}.timer").write_text(
+        f"[Unit]\nDescription=Reminder\n[Timer]\nOnCalendar={at:%Y-%m-%d %H:%M:%S}\nPersistent=true\n"
+        "AccuracySec=1s\n[Install]\nWantedBy=timers.target\n")
+    run("systemctl", "--user", "daemon-reload")
+    done = run("systemctl", "--user", "enable", "--now", f"{name}.timer")
+    if done.returncode:
+        drop(name)
+        sys.exit(done.stderr)
+    tell("Reminder set", f"{at:%a %d %b, %H:%M}  {about}")
+    print(f"{at:%Y-%m-%d %H:%M}  {about}")
+
+
+def drop(name: str) -> None:
+    if not re.fullmatch(r"blackwall-remind-[\d-]+", name):
+        sys.exit("not a reminder")
+    run("systemctl", "--user", "disable", "--now", f"{name}.timer")
+    for path in (UNITS / f"{name}.timer", UNITS / f"{name}.service", STATE / "reminders" / name):
+        path.unlink(missing_ok=True)
+    run("systemctl", "--user", "daemon-reload")
+
+
+def ring(name: str) -> None:
+    note = STATE / "reminders" / name
+    about = note.read_text() if note.exists() else "Time is up"
+    # Critical, so it stays until it is seen and Do Not Disturb lets it through.
+    done = run("notify-send", "-a", "reminder", "-u", "critical", "-i", "alarm-symbolic", about, f"{datetime.now():%H:%M}")
+    if done.returncode == 0:
+        drop(name)
+
+
+def reminders() -> None:
+    found = {}
+    for note in sorted((STATE / "reminders").glob("blackwall-remind-*")):
+        at = datetime.strptime(note.name.split("-")[2], "%Y%m%d%H%M")
+        found[f"{at:%a %d %b, %H:%M}  {note.read_text()}"] = note.name
+    if not sys.stdin.isatty():
+        chosen = pick("drop a reminder", list(found) or ["Nothing to come"])
+        if chosen in found:
+            drop(found[chosen])
+            tell("Reminder dropped", chosen)
+    else:
+        print("\n".join(found) or "nothing to come")
+
+
+# ---- website as an app -----------------------------------------------------
+class Icons(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.found, self.title, self.inside = [], "", False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "link" and "icon" in (a.get("rel") or "") and a.get("href"):
+            size = re.match(r"(\d+)", a.get("sizes") or "")
+            self.found.append((int(size[1]) if size else (180 if "apple" in a["rel"] else 16), a["href"]))
+        self.inside = tag == "title"
+
+    def handle_data(self, data):
+        if self.inside and not self.title:
+            self.title = data.strip()
+
+
+def fetch(url: str, most: int = 3_000_000) -> tuple[bytes, str]:
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise ValueError("only http and https")
+    ask = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(ask, timeout=10) as answer:
+        return answer.read(most), answer.headers.get_content_type()
+
+
+def app_id(url: str) -> str:
+    """The class Chrome gives such a window on Wayland."""
+    part = urllib.parse.urlsplit(url)
+    return re.sub(r"[^A-Za-z0-9.-]", "_", f"chrome-{part.hostname}_{part.path or '/'}") + "-Default"
+
+
+def webapp(url: str, name: str = "") -> None:
+    if not url:
+        url = run(LAUNCH, "compact", "-dmenu", "-p", "address of the website", input="").stdout.strip()
+        if not url:
+            return
+    url = url if "://" in url else "https://" + url
+    part = urllib.parse.urlsplit(url)
+    if part.scheme not in ("http", "https") or not part.hostname or re.search(r"[\s\"'`$\\%<>]", url):
+        sys.exit(f"not a web address: {url}")
+    icon, page = "web-browser", Icons()
+    try:
+        body, _ = fetch(url)
+        page.feed(body.decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        pass
+    if not name:
+        short = re.split(r"\s[|–—-]\s", page.title)[0][:30] or part.hostname.removeprefix("www.").split(".")[0].capitalize()
+        name = pick("name", [short], "-theme-str", "listview { lines: 1; }") if not sys.stdin.isatty() else short
+        if not name:
+            return
+    name = re.sub(r"[^\w .&+-]", "", name).strip() or part.hostname
+    slug = "web-" + re.sub(r"[^a-z0-9]+", "-", f"{name} {part.hostname}".lower()).strip("-")
+    for _size, href in sorted(page.found, reverse=True) + [(0, "/apple-touch-icon.png"), (0, "/favicon.ico")]:
+        try:
+            data, kind = fetch(urllib.parse.urljoin(url, href))
+        except (OSError, ValueError):
+            continue
+        if not kind.startswith("image/") or len(data) < 100:
+            continue
+        ICONS.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(suffix=".svg" if "svg" in kind else ".ico" if "icon" in kind else ".img") as raw:
+            raw.write(data)
+            raw.flush()
+            made = run("magick", "-background", "none", f"{raw.name}[0]", "-resize", "256x256", f"png:{ICONS / slug}.png")
+        if made.returncode == 0:
+            icon = f"{ICONS / slug}.png"
+            break
+    APPS.mkdir(parents=True, exist_ok=True)
+    (APPS / f"{slug}.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName={name}\nExec=google-chrome-stable --app={url}\nIcon={icon}\n"
+        f"Categories=Network;\nStartupWMClass={app_id(url)}\nX-Blackwall-Web={url}\n")
+    tell(f"{name} is an app now", "Find it in the launcher", "-i", icon)
+    print(APPS / f"{slug}.desktop")
+
+
+def webapp_remove() -> None:
+    found = {}
+    for path in APPS.glob("web-*.desktop"):
+        text = path.read_text()
+        if "\nX-Blackwall-Web=" in text:
+            found[re.search(r"^Name=(.*)$", text, re.M)[1]] = path
+    chosen = pick("remove a web app", sorted(found) or ["No web apps"])
+    if chosen in found:
+        found[chosen].unlink()
+        (ICONS / f"{found[chosen].stem}.png").unlink(missing_ok=True)
+        tell("Removed", chosen)
+
+
+def main(args: list[str]) -> None:
+    what, rest = (args[0] if args else ""), args[1:]
+    if what == "emoji":
+        emoji()
+    elif what in ("colour", "color"):
+        colour()
+    elif what == "remind":
+        remind(" ".join(rest))
+    elif what == "reminders":
+        reminders()
+    elif what == "ring" and rest:
+        ring(rest[0])
+    elif what == "webapp":
+        webapp(rest[0] if rest else "", " ".join(rest[1:]))
+    elif what == "webapp-remove":
+        webapp_remove()
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

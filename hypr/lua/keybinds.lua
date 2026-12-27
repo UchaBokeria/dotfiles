@@ -42,6 +42,10 @@ hl.bind(SUPER .. " + CTRL + Q", run("hyprlock"))
 hl.bind(SUPER .. " + CTRL + SPACE",
     run(bw .. "/scripts/blackwall-settings"))
 hl.bind(SUPER .. " + I", run(bw .. "/scripts/blackwall-settings keys"))
+hl.bind(SUPER .. " + M", run(bw .. "/scripts/blackwall-menu"))
+hl.bind(SUPER .. " + E", run(bw .. "/scripts/blackwall-tools emoji"))
+hl.bind(SUPER .. " + C", run(bw .. "/scripts/blackwall-tools colour"))
+hl.bind(SUPER .. " + T", run(bw .. "/scripts/blackwall-tools remind"))
 hl.bind("CTRL + ALT + K", run("hyprctl switchxkblayout current next"))
 
 -- ---- windows -------------------------------------------------------------

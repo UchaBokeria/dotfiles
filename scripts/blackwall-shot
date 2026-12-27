@@ -8,7 +8,7 @@
 #
 # Modifiers (combine freely):
 #   --edit         open the capture in flameshot for annotation
-#   --ocr          extract text from the capture into the clipboard
+#   --ocr          text from the capture into the clipboard, or what its QR code says
 #   --translate    OCR, then translate the result into the clipboard
 #   --ask          hand the capture to ArchPilot and open the widget
 #   --no-copy      do not put the image on the clipboard
@@ -138,6 +138,21 @@ fi
 # ---- text extraction -----------------------------------------------------
 # Runs on the image already captured, so OCR never re-prompts for a region.
 if ((ocr)); then
+    # A QR code in the picture is what was meant, not the text around it.
+    if have zbarimg; then
+        code="$(zbarimg --quiet --raw --nodbus "$tmp" 2>/dev/null)"
+        if [[ -n "$code" ]]; then
+            printf '%s' "$code" | wl-copy >/dev/null 2>&1
+            if [[ "$code" =~ ^https?://[^[:space:]]+$ ]]; then
+                # The address is shown before anything opens: a code can hide any site.
+                (   pressed="$(timeout 60 notify-send -a screenshot -A open="Open the page" "QR code copied" "${code:0:300}")"
+                    [[ "$pressed" == open ]] && xdg-open "$code" ) >/dev/null 2>&1 </dev/null &
+            else
+                notify-send -a screenshot "QR code copied" "${code:0:300}"
+            fi
+            exit 0
+        fi
+    fi
     have tesseract || die "tesseract is not installed"
     if ! tesseract --list-langs 2>/dev/null | grep -qx "${OCR_LANGS%%+*}"; then
         die "tesseract has no '${OCR_LANGS%%+*}' data (pacman -S tesseract-data-eng)"
@@ -229,7 +244,14 @@ fi
 # One quiet confirmation, and only when nothing louder already spoke.
 if ((!ocr)) && ((!ask)) && ((!edit)); then
     if [[ -n "$saved" ]]; then
-        notify-send -i "$saved" "screenshot" "copied · $(basename "$saved")"
+        # Waits for a click, so it waits in the background.
+        (   case "$(timeout 120 notify-send -a screenshot -i "$saved" -A default=Edit -A edit=Edit -A folder=Folder \
+                    "screenshot" "copied · $(basename "$saved")")" in
+                default|edit)
+                    if have satty; then satty --filename "$saved" --output-filename "$saved" --copy-command wl-copy --early-exit
+                    else xdg-open "$saved"; fi ;;
+                folder) xdg-open "$(dirname "$saved")" ;;
+            esac ) >/dev/null 2>&1 </dev/null &
     else
         notify-send "screenshot" "copied to clipboard"
     fi

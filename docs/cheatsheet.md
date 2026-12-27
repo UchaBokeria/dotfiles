@@ -1143,6 +1143,36 @@ While the screen is shared or recorded, notifications wait in the list and
 password windows are a black box for the others. Settings, Notifications has the
 switch.
 
+## System menu
+
+`SUPER+M`. Everything in it is also a command:
+
+```
+blackwall-system update      # Arch, AUR, rice, AI tools; snapshot first, says when to restart
+blackwall-system restore     # one file, the rice, or all system files
+blackwall-system install     # search, Tab picks several
+blackwall-system remove      # largest first
+blackwall-system health      # what is wrong, and an offer to repair it
+```
+
+"All system files" refuses when the kernel was another one at that moment: the
+kernel is not part of a snapshot, so that needs the boot menu.
+
+| Keys | Does |
+|---|---|
+| `SUPER+E` | emoji, copied and pasted |
+| `SUPER+C` | colour of a point on the screen, copied as #rrggbb |
+| `SUPER+T` | reminder: `20m tea`, `15:30 call`, `fri 10:00 dentist`; survives a restart |
+| `SUPER+O` | text from the screen, or what a QR code says |
+
+```
+blackwall-tools reminders              # what is still to come
+blackwall-tools webapp URL NAME        # a website in its own window, in the launcher
+blackwall-tools webapp-remove
+```
+
+A click on the notification of a screenshot opens it for drawing.
+
 ## Settings
 
 `SUPER+CTRL+SPACE`, the cog in the control centre, or "Settings" in the launcher.

@@ -32,13 +32,15 @@ end
 -- notifications wait in the list, and a critical one, which ignores that, is a
 -- black box as well. Do Not Disturb is not touched. The switch is in Settings,
 -- Notifications.
-local share_all = io.open(os.getenv("HOME") .. "/.local/state/blackwall/share-everything")
-if share_all then
-    share_all:close()
-    hl.exec_cmd("swaync-client -Ir screen-shared")
-else
-    for _, class in ipairs({ "[Bb]itwarden", "dev\\.blackwall\\.password", "chrome-nngceckbapebfimnlniiiahkandclblb-.*" }) do
-        hl.window_rule({ match = { class = "^(" .. class .. ")$" }, no_screen_share = true })
+do
+    local f = io.open(os.getenv("HOME") .. "/.local/state/blackwall/share-everything")
+    local share_all = f ~= nil
+    if f then f:close() end
+
+    if not share_all then
+        for _, class in ipairs({ "[Bb]itwarden", "dev\\.blackwall\\.password", "chrome-nngceckbapebfimnlniiiahkandclblb-.*" }) do
+            hl.window_rule({ match = { class = "^(" .. class .. ")$" }, no_screen_share = true })
+        end
     end
 
     -- Only during a share: their surfaces are far larger than what they show,
@@ -50,19 +52,21 @@ else
 
     -- How many shares run, in a file: a reload starts this config from nothing
     -- while the share goes on. One file per session, so a crash leaves nothing.
+    -- Counted even while the switch is off, so turning it on during a share works.
     local count_file = string.format("%s/blackwall/sharing.%s", os.getenv("XDG_RUNTIME_DIR") or "/tmp",
         os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or "none")
     local function count(new)
-        local f = io.open(count_file, new and "w" or "r")
-        if not f then return new or 0 end
-        local now = new or tonumber(f:read("*a")) or 0
-        if new then f:write(tostring(new)) end
-        f:close()
+        local file = io.open(count_file, new and "w" or "r")
+        if not file then return new or 0 end
+        local now = new or tonumber(file:read("*a")) or 0
+        if new then file:write(tostring(new)) end
+        file:close()
         return now
     end
 
     local held
     local function hold(on)
+        on = on and not share_all
         for _, rule in ipairs(boxes) do rule:set_enabled(on) end
         if held ~= on then
             held = on
@@ -117,6 +121,12 @@ hl.window_rule({
     match = { class = "hyprland-run" },
     move = "20 monitor_h-120",
     float = true,
+})
+
+-- A job from the System menu: a terminal in the middle, gone when it is done.
+hl.window_rule({
+    match = { class = "^(blackwall-job)$" },
+    float = true, center = true, size = "1100 720",
 })
 
 -- Portal dialogs are dialogs; they float wherever they are asked to appear.
