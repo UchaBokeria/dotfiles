@@ -8,10 +8,10 @@ express - radii, surfaces, the scrollbar.
 Colours in color.ini are bare hex with no leading `#`; spicetify substitutes
 them into CSS variables itself and a `#` produces `##15121B`.
 
-Applying is not automatic: `spicetify apply` rewrites files under
-/opt/spotify, and a Spotify update replaces them, so it has to be re-run.
-That is deliberately left to the user rather than done from the theme
-generator - regenerating a palette should never modify an installed program.
+This generator only writes the theme. setwall then runs `spicetify refresh` to
+copy it into the client, and the blackwall-live.js extension recolours an open
+window. A Spotify update replaces the patched files; `spicetify backup apply`
+puts them back.
 """
 
 from __future__ import annotations

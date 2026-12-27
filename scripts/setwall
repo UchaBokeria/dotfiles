@@ -118,6 +118,16 @@ tmux source-file "${DOTS}/tmux/tmux.conf" >/dev/null 2>&1 &
 # GTK3 apps (Thunar) only re-read the theme when it is re-selected.
 gsettings set org.gnome.desktop.interface gtk-theme "wallust" >/dev/null 2>&1 &
 
+# Spotify keeps its own copy of the colours, so writing the theme is not enough.
+# refresh only rewrites those copies; -n keeps it from restarting Spotify, and
+# the blackwall-live.js extension makes an open window pick them up.
+{
+    if command -v spicetify >/dev/null 2>&1 \
+        && [[ "$(spicetify config current_theme 2>/dev/null)" == *blackwall* ]]; then
+        spicetify -q -n refresh </dev/null >/dev/null 2>&1
+    fi
+} &
+
 # cava reads its config at startup only.
 { pkill -x -USR1 cava 2>/dev/null || pkill -x cava 2>/dev/null; } &
 
