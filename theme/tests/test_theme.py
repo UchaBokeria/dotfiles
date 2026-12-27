@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from blackwall_theme import palette as palette_mod  # noqa: E402
 from blackwall_theme.color import BLACK, WHITE, Colour  # noqa: E402
-from blackwall_theme.emit import gtk, hypr, plain, rasi, scss, swaync  # noqa: E402
+from blackwall_theme.emit import gtk, hypr, plain, qt, rasi, scss, swaync  # noqa: E402, qt
 from blackwall_theme.tokens import build, usable_accent  # noqa: E402
 
 
@@ -192,6 +192,7 @@ class TestTokens:
 ALL_EMITTERS = (
     ("waybar", gtk.waybar), ("wlogout", gtk.wlogout),
     ("gtk3", gtk.gtk3), ("gtk4", gtk.gtk4),
+    ("gtk4theme", gtk.gtk4theme), ("kde", qt.kde),
     ("eww", scss.eww), ("rofi", rasi.rofi), ("hypr", hypr.hypr),
     ("mako", plain.mako), ("cava", plain.cava), ("kitty", plain.kitty),
     ("nvim", plain.nvim), ("tmux", plain.tmux),
@@ -216,10 +217,19 @@ class TestEmitters:
     @pytest.mark.parametrize("name,render", ALL_EMITTERS)
     def test_no_unresolved_placeholders(self, name, render, tokens):
         body = render(tokens)
-        assert "{" not in body or name in ("gtk3", "gtk4", "waybar", "wlogout",
+        assert "{" not in body or name in ("gtk3", "gtk4", "gtk4theme", "waybar", "wlogout",
                                            "eww", "rofi", "nvim")
         assert "None" not in body
         assert "Colour(" not in body
+
+    def test_kde_settings_keep_what_is_not_a_colour(self, tokens):
+        old = "[General]\nAccentColor=1,2,3\nfixed=Mono\n\n[Colors:View]\nBackgroundNormal=9,9,9\n\n[KDE]\nSingleClick=false\n"
+        once = qt.choose_kde(old, tokens)
+        assert "fixed=Mono" in once and "[KDE]\nSingleClick=false" in once
+        assert "9,9,9" not in once and "1,2,3" not in once
+        assert once.count("[Colors:View]") == once.count("[General]") == once.count("[UiSettings]") == 1
+        assert qt.choose_kde(once, tokens) == once
+        assert "[UiSettings]\nColorScheme=Blackwall" in qt.choose_kde("", tokens)
 
     @pytest.mark.parametrize("name", NO_ALPHA)
     def test_alpha_less_targets_get_no_eight_digit_hex(self, name, tokens):

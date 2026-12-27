@@ -30,6 +30,7 @@ from .palette import HANDOFF, _from_mapping, load, load_backdrop
 from .tokens import build
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 
 #: name -> (renderer, destination, one-line description)
@@ -50,6 +51,10 @@ TARGETS: dict[str, tuple] = {
                 "file dialogs as glass (imported by ~/.config/gtk-3.0/gtk.css)"),
     "gtk4": (gtk.gtk4, CONFIG / "gtk-4.0" / "colors.css",
              "GTK4 / libadwaita app theme"),
+    "gtk4theme": (gtk.gtk4theme, ROOT / ".themes" / "wallust" / "gtk-4.0" / "gtk.css",
+                  "plain GTK4 programs (sound mixer and the like)"),
+    "kde": (qt.kde, DATA / "color-schemes" / f"{qt.KDE_NAME}.colors",
+            "KDE's own programs"),
     "thunar": (gtk.thunar, ROOT / ".themes" / "wallust" / "gtk-3.0" / "thunar.css",
                "Thunar as glass (imported by ~/.config/gtk-3.0/gtk.css)"),
     "eww": (scss.eww, ROOT / "eww" / "tokens.scss",
@@ -140,12 +145,14 @@ def splice(path: Path, body: str) -> str:
 
 def redirected(path: Path, out: Path | None) -> Path:
     """Where `path` goes under `--out`: repo files at their repo-relative path,
-    ~/.config files under `config/`."""
+    ~/.config files under `config/`, ~/.local/share files under `share/`."""
     if out is None:
         return path
     # ROOT first: the repo itself normally lives inside ~/.config.
     if path.is_relative_to(ROOT):
         return out / path.relative_to(ROOT)
+    if path.is_relative_to(DATA):
+        return out / "share" / path.relative_to(DATA)
     return out / "config" / path.relative_to(CONFIG)
 
 
@@ -301,6 +308,9 @@ def main(argv: list[str] | None = None) -> int:
             note = qt.prepare(path, tokens)
             if note and not args.quiet:
                 print(f"  {'':<8} {note}")
+        if name == "kde" and not args.out:
+            whole = CONFIG / "kdeglobals"
+            whole.write_text(qt.choose_kde(whole.read_text() if whole.exists() else "", tokens))
         written += 1
         if not args.quiet:
             shown = str(path).replace(str(Path.home()), "~")

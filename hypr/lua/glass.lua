@@ -217,6 +217,15 @@ for _, class in ipairs({ "kitty", "[Tt]hunar", "dev\\.archpilot\\.ui", "[Xx]dg-d
     hl.window_rule({ match = { class = "^(" .. class .. ")$" }, tag = "+hyprglass_enabled" })
 end
 
+-- Small tools that paint a solid window. Their stylesheets cannot be made
+-- see-through one by one, so the window as a whole is, a little.
+for class, title in pairs({ ["org\\.pulseaudio\\.pavucontrol"] = ".*", ["blueman-.*"] = ".*",
+    ["nm-connection-editor"] = ".*", ["org\\.remmina\\.Remmina"] = "Remmina Remote Desktop Client",
+    ["virt-manager"] = "Virtual Machine Manager", ["org\\.kde\\.kcalc"] = ".*" }) do
+    hl.window_rule({ match = { class = "^(" .. class .. ")$", title = "^(" .. title .. ")$" },
+        tag = "+hyprglass_enabled", opacity = "0.88 0.84" })
+end
+
 -- Refraction over a playing video is GPU for nothing.
 hl.window_rule({ match = { class = "^(mpv|vlc|imv)$" }, tag = "+hyprglass_disabled" })
 

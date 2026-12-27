@@ -325,6 +325,43 @@ def gtk4(tokens: Tokens) -> str:
     return header(tokens=tokens) + body
 
 
+def gtk4theme(tokens: Tokens) -> str:
+    """~/.themes/wallust/gtk-4.0/gtk.css - programs that are plain GTK4.
+
+    Without a GTK4 half of the theme they get stock Default, blue and grey.
+    libadwaita programs and the rice's own windows never read it or outrank it.
+    """
+    t = tokens
+    return header(tokens=tokens) + f"""
+@import url("resource:///org/gtk/libgtk/theme/Default/Default-dark.css");
+
+window.background {{ background-color: {t.bg.hex6}; color: {t.fg.hex6}; }}
+headerbar, .titlebar {{ background: {t.bg.mix(t.fg, 0.06).hex6}; color: {t.fg.hex6}; box-shadow: none;
+    border-color: {t.edge.css}; }}
+.view, textview > text, listview, columnview, list, notebook > stack {{
+    background-color: {t.bg.mix(t.fg, 0.03).hex6}; color: {t.fg.hex6}; }}
+notebook > header {{ background: transparent; border-color: {t.edge.css}; }}
+notebook > header > tabs > tab {{ color: {t.muted.css}; }}
+notebook > header.top > tabs > tab:checked, notebook > header.bottom > tabs > tab:checked {{ color: {t.fg.hex6}; border-color: {t.accent.hex6};
+    box-shadow: inset 0 -3px 0 {t.accent.hex6}; }}
+button, dropdown > button, entry, spinbutton {{
+    background: {t.raised_lo.css}; color: {t.fg.hex6}; border: none; border-radius: {t.r_md};
+    box-shadow: inset 0 0 0 1px {t.edge.css}; }}
+button:hover, dropdown > button:hover {{ background: {t.hover.css}; }}
+button:checked, button.suggested-action {{ background: {t.accent.hex6}; color: {t.on_accent.hex6}; }}
+button:disabled {{ color: {t.faint.css}; }}
+entry:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; outline: none; }}
+scale > trough, progressbar > trough, levelbar > trough {{ background: {t.sunken_deep.css}; border: none; }}
+scale > trough > highlight, progressbar > trough > progress, levelbar > trough > block.filled {{
+    background: {t.accent.hex6}; border: none; }}
+switch:checked, checkbutton > check:checked, checkbutton > radio:checked {{
+    background: {t.accent.hex6}; color: {t.on_accent.hex6}; border-color: transparent; }}
+popover > contents, tooltip {{ background: {t.bg.mix(t.fg, 0.09).hex6}; color: {t.fg.hex6};
+    border: none; border-radius: {t.r_md}; box-shadow: inset 0 0 0 1px {t.rim.css}; }}
+row:selected, :selected, selection {{ background-color: {t.accent.hex6}; color: {t.on_accent.hex6}; }}
+"""
+
+
 def thunar(tokens: Tokens) -> str:
     """~/.themes/wallust/gtk-3.0/thunar.css - Thunar as a pane of glass.
 
@@ -450,7 +487,7 @@ window.thunar notebook > header > tabs > tab:hover {{
 /* The open tab is a checked item: accent tint and accent ring, the same as
    an enabled row in the control centre. A raised fill with a white rim made
    it look like a text field. */
-window.thunar notebook > header > tabs > tab:checked {{
+window.thunar notebook > header.top > tabs > tab:checked, notebook > header.bottom > tabs > tab:checked {{
     background-color: {t.accent_lo.css};
     color: {t.fg.css};
     box-shadow: inset 0 0 0 1px {t.accent_edge.css};

@@ -34,6 +34,7 @@ from .recolour import recolour
 #: Base to derive from. Ships with the `kvantum` package.
 KV_BASE = Path("/usr/share/Kvantum/KvMojave")
 KV_NAME = "blackwall"
+KDE_NAME = "Blackwall"
 
 
 def _argb(colour: Colour) -> str:
@@ -206,6 +207,81 @@ link.visited.color={t.link.mix(t.bg, 0.35).hex6}
         f"# palette: {tokens.palette.source}\n"
     )
     return banner + body
+
+
+def kde(tokens: Tokens) -> str:
+    """~/.local/share/color-schemes/Blackwall.colors.
+
+    KDE's own programs (KWrite, KCalc) ask neither qt6ct nor Kvantum for their
+    colours but a KDE colour scheme, and outside Plasma that is a bright one.
+    """
+    t = tokens
+
+    def rgb(c: Colour) -> str:
+        c = c.over(t.bg)
+        return f"{c.r},{c.g},{c.b}"
+
+    def part(name: str, back: Colour, text: Colour = t.fg) -> str:
+        quiet = t.muted if text is t.fg else text
+        return f"""[Colors:{name}]
+BackgroundNormal={rgb(back)}
+BackgroundAlternate={rgb(back.mix(t.fg, 0.03))}
+DecorationFocus={rgb(t.accent)}
+DecorationHover={rgb(t.accent)}
+ForegroundNormal={rgb(text)}
+ForegroundActive={rgb(t.accent if text is t.fg else text)}
+ForegroundInactive={rgb(quiet)}
+ForegroundLink={rgb(t.link)}
+ForegroundVisited={rgb(t.link.mix(t.bg, 0.35))}
+ForegroundNegative={rgb(t.bad)}
+ForegroundNeutral={rgb(t.warn)}
+ForegroundPositive={rgb(t.good)}
+"""
+
+    parts = "\n".join((
+        part("Window", t.bg), part("View", t.bg.mix(t.fg, 0.04)), part("Button", t.bg.mix(t.fg, 0.10)),
+        part("Header", t.bg.mix(t.fg, 0.06)), part("Complementary", t.bg), part("Tooltip", t.bg.mix(t.fg, 0.11)),
+        part("Selection", t.accent, t.on_accent),
+    ))
+    return header("#", "", tokens=tokens) + f"""
+[General]
+ColorScheme={KDE_NAME}
+Name={KDE_NAME}
+
+{parts}
+[WM]
+activeBackground={rgb(t.bg)}
+activeForeground={rgb(t.fg)}
+inactiveBackground={rgb(t.bg)}
+inactiveForeground={rgb(t.muted)}
+"""
+
+
+def choose_kde(old: str, tokens: Tokens) -> str:
+    """kdeglobals with this scheme in it, the way Plasma applies one.
+
+    The colour groups are replaced and the scheme and accent named; every other
+    group and line stays as it was.
+    """
+    c = tokens.accent
+    names = {"General": {"ColorScheme": KDE_NAME, "AccentColor": f"{c.r},{c.g},{c.b}"},
+             "UiSettings": {"ColorScheme": KDE_NAME}}
+    kept = []
+    for part in re.split(r"(?m)^(?=\[)", old):
+        title = part.partition("]")[0].lstrip("[")
+        if title.startswith("Colors:"):
+            continue
+        for key, value in names.pop(title, {}).items():
+            line = f"{key}={value}"
+            part, found = re.subn(rf"(?m)^{key}=.*$", line, part)
+            if not found:
+                part = part.rstrip("\n") + f"\n{line}\n\n"
+        kept.append(part)
+    text = "".join(kept).rstrip("\n")
+    for title, lines in names.items():
+        text += f"\n\n[{title}]\n" + "\n".join(f"{k}={v}" for k, v in lines.items())
+    colours = re.findall(r"(?ms)^\[Colors:.*?(?=^\[|\Z)", kde(tokens))
+    return text.lstrip("\n") + "\n\n" + "".join(colours).rstrip("\n") + "\n"
 
 
 def prepare(destination: Path, tokens: Tokens) -> str | None:
