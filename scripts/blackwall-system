@@ -2,11 +2,12 @@
 """Look after the system, in a terminal. The System menu opens these.
 
     blackwall-system update      everything at once, with a snapshot first
-    blackwall-system restore     one file, the rice, or all system files, from a snapshot
-    blackwall-system install     search Arch and AUR packages
-    blackwall-system remove      remove packages, with their size
+    blackwall-system restore [file | rice [WHEN] | system]     one file, the rice, or all system files, from a snapshot
+    blackwall-system install [PACKAGE...]    search Arch and AUR packages
+    blackwall-system remove [PACKAGE...]     remove packages, with their size
     blackwall-system health      what is wrong, and what repairs it
-    blackwall-system health --json
+    blackwall-system fix WHAT    repair one of those
+    blackwall-system health|pending|installed --json, search WORDS     for the System window
 """
 from __future__ import annotations
 
@@ -246,6 +247,9 @@ def restore_system() -> int:
 
 
 def restore() -> int:
+    direct = {"file": restore_file, "rice": restore_rice, "system": restore_system}
+    if words():
+        return direct[words()[0]]() if words()[0] in direct else 1
     kinds = {"One file or folder": restore_file, "The rice, as it was at a saved moment": restore_rice,
              "All system files": restore_system}
     chosen = choose(list(kinds), "bring back")
@@ -253,13 +257,67 @@ def restore() -> int:
 
 
 def restore_rice() -> int:
+    if len(words()) > 1:
+        return 0 if ask(f"Put the rice back as it was at {words()[1]}?") \
+            and do(HERE / "blackwall-snapshot", "restore", words()[1]) else 1
     chosen = choose(out(HERE / "blackwall-snapshot", "list").splitlines(), "rice")
     m = re.search(r"\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d", chosen[0]) if chosen else None
     return 0 if m and do(HERE / "blackwall-snapshot", "restore", m[0]) else 1
 
 
 # ---- packages --------------------------------------------------------------
+def words() -> list[str]:
+    """What follows the command, without the switches."""
+    return [w for w in sys.argv[2:] if not w.startswith("-")]
+
+
+def found_in(text: str, asked: str) -> list[dict]:
+    """yay -Ss, best names first: two lines per package."""
+    hits, want = [], asked.lower()
+    lines = text.splitlines()
+    for head, about in zip(lines, lines[1:]):
+        if m := re.match(r"^([\w.+-]+)/(\S+) \S+", head):
+            hits.append({"name": m[2], "from": m[1], "about": about.strip(), "here": "(Installed" in head})
+    return sorted(hits, key=lambda p: (p["name"] != want, not p["name"].startswith(want), want not in p["name"],
+                                       p["from"] == "aur", len(p["name"])))[:40]
+
+
+def search() -> int:
+    print(json.dumps(found_in(out("yay", "-Ss", "--color", "never", "--", *words()), " ".join(words()))))
+    return 0
+
+
+def waiting() -> int:
+    print(json.dumps([{"name": n, "old": a, "new": b, "restart": bool(RESTART.match(n))} for n, a, b in pending()]))
+    return 0
+
+
+def installed() -> list[dict]:
+    """Packages asked for by name, largest first."""
+    mine, found, one = set(out("pacman", "-Qqe").splitlines()), [], {}
+    text = subprocess.run(["pacman", "-Qi"], capture_output=True, text=True, env=os.environ | {"LC_ALL": "C"}).stdout
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "Name":
+            one = {"name": value.strip(), "about": "", "mb": 0.0}
+        elif key.strip() == "Description":
+            one["about"] = value.strip()
+        elif key.strip() == "Installed Size" and one["name"] in mine:
+            number, unit = value.split()
+            one["mb"] = float(number) * {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3}[unit] / 1024**2
+            found.append(one)
+    return sorted(found, key=lambda p: -p["mb"])
+
+
+def have() -> int:
+    print(json.dumps(installed()))
+    return 0
+
+
 def install() -> int:
+    if words():
+        subprocess.run(["yay", "-Si", "--", *words()])
+        return 0 if ask(f"Install {' '.join(words())}?") and do("yay", "-S", "--needed", "--", *words()) else 1
     print(f"{DIM}Loading the list…{END}")
     here = set(out("pacman", "-Qq").splitlines())
     names = [n for n in out("yay", "-Slq", timeout=120).splitlines() if n not in here]
@@ -269,15 +327,9 @@ def install() -> int:
 
 
 def remove() -> int:
-    names = set(out("pacman", "-Qqe").splitlines())
-    sizes, name = [], ""
-    for line in subprocess.run(["pacman", "-Qi"], capture_output=True, text=True, env=os.environ | {"LC_ALL": "C"}).stdout.splitlines():
-        if line.startswith("Name "):
-            name = line.split(":", 1)[1].strip()
-        elif line.startswith("Installed Size") and name in names:
-            number, unit = line.split(":", 1)[1].split()
-            sizes.append((float(number) * {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3}[unit], name))
-    lines = [f"{size / 1024**2:9.1f} MB  {name}" for size, name in sorted(sizes, reverse=True)]
+    if words():
+        return 0 if do("sudo", "pacman", "-Rs", "--", *words()) else 1
+    lines = [f"{p['mb']:9.1f} MB  {p['name']}" for p in installed()]
     chosen = choose(lines, "remove (Tab picks several)", "--multi", "--preview", "pacman -Qi {3}",
                     "--preview-window=right,55%,wrap")
     # -s takes what only they needed; pacman lists it all and asks.
@@ -338,6 +390,17 @@ def show(found: list[dict]) -> None:
         print(f"  {GOOD}Nothing is wrong.{END}")
 
 
+def fix() -> int:
+    """One problem by its name. It is looked up again, so only a known repair runs."""
+    for one in problems():
+        if [one["what"]] == words() and one["fix"]:
+            title(one["what"])
+            print(f"  {one['more'][:600]}\n  {DIM}{' '.join(map(str, one['fix']))[:300]}{END}")
+            return 0 if ask(f"{one['fix_name']}?") and do(*one["fix"]) else 1
+    print("That is fixed already.")
+    return 0
+
+
 def health() -> int:
     found = problems()
     if "--json" in sys.argv:
@@ -353,7 +416,8 @@ def health() -> int:
 
 
 def main() -> int:
-    work = {"update": update, "restore": restore, "install": install, "remove": remove, "health": health}
+    work = {"update": update, "restore": restore, "install": install, "remove": remove, "health": health,
+            "fix": fix, "search": search, "pending": waiting, "installed": have}
     if len(sys.argv) < 2 or sys.argv[1] not in work:
         sys.exit(__doc__)
     try:

@@ -1159,9 +1159,14 @@ While the screen is shared or recorded, notifications wait in the list and
 password windows are a black box for the others. Settings, Notifications has the
 switch.
 
-## System menu
+## System
 
-`SUPER+M`. Everything in it is also a command:
+`SUPER+M`, "System" in the launcher or in the control centre. One window for updates,
+installing and removing programs, restore, health, tools (emoji, reminders, colour
+picker, web apps, the shared folder) and power. Type to search, Enter presses the
+first button. Settings changes how things are; System does things.
+
+It is also a command:
 
 ```
 blackwall-system update      # Arch, AUR, rice, AI tools; snapshot first, says when to restart

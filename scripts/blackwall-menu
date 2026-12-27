@@ -1,73 +1,14 @@
-#!/usr/bin/env python3
-"""The System menu (SUPER+M).
+#!/usr/bin/python3
+"""The System window (SUPER+M): updates, programs, restore, health, tools, power.
 
-    blackwall-menu            everything
-    blackwall-menu PART       only system, tools, rice or power
+    blackwall-menu [PAGE]    home, update, apps, mine, restore, health, tools, power
 """
-import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-HOME = Path.home()
-LAUNCH = HOME / ".config/rofi/blackwall/launch"
+root = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(root / "settings"), str(root / "theme")]
+from blackwall_settings import system  # noqa: E402
+from blackwall_settings.app import main  # noqa: E402
 
-
-def terminal(*cmd) -> list[str]:
-    return ["kitty", "--class", "blackwall-job", "--title", "System", "env", "START_TMUX=0", *map(str, cmd)]
-
-
-def system(part: str) -> list[str]:
-    return terminal(HERE / "blackwall-system", part, "--wait")
-
-
-S = HERE / "blackwall-settings"
-T = HERE / "blackwall-tools"
-MENU = {
-    "system": [
-        ("󰚰", "Update", "Arch, AUR, the rice and the AI tools, with a snapshot first", system("update")),
-        ("󰁯", "Restore", "a file, the rice or the system, from a snapshot", system("restore")),
-        ("󰏗", "Install", "search Arch and AUR packages", system("install")),
-        ("󰆴", "Remove", "packages, largest first", system("remove")),
-        ("󰓙", "Health", "what is wrong, and what repairs it", system("health")),
-        ("󰒓", "Settings", "", [S]),
-        ("󰌌", "Shortcuts", "", [S, "keys"]),
-    ],
-    "tools": [
-        ("󰞅", "Emoji", "", [T, "emoji"]),
-        ("󰈊", "Colour from the screen", "", [T, "colour"]),
-        ("󰐳", "Text or QR code from the screen", "", [HERE / "blackwall-shot", "region", "--ocr"]),
-        ("󰁄", "Make a picture or video smaller", "a copy, ready to paste", [T, "shrink"]),
-        ("󰃰", "Remind me", "20m tea, 15:30 call, tomorrow 9:00 bank", [T, "remind"]),
-        ("󰃭", "Reminders to come", "", [T, "reminders"]),
-        ("󰖟", "Website as an app", "", [T, "webapp"]),
-        ("󰖟", "Remove a web app", "", [T, "webapp-remove"]),
-        ("󰅌", "Clipboard history", "", [HERE / "blackwall-clip"]),
-        ("󰒗", "Send files", "to a phone or computer nearby", [HERE / "blackwall-share", "send"]),
-    ],
-    "rice": [
-        ("󰸉", "Wallpaper", "", [HERE / "rofi-paper"]),
-        ("󰑓", "Reload the rice", "", ["sh", "-c", f"hyprctl reload; eww reload; pkill -SIGUSR2 -x waybar"]),
-        ("󰕌", "Undo a change to the rice", "", terminal(HERE / "blackwall-system", "restore", "--wait")),
-        ("󰋗", "How everything works", "", terminal(HOME / ".local/bin/leaf", HERE.parent / "docs/cheatsheet.md")),
-    ],
-    "power": [
-        ("󰐥", "Lock, sleep, restart, shut down", "", [HOME / ".config/wlogout/launch"]),
-    ],
-}
-
-
-def main() -> None:
-    parts = [sys.argv[1]] if len(sys.argv) > 1 else list(MENU)
-    if any(p not in MENU for p in parts):
-        sys.exit(__doc__)
-    rows = {f"{icon}  {name}" + (f"   {about}" if about else ""): cmd for p in parts for icon, name, about, cmd in MENU[p]}
-    chosen = subprocess.run([LAUNCH, "list", "-dmenu", "-i", "-p", "system"], input="\n".join(rows), text=True,
-                            stdout=subprocess.PIPE).stdout.rstrip("\n")
-    if chosen in rows:
-        subprocess.Popen([str(c) for c in rows[chosen]], start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-if __name__ == "__main__":
-    main()
+sys.exit(main(system, "dev.blackwall.system", __doc__))

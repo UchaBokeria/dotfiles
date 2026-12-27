@@ -33,6 +33,7 @@ class Row:
     unit: str = ""
     words: str = ""                 # extra search words
     trial: bool = False             # shown first, kept only when confirmed
+    leave: bool = False             # a button after which the window is in the way
 
 
 @dataclass

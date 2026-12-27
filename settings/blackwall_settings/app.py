@@ -109,16 +109,19 @@ def label(text: str, *classes, **more) -> Gtk.Label:
 
 
 class Window(Gtk.ApplicationWindow):
-    def __init__(self, app, first: str):
-        super().__init__(application=app, title="Settings", default_width=1000, default_height=700, decorated=False)
+    def __init__(self, app, first: str, book=P):
+        self.book = book            # the module with the pages: pages.py or system.py
+        name = getattr(book, "TITLE", "Settings")
+        super().__init__(application=app, title=name, default_width=1000, default_height=700, decorated=False)
         self.facts: dict = {}
         self.tokens = tokens(palette())
         self.loading = False
-        self.pages = P.build(laptop=bool(os.environ.get("BW_LAPTOP")) or any(os.path.exists(f"/sys/class/power_supply/BAT{n}") for n in (0, 1)))
+        self.field: Gtk.Text | None = None
+        self.pages = book.build(laptop=bool(os.environ.get("BW_LAPTOP")) or any(os.path.exists(f"/sys/class/power_supply/BAT{n}") for n in (0, 1)))
         self.tabs: dict[str, Gtk.Button] = {}
 
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, css_classes=["side"])
-        side.append(label("Settings", "brand"))
+        side.append(label(name, "brand"))
         self.search = Gtk.Text(placeholder_text="Search", css_classes=["search"])
         self.search.connect("changed", lambda *_: self.find(self.search.get_text()))
         side.append(self.search)
@@ -148,7 +151,25 @@ class Window(Gtk.ApplicationWindow):
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.key)
         self.add_controller(keys)
+        if getattr(book, "REFRESH", False):
+            self.connect("notify::is-active", lambda *_: self.is_active() and self.facts and self.ask_again())
+        if getattr(book, "ENTER", False):
+            self.search.connect("activate", lambda *_: self.first())
         self.open(first if first in self.tabs else self.pages[0].key)
+
+    def first(self) -> None:
+        """Press the first button of what the search found."""
+        def look(widget):
+            if isinstance(widget, Gtk.Button):
+                return widget
+            child = widget.get_first_child()
+            while child:
+                if hit := look(child):
+                    return hit
+                child = child.get_next_sibling()
+        shown = self.stack.get_visible_child()
+        if self.search.get_text() and shown and (button := look(shown)):
+            button.emit("clicked")
 
     # ---- moving around ---------------------------------------------------
     def key(self, _c, key, _code, state):
@@ -178,9 +199,9 @@ class Window(Gtk.ApplicationWindow):
     def ask(self, then) -> None:
         """Read the state of the machine off the main loop, then draw."""
         def work():
-            slow = P.ONLY.get(page, {})
-            for asks in (P.COMMON, slow):
-                facts = P.facts(asks)
+            slow = self.book.ONLY.get(page, {})
+            for asks in (self.book.COMMON, slow):
+                facts = self.book.facts(asks)
                 GLib.idle_add(lambda f=facts: (self.facts.update(f), then()) and False)
         page = self.now
         if self.facts:
@@ -191,7 +212,7 @@ class Window(Gtk.ApplicationWindow):
         if self.now != page.key or self.search.get_text():
             return
         groups = page.groups + (page.more(self.facts) if page.more else [])
-        self.put(page.title, P.everything(self.facts["hypr"]) if page.key == "all" else groups, page.key)
+        self.put(page.title, self.book.everything(self.facts["hypr"]) if page.key == "all" else groups, page.key)
 
     def find(self, text: str) -> None:
         words = text.lower().split()
@@ -200,7 +221,7 @@ class Window(Gtk.ApplicationWindow):
             return
         hits, seen = [], set()
         sources = [(f"{p.title}" + (f" · {g}" if g else ""), rows) for p in self.pages for g, rows in p.groups]
-        for name, rows in sources + P.everything(self.facts.get("hypr", {})):
+        for name, rows in sources + self.book.everything(self.facts.get("hypr", {})):
             found = [r for r in rows if (not r.opt or r.opt not in seen)
                      and all(w in f"{name} {r.title} {r.hint} {r.words}".lower() for w in words)]
             seen.update(r.opt for r in found if r.opt)
@@ -211,6 +232,7 @@ class Window(Gtk.ApplicationWindow):
     def put(self, title: str, groups, key: str) -> None:
         old = self.stack.get_visible_child()
         at = old.get_vadjustment().get_value() if old and getattr(old, "key", None) == key else 0
+        field, self.field = self.field, None
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["page"])
         page.append(label(title, "title"))
         self.loading = True
@@ -230,6 +252,13 @@ class Window(Gtk.ApplicationWindow):
             self.stack.set_transition_duration(0)
         self.stack.set_visible_child(scroll)
         self.stack.set_transition_duration(160)
+        if self.field and getattr(self.book, "ENTER", False) and key != "search":
+            # A page that starts with a field is typed into. A fresh answer
+            # draws the page again; what was typed meanwhile stays.
+            if field and getattr(old, "key", None) == key:
+                self.field.set_text(field.get_text())
+            self.field.grab_focus()
+            self.field.set_position(-1)
         if at:
             GLib.idle_add(lambda: scroll.get_vadjustment().set_value(at) and False)
         if old:
@@ -273,7 +302,7 @@ class Window(Gtk.ApplicationWindow):
             found = list(row.options(self.facts))
         except (KeyError, TypeError, ValueError, AttributeError):
             found = []
-        waiting = not found and any(name not in self.facts for name in P.ONLY.get(self.now, ()))
+        waiting = not found and any(name not in self.facts for name in self.book.ONLY.get(self.now, ()))
         if waiting or (not found and row.title):
             found = [("Looking…" if waiting else row.title, "", "")]
         out = []
@@ -289,7 +318,7 @@ class Window(Gtk.ApplicationWindow):
             else:
                 for text, work in end:
                     button = Gtk.Button(label=text, css_classes=["push"], valign=Gtk.Align.CENTER)
-                    button.connect("clicked", lambda _b, w=work: self.do(w))
+                    button.connect("clicked", lambda _b, w=work: self.open(w.page) if hasattr(w, "page") else self.do(w))
                     line.append(button)
             out.append(line)
         return out
@@ -351,7 +380,7 @@ class Window(Gtk.ApplicationWindow):
 
     def ask_again(self) -> None:
         def work():
-            facts = P.facts(P.COMMON | P.ONLY.get(self.now, {}))
+            facts = self.book.facts(self.book.COMMON | self.book.ONLY.get(self.now, {}))
 
             def draw():
                 self.facts.update(facts)
@@ -445,12 +474,18 @@ class Window(Gtk.ApplicationWindow):
         control.set_text("" if value is None else str(value))
         control.connect("activate", lambda e: self.change(row, e.get_text()))
         control.set_tooltip_text("Enter applies it")
+        self.field = control
         return control
 
     def make_button(self, row, _value):
         control = Gtk.Button(label=row.options or "Open", css_classes=["push"])
-        control.connect("clicked", lambda *_: self.change(row, None))
+        control.connect("clicked", lambda *_: self.leave(row) if row.leave else self.change(row, None))
         return control
+
+    def leave(self, row) -> None:
+        """Close first, then start it: it may want the screen, or the window before."""
+        self.set_visible(False)
+        GLib.timeout_add(260, lambda: (row.set(None), self.close()) and False)
 
     # ---- shortcuts ---------------------------------------------------------
     def record(self, button: Gtk.Button, then) -> None:
@@ -625,12 +660,12 @@ class Window(Gtk.ApplicationWindow):
         return Gtk.Label(label="" if value is None else str(value), css_classes=["value"])
 
 
-def main() -> int:
+def main(book=P, name: str = APP, about: str = "") -> int:
     first = sys.argv[1] if len(sys.argv) > 1 else ""
     if first in ("-h", "--help"):
-        print("blackwall-settings [PAGE]    the Settings app; PAGE is look, windows, input, power, all ...")
+        print(about.strip() or "blackwall-settings [PAGE]    the Settings app; PAGE is look, windows, input, power, all ...")
         return 0
-    app = Gtk.Application(application_id=APP, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+    app = Gtk.Application(application_id=name, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
     # A panel stays above every window, so Settings would open behind it.
     subprocess.Popen([str(PANELS), "close"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -647,8 +682,9 @@ def main() -> int:
                 window.set_visible(False)
             window.present()
             return 0
-        window = Window(app, first)
+        window = Window(app, first, book)
         window.colours = follow(css, window.recolour)
         window.present()
+        return 0
     app.connect("command-line", start)
     return app.run(sys.argv)

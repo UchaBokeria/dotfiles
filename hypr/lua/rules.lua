@@ -183,7 +183,7 @@ hl.window_rule({
 
 -- The Settings app: a window of its own size, on glass like the panels.
 hl.window_rule({
-    match = { class = "^(dev\\.blackwall\\.settings)$" },
+    match = { class = "^(dev\\.blackwall\\.(settings|system))$" },
     float = true, center = true, size = "1000 700", tag = "+hyprglass_enabled",
 })
 
