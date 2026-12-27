@@ -586,6 +586,12 @@ selection, *:selected {{ background-color: {accent_lo}; color: {fg}; }}
   color: {fg};
 }}
 
+.secret:focus-within {{ box-shadow: inset 0 0 0 1px {accent_edge}; }}
+.secret image {{ color: {muted}; margin-left: 6px; }}
+.secret image:hover {{ color: {accent}; }}
+.chip.keep {{ font-size: 11px; padding: 4px 11px; }}
+.chip.keep.on {{ background: {accent}; color: {on_accent}; box-shadow: none; }}
+
 /* ---- history -------------------------------------------------------- */
 /* The selected row is ringed rather than bordered, so choosing one no longer
    nudges its text by a pixel. */

@@ -17,6 +17,7 @@ them as the password.
 
 from __future__ import annotations
 
+import os
 import socket
 import sys
 from pathlib import Path
@@ -42,7 +43,8 @@ def main() -> None:
     sock.settimeout(TIMEOUT_S)
     try:
         sock.connect(str(paths.socket_path()))
-        sock.sendall(ipc.encode({"op": ipc.OP_ASK_PASSWORD, "prompt": prompt}))
+        sock.sendall(ipc.encode({"op": ipc.OP_ASK_PASSWORD, "prompt": prompt,
+                                  "sudo": os.getppid()}))
         buf = b""
         while not buf.endswith(b"\n"):
             chunk = sock.recv(4096)

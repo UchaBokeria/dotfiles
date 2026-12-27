@@ -228,6 +228,16 @@ bt_connect() {
     fi
 }
 
+# Keep a network for this connection only: the profile leaves the disk, never
+# joins by itself, and is gone after disconnecting. nmcli has no word for it.
+wifi_only_now() {
+    local path
+    path="$(nmcli -g NAME,DBUS-PATH connection show | grep -F "${1//:/\\:}:" | head -1)"
+    # 0x8 memory only, 0x10 forget when it goes down, 0x20 no automatic join
+    busctl call org.freedesktop.NetworkManager "${path##*:}" \
+        org.freedesktop.NetworkManager.Settings.Connection Update2 'a{sa{sv}}ua{sv}' 0 $((0x38)) 0 >/dev/null
+}
+
 wifi_connect() {
     local ssid="$1"
     [[ -n "$ssid" ]] || return 1
@@ -260,10 +270,13 @@ wifi_connect() {
         notify-send -a blackwall "wifi" "connected to $ssid"
         return 0
     fi
-    local pass
-    pass="$(printf '' | "$LAUNCH" compact -dmenu -password -p "password for $ssid")" || return 0
+    local answer pass keep
+    answer="$("$(dirname "$(readlink -f "$0")")/blackwall-password" "$ssid" \
+        --detail "Wi-Fi password" --remember "Remember this network")" || return 0
+    pass="$(sed -n 1p <<<"$answer")" keep="$(sed -n 2p <<<"$answer")"
     [[ -z "$pass" ]] && return 0
     if nmcli device wifi connect "$ssid" password "$pass" >/dev/null 2>&1; then
+        [[ "$keep" == no ]] && wifi_only_now "$ssid"
         notify-send -a blackwall "wifi" "connected to $ssid"
     else
         notify-send -a blackwall -u critical "wifi" "could not connect to $ssid"

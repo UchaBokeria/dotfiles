@@ -85,6 +85,12 @@ hl.window_rule({
     float = true, center = true, size = "900 176",
 })
 
+-- The password window: above everything, and it keeps the keyboard.
+hl.window_rule({
+    match = { class = "^(dev\\.blackwall\\.password)$" },
+    float = true, center = true, pin = true, stay_focused = true, tag = "+hyprglass_enabled",
+})
+
 -- flameshot's selection overlay has to BE the screen. The blanket rule above
 -- was giving it 1200x800 in the middle of the monitor, so the region you drew
 -- was a region of a floating box. It also must not be frosted: it is a picture
