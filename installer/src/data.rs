@@ -85,6 +85,9 @@ pub struct Link {
     /// Personal or secret-bearing: skipped unless the machine is this machine.
     #[serde(default)]
     pub personal: bool,
+    /// Machine profiles this file has no use on.
+    #[serde(default)]
+    pub not_on: Vec<String>,
     #[serde(default)]
     pub note: String,
 }

@@ -253,6 +253,9 @@ pub fn build(cat: &Catalogue, sel: &Selections, sys: &System, repo: &Path) -> Ve
 
     // ---- files -----------------------------------------------------------
     for link in &cat.links.links {
+        if link.not_on.iter().any(|n| n == sel.profile.name()) {
+            continue;
+        }
         if link.personal && !sel.personal {
             items.push(Item {
                 title: format!("skip {}", link.target),
