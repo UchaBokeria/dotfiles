@@ -62,16 +62,20 @@ def test_programs_at_login_read_old_and_new_lists():
     assert login.places({"address": "0x1"}, {"names": []}) == []
 
 
-def test_administrator_rules_cannot_be_broken_out_of():
+def test_administrator_rules_cannot_be_broken_out_of(tmp_path):
     from importlib.machinery import SourceFileLoader
     helper = SourceFileLoader("rights_helper", str(ROOT / "scripts/root/blackwall-rights-helper")).load_module()
-    text = helper.write({"org.a.run": "AUTH_ADMIN", "org.b": "YES"}, 'me"')
-    assert helper.read(text) == {"org.a.run": "AUTH_ADMIN", "org.b": "YES"} and json.dumps('me"') in text
-    assert helper.read(helper.write({'x"];evil()//': "YES", "org.c": "ROOT"}, "me")) == {}
-    assert helper.refused('x"];evil()//', "free") and helper.refused("org.a", "root") and not helper.refused("org.a.run", "free")
-    # Without a password these are the whole computer.
-    assert helper.refused("org.freedesktop.policykit.exec", "free") and helper.refused("org.freedesktop.systemd1.manage-units", "free")
-    assert not helper.refused("org.freedesktop.systemd1.manage-units", "never")
+    helper.ACTIONS = tmp_path
+    (tmp_path / "a.policy").write_text('<policyconfig><action id="org.a.run"/><action id="org.a.tool">'
+                                       '<annotate key="org.freedesktop.policykit.exec.path">/usr/bin/x</annotate></action></policyconfig>')
+    both = {'me"': {"org.a.run": "YES"}, "you": {"org.b": "NO"}}
+    text = helper.write(both)
+    assert helper.read(text) == both and json.dumps('me"') in text
+    assert helper.read(helper.write({"me": {'x"];evil()//': "NO", "org.c": "ROOT", "org.a.tool": "YES"}})) == {}
+    assert helper.refused('x"];evil()//', "never") and helper.refused("org.a", "root") and not helper.refused("org.a.run", "free")
+    # Without a password these are the whole computer, or nobody knows what they are.
+    for action in ("org.freedesktop.policykit.exec", "org.freedesktop.systemd1.manage-units", "org.a.tool", "org.unknown"):
+        assert helper.refused(action, "free") and not helper.refused(action, "never")
 
 
 def test_actions_of_a_polkit_file():

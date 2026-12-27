@@ -11,7 +11,10 @@ import os
 import pwd
 import re
 import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
 
+ACTIONS = Path("/usr/share/polkit-1/actions")          # written by packages, as root
 RULES = "/etc/polkit-1/rules.d/45-blackwall.rules"
 SAYS = {"ask": "AUTH_ADMIN", "never": "NO", "free": "YES"}
 # Free use of these is the same as being the administrator without a password.
@@ -20,35 +23,53 @@ NEVER_FREE = ("org.freedesktop.policykit.", "org.freedesktop.systemd1.", "org.fr
               "org.freedesktop.login1.set-", "org.libvirt.", "org.archlinux.", "com.docker.")
 
 
-def read(text: str) -> dict[str, str]:
+def read(text: str) -> dict[str, dict[str, str]]:
+    """What each user chose. An answer that would be refused today is dropped."""
     found = re.search(r"^var blackwall = (\{.*?\});$", text, re.S | re.M)
     try:
-        kept = json.loads(found[1]) if found else {}
+        table = json.loads(found[1]) if found else {}
     except ValueError:
-        kept = {}
-    return {k: v for k, v in kept.items() if named(k) and v in SAYS.values()}
+        table = {}
+    back = {v: k for k, v in SAYS.items()}
+    kept = {user: {k: v for k, v in chosen.items() if v in back and not refused(k, back[v])}
+            for user, chosen in table.items() if isinstance(chosen, dict)}
+    return {user: chosen for user, chosen in kept.items() if chosen}
 
 
 def named(action: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", action))
 
 
+def harmless(action: str) -> bool:
+    """Known, and neither starting a program as root nor opening the way to other actions."""
+    for file in ACTIONS.glob("*.policy"):
+        try:
+            for one in ET.parse(file).getroot().iter("action"):
+                if one.get("id") == action:
+                    return not any(note.get("key", "").startswith(("org.freedesktop.policykit.exec", "org.freedesktop.policykit.imply"))
+                                   for note in one.iter("annotate"))
+        except (OSError, ET.ParseError):
+            continue
+    return False
+
+
 def refused(action: str, how: str) -> str:
     if not named(action) or how not in (*SAYS, "usual"):
         return "That is not a right"
-    if how == "free" and action.lower().startswith(NEVER_FREE):
+    if how == "free" and (action.lower().startswith(NEVER_FREE) or not harmless(action)):
         return "Without a password this would hand over the whole computer"
     return ""
 
 
-def write(kept: dict[str, str], user: str) -> str:
+def write(table: dict[str, dict[str, str]]) -> str:
     """Names go in as JSON, so nothing in them can become a rule."""
     return ("// Written by the System window: programs, one program, administrator rights.\n"
-            f"var blackwall = {json.dumps(dict(sorted(kept.items())), indent=1)};\n"
+            f"var blackwall = {json.dumps(table, indent=1, sort_keys=True)};\n"
             "polkit.addRule(function(action, subject) {\n"
-            "    if (!Object.prototype.hasOwnProperty.call(blackwall, action.id)) return;\n"
-            f"    if (subject.user != {json.dumps(user)} || !subject.local || !subject.active) return;\n"
-            "    return polkit.Result[blackwall[action.id]];\n"
+            "    var has = Object.prototype.hasOwnProperty;\n"
+            "    if (!subject.local || !subject.active || !has.call(blackwall, subject.user)) return;\n"
+            "    var mine = blackwall[subject.user];\n"
+            "    if (has.call(mine, action.id)) return polkit.Result[mine[action.id]];\n"
             "});\n")
 
 
@@ -63,15 +84,16 @@ def main() -> int:
     user = pwd.getpwuid(int(os.environ["PKEXEC_UID"])).pw_name
     try:
         with open(RULES) as file:
-            kept = read(file.read())
+            table = read(file.read())
     except FileNotFoundError:
-        kept = {}
-    kept.pop(action, None)
+        table = {}
+    mine = table.setdefault(user, {})
+    mine.pop(action, None)
     if how != "usual":
-        kept[action] = SAYS[how]
+        mine[action] = SAYS[how]
     new = RULES + ".new"            # polkit reads only names that end in .rules
     with open(new, "w") as file:
-        file.write(write(kept, user))
+        file.write(write(table))
     os.chmod(new, 0o644)
     os.replace(new, RULES)
     return 0

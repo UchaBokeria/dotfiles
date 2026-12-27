@@ -234,6 +234,9 @@ def build(laptop: bool) -> list[Page]:
                 tool("Emoji", "", T, "emoji", picture="emoji"),
                 tool("Clipboard history", "", S / "blackwall-clip", picture="clipboard"),
             ]),
+            ("Sound", [
+                tool("Recorder", "The microphone, the computer, or both; cut and clean it", S / "blackwall-recorder", words="record sound voice audio", picture="recorder"),
+            ]),
             ("Files", [
                 tool("Make a picture or video smaller", "A copy, ready to paste", T, "shrink", words="compress shrink", picture="shrink"),
                 tool("Send files", "To a phone or computer nearby", S / "blackwall-share", "send", words="localsend", picture="share"),

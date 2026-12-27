@@ -198,6 +198,10 @@ hl.window_rule({
     match = { class = "^(dev\\.blackwall\\.reminders)$" },
     float = true, center = true, size = "480 620", tag = "+hyprglass_enabled",
 })
+hl.window_rule({
+    match = { class = "^(dev\\.blackwall\\.recorder)$" },
+    float = true, center = true, size = "560 700", tag = "+hyprglass_enabled",
+})
 -- Opened from a day of the calendar: beside that panel.
 hl.window_rule({
     match = { class = "^(dev\\.blackwall\\.reminders)$", title = "^Reminders beside the calendar$" },
