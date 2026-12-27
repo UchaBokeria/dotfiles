@@ -29,30 +29,58 @@ for _, p in ipairs(panels) do
 end
 
 -- While the screen is shared or recorded: windows with passwords are a black box,
--- and notifications wait in the list instead of popping up. Do Not Disturb is
--- not touched. The switch is in Settings, Notifications.
+-- notifications wait in the list, and a critical one, which ignores that, is a
+-- black box as well. Do Not Disturb is not touched. The switch is in Settings,
+-- Notifications.
 local share_all = io.open(os.getenv("HOME") .. "/.local/state/blackwall/share-everything")
 if share_all then
     share_all:close()
+    hl.exec_cmd("swaync-client -Ir screen-shared")
 else
     for _, class in ipairs({ "[Bb]itwarden", "dev\\.blackwall\\.password", "chrome-nngceckbapebfimnlniiiahkandclblb-.*" }) do
         hl.window_rule({ match = { class = "^(" .. class .. ")$" }, no_screen_share = true })
     end
-    local sharing, held = 0, false
-    hl.on("screenshare.state", function(on)
-        sharing = math.max(0, sharing + (on and 1 or -1))
-        if on then
-            -- A screenshot is the same event, over in a moment.
-            hl.timer(function()
-                if sharing > 0 and not held then
-                    held = true
-                    hl.exec_cmd("swaync-client -Ia screen-shared")
-                end
-            end, { timeout = 1200, type = "oneshot" })
-        elseif sharing == 0 then
-            held = false
-            hl.exec_cmd("swaync-client -Ir screen-shared")
+
+    -- Only during a share: their surfaces are far larger than what they show,
+    -- so always on would leave a black strip in ordinary screenshots.
+    local boxes = {}
+    for _, ns in ipairs({ "swaync-notification-window", "swaync-control-center" }) do
+        boxes[#boxes + 1] = hl.layer_rule({ match = { namespace = ns }, no_screen_share = true })
+    end
+
+    -- How many shares run, in a file: a reload starts this config from nothing
+    -- while the share goes on. One file per session, so a crash leaves nothing.
+    local count_file = string.format("%s/blackwall/sharing.%s", os.getenv("XDG_RUNTIME_DIR") or "/tmp",
+        os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or "none")
+    local function count(new)
+        local f = io.open(count_file, new and "w" or "r")
+        if not f then return new or 0 end
+        local now = new or tonumber(f:read("*a")) or 0
+        if new then f:write(tostring(new)) end
+        f:close()
+        return now
+    end
+
+    local held
+    local function hold(on)
+        for _, rule in ipairs(boxes) do rule:set_enabled(on) end
+        if held ~= on then
+            held = on
+            hl.exec_cmd("swaync-client " .. (on and "-Ia" or "-Ir") .. " screen-shared")
         end
+    end
+    hold(count() > 0)
+
+    hl.on("screenshare.state", function(on)
+        local now = count(math.max(0, count() + (on and 1 or -1)))
+        if not on then
+            if now == 0 then hold(false) end
+            return
+        end
+        -- A screenshot is the same event, over after 0.4 seconds.
+        hl.timer(function()
+            if count() > 0 then hold(true) end
+        end, { timeout = 600, type = "oneshot" })
     end)
 end
 
