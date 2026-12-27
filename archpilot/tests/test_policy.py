@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from archpilot import paths
 from archpilot.policy import (
     Verdict,
     check_denylist,
@@ -12,7 +13,8 @@ from archpilot.policy import (
     is_in_repo,
 )
 
-DOTFILES = "/home/scriptkid/.config/.dotfiles/blackwall"
+DOTFILES = str(paths.DOTFILES)
+OUTSIDE = str(paths.HOME / "notes" / "todo" / "global")
 
 
 # --------------------------------------------------------------------------
@@ -74,7 +76,7 @@ def test_paths_inside_the_repo_are_recognised():
 
 def test_paths_outside_the_repo_are_not():
     assert not is_in_repo("/etc/pacman.conf", DOTFILES)
-    assert not is_in_repo("/home/scriptkid/notes/todo/global", DOTFILES)
+    assert not is_in_repo(OUTSIDE, DOTFILES)
     assert not is_in_repo("../../../etc/hosts", DOTFILES)
 
 
@@ -121,7 +123,7 @@ REVERSIBLE = [
 ]
 
 IRREVERSIBLE = [
-    "rm /home/scriptkid/notes/todo/global",
+    f"rm {OUTSIDE}",
     "rm -rf /tmp/some-untracked-dir",
     "docker volume rm pgdata",
     "pacman -Rns hyprland",

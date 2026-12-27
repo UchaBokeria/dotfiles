@@ -21,9 +21,9 @@ from pathlib import Path
 
 import pytest
 
-DAEMON = Path(__file__).resolve().parent.parent / ".venv" / "bin" / "archpilotd"
-
-pytestmark = pytest.mark.skipif(not DAEMON.exists(), reason="daemon not installed")
+#: Run this checkout's daemon with the interpreter running the tests, so the
+#: check works from a worktree that has no .venv of its own.
+SRC = Path(__file__).resolve().parent.parent / "src"
 
 
 def wait_for_socket(path: Path, timeout: float = 15.0):
@@ -37,14 +37,16 @@ def wait_for_socket(path: Path, timeout: float = 15.0):
 
 @pytest.fixture
 def daemon(tmp_path):
+    # conftest has already moved HOME and the XDG dirs into its sandbox, which
+    # the child inherits; only the socket gets a directory of its own.
     env = {**os.environ, "XDG_RUNTIME_DIR": str(tmp_path),
-           "ARCHPILOT_STATE_DIR": str(tmp_path / "state")}
-    proc = subprocess.Popen([str(DAEMON)], env=env,
+           "PYTHONPATH": str(SRC)}
+    proc = subprocess.Popen([sys.executable, "-m", "archpilot.daemon"], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     sock = tmp_path / "archpilot.sock"
     if not wait_for_socket(sock):
         proc.kill()
-        pytest.skip("daemon did not come up")
+        pytest.fail("daemon did not come up")
     yield proc, sock
     if proc.poll() is None:
         proc.kill()
