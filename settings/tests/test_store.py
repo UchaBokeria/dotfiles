@@ -157,3 +157,19 @@ class Store(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_every_link_to_a_settings_page_lands_somewhere():
+    """Right clicks in the panels open PAGE:CARD; a renamed card would strand them."""
+    import re
+    from pathlib import Path
+    from blackwall_settings import pages, system
+    root = Path(__file__).resolve().parents[2]
+    text = "\n".join(p.read_text() for p in (root / "eww").rglob("*.yuck"))
+    links = re.findall(r"blackwall-(settings|menu) ([a-z]+)(?::([\w-]+))? &", text)
+    assert len(links) > 12
+    for which, page, card in links:
+        book = {p.key: p for p in (pages if which == "settings" else system).build(True)}
+        assert page in book, page
+        if card:
+            assert any(name.startswith(card) for name, _ in book[page].groups), f"{page}:{card}"

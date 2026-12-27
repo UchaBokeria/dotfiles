@@ -1,0 +1,136 @@
+#!/usr/bin/python3
+"""How hard a ROG laptop may work: power limits, fans, the lights on the case.
+
+    blackwall-perf status              everything below, as JSON
+    blackwall-perf own on|off          limits of one's own for the mode in use
+    blackwall-perf limit NAME WATTS    one of them (asusctl armoury list)
+    blackwall-perf fans default|quiet|cool      the fans in the mode in use
+    blackwall-perf slash off|MODE      the light on the lid
+    blackwall-perf sound on|off        the sound at start
+
+asusd keeps limits and fan curves per mode (Silent, Balanced, Turbo) and puts
+them back after a restart. It does the work as root, so nothing here needs to.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+LIMITS = {
+    "ppt_pl1_spl": "Processor, all the time", "ppt_pl2_sppt": "Processor, some minutes", "ppt_pl3_fppt": "Processor, some seconds",
+    "nv_tgp": "RTX", "nv_dynamic_boost": "RTX, extra from the processor", "nv_temp_target": "RTX, warmest",
+}
+ATTRIBUTES = Path("/sys/class/firmware-attributes/asus-armoury/attributes")
+#: temperature: fan speed in percent. The firmware still slows everything down at its own limit.
+CURVES = {
+    "quiet": "48c:2%,58c:8%,64c:14%,70c:24%,76c:36%,82c:52%,88c:75%,94c:100%",
+    "cool": "40c:14%,48c:24%,55c:34%,60c:45%,65c:56%,70c:70%,76c:85%,84c:100%",
+}
+SLASH = ("Static", "Bounce", "Slash", "Loading", "BitStream", "Transmission", "Flow", "Flux", "Phantom", "Spectrum", "Hazard",
+         "Interfacing", "Ramp", "GameOver", "Start", "Buzzer")
+
+
+def run(*cmd: str) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def read(path: Path) -> str:
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def profile() -> str:
+    m = re.search(r"Active profile:?\s*(?:is\s*)?(\w+)", run("asusctl", "profile", "get"))
+    return m[1] if m else "Balanced"
+
+
+def limits() -> list[dict]:
+    out = []
+    for name, title in LIMITS.items():
+        now, low, high = (read(ATTRIBUTES / name / part) for part in ("current_value", "min_value", "max_value"))
+        if now.isdigit() and low.isdigit() and high.isdigit() and int(low) < int(high):
+            out.append({"name": name, "title": title, "now": int(now), "low": int(low), "high": int(high),
+                        "unit": "°" if "temp" in name else " W"})
+    return out
+
+
+def sensors() -> dict:
+    """Temperatures and fan speeds from the kernel; asking the RTX would wake it."""
+    found = {"cpu": None, "fans": {}}
+    for chip in Path("/sys/class/hwmon").glob("hwmon*"):
+        name = read(chip / "name")
+        if name == "k10temp" and (t := read(chip / "temp1_input")).isdigit():
+            found["cpu"] = round(int(t) / 1000)
+        for fan in chip.glob("fan*_input"):
+            title = read(fan.with_name(fan.name.replace("_input", "_label"))).removesuffix("_fan")
+            if title in ("cpu", "gpu", "mid") and (speed := read(fan)).isdigit():
+                found["fans"][title] = int(speed)
+    return found
+
+
+def fans(mode: str) -> str:
+    said = run("asusctl", "fan-curve", "--mod-profile", mode.lower())
+    if "enabled: true" not in said:
+        return "default"
+    speeds = [int(n) for n in re.findall(r"\d+", (re.search(r"pwm: \(([^)]*)\)", said) or ["", ""])[1])]
+    for name, curve in CURVES.items():
+        want = [round(int(p) * 255 / 100) for p in re.findall(r":(\d+)%", curve)]
+        if len(speeds) == len(want) and all(abs(a - b) <= 2 for a, b in zip(speeds, want)):
+            return name
+    return "own"
+
+
+def status() -> dict:
+    mode = profile()
+    slash = run("asusctl", "slash", "get")
+    m = re.search(r"Mode:\s*(\w+)", slash)
+    return {"mode": mode, "own": "true" in run("asusctl", "profile", "tuning").lower(), "limits": limits(), "fans": fans(mode), **sensors(),
+            "slash": "" if not slash else m[1] if "enabled" in slash.lower().split("\n")[0] and m else "off",
+            "sound": read(ATTRIBUTES / "boot_sound/current_value") == "1"}
+
+
+def main() -> int:
+    what, arg, more = (sys.argv + ["", "", ""])[1:4]
+    if what == "status":
+        print(json.dumps(status()))
+        return 0
+    if what == "own" and arg in ("on", "off"):
+        command = [["profile", "tuning", "true" if arg == "on" else "false"]]
+    elif what == "limit" and arg in LIMITS and more.isdigit():
+        one = next((l for l in limits() if l["name"] == arg), None)
+        if not one or not one["low"] <= int(more) <= one["high"]:
+            print("outside what the firmware allows", file=sys.stderr)
+            return 1
+        command = [["armoury", "set", arg, more]]
+    elif what == "fans" and arg in ("default", *CURVES):
+        mode = profile().lower()
+        if arg == "default":
+            command = [["fan-curve", "--mod-profile", mode, "--enable-fan-curves", "false"], ["fan-curve", "--default"]]
+        else:
+            command = [["fan-curve", "--mod-profile", mode, "--fan", fan, "--data", CURVES[arg]] for fan in ("cpu", "gpu", "mid")]
+            command.append(["fan-curve", "--mod-profile", mode, "--enable-fan-curves", "true"])
+    elif what == "slash" and arg in ("off", *SLASH):
+        command = [["slash", "set", "--disable"]] if arg == "off" else [["slash", "set", "--enable", "--mode", arg]]
+    elif what == "sound" and arg in ("on", "off"):
+        command = [["armoury", "set", "boot_sound", "1" if arg == "on" else "0"]]
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    for words in command:
+        done = subprocess.run(["asusctl", *words], capture_output=True, text=True)
+        if done.returncode:
+            print((done.stderr or done.stdout).strip().splitlines()[-1] if (done.stderr or done.stdout).strip() else "asusd refused that", file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -52,6 +52,11 @@ def spawn(*cmd):
     return True, ""
 
 
+def look(part: str, key: str, usual) -> dict:
+    """Reads and writes one choice about motion or glass."""
+    return {"get": lambda f: f["kept"].get(part, {}).get(key, usual), "set": lambda v: store.set_look(part, key, None if v == usual else v)}
+
+
 def answer(name: str, *args) -> dict:
     ok, out = store.script(name, *args)
     try:
@@ -102,6 +107,7 @@ ONLY = {
         "sleep_log": lambda: _log("sleep.csv", 4),
     },
     "display": {"brightness": lambda: store.script("power", "brightness")[1]},
+    "perf": {"perf": lambda: answer("perf", "status")},
     "sound": {"apps": lambda: answer("audio", "apps").get("list", [])},
     "notify": {"silenced": lambda: answer("quiet", "silenced").get("list", [])},
 }
@@ -318,6 +324,36 @@ def voices(f):
             ("Use", lambda o=one: store.set_voice(**o)), ("Remove", lambda o=one: store.forget_voice(o))]
 
 
+def performance(f: dict) -> list:
+    """What Armoury Crate and G-Helper do on Windows. asusd keeps it per mode."""
+    now = f.get("perf") or {}
+    if not now:
+        return [("Now", [Row("items", "Looking…", options=lambda f: [])])]
+    fans = ", ".join(f"{name} {speed}" for name, speed in (("processor", now["fans"].get("cpu")), ("RTX", now["fans"].get("gpu")),
+                                                          ("middle", now["fans"].get("mid"))) if speed)
+    limits = [Row("switch", "Limits of my own", "Otherwise the laptop decides", get=lambda f: f["perf"]["own"],
+                  set=lambda on: store.script("perf", "own", "on" if on else "off"), words="tdp ppt watts power")]
+    if now["own"]:
+        limits += [Row("slider", one["title"], lo=one["low"], hi=one["high"], unit=one["unit"], get=lambda f, n=one["now"]: n,
+                       set=lambda v, n=one["name"]: store.script("perf", "limit", n, str(int(v)))) for one in now["limits"]]
+    return [
+        ("Now", [Row("info", "Processor", get=lambda f: f"{now['cpu']} °C"),
+                 Row("info", "Fans", get=lambda f: f"{fans} turns a minute" if fans else "Off")]),
+        ("Power", limits),
+        ("Fans", [Row("choice", "In this mode", get=lambda f: f["perf"]["fans"], set=lambda v: store.script("perf", "fans", v, timeout=30),
+                      options=[("quiet", "Quieter"), ("default", "As shipped"), ("cool", "Cooler")], words="curve noise")]),
+        ("The laptop itself", [
+            Row("list", "Light on the lid", "Slash", get=lambda f: f["perf"]["slash"], set=lambda v: store.script("perf", "slash", v),
+                options=[("off", "Off")] + [(m, m) for m in SLASH]),
+            Row("switch", "Sound at start", get=lambda f: f["perf"]["sound"], set=lambda on: store.script("perf", "sound", "on" if on else "off")),
+        ]),
+    ]
+
+
+SLASH = ("Static", "Bounce", "Slash", "Loading", "BitStream", "Transmission", "Flow", "Flux", "Phantom", "Spectrum", "Hazard",
+         "Interfacing", "Ramp", "GameOver", "Start", "Buzzer")
+
+
 def shortcut_groups() -> list[tuple[str, list["Row"]]]:
     groups: dict[str, list[Row]] = {}
     for group, key, name in store.shortcuts():
@@ -366,6 +402,20 @@ def build(laptop: bool) -> list[Page]:
             ]),
             ("Motion", [
                 Row("switch", "Animations", opt="animations:enabled"),
+                Row("list", "Style", "How windows, panels and workspaces move", options=store.STYLES, words="animation bounce spring",
+                    **look("motion", "style", "")),
+                Row("slider", "Speed", lo=0.5, hi=2, step=0.1, unit="×", **look("motion", "speed", 1)),
+                Row("list", "A window opens", options=store.WINDOWS_IN, words="animation", **look("motion", "windows", "")),
+                Row("list", "Changing the workspace", options=store.WORKSPACES_IN, words="animation", **look("motion", "workspaces", "")),
+                Row("slider", "Windows bend while dragged", "0 is off" + (". Off on battery" if laptop else ""), hi=100, step=5,
+                    words="wobble liquid jelly", **look("motion", "wobble", 35 if laptop else 0)),
+            ]),
+            ("Liquid glass", [
+                Row("slider", "How liquid", "0 is the usual glass; more bends stronger at the edges", hi=100, step=5, unit="%",
+                    words="refraction hyprglass", **look("glass", "strength", 0)),
+                Row("choice", "Movement", "On touch: a ripple when a window opens or gets the focus" + (". Drift rests on battery" if laptop else ""),
+                    options=[("", "Off"), ("touch", "On touch"), ("drift", "Always")], words="animation light ripple", **look("glass", "move", "")),
+                Row("slider", "Speed of the movement", lo=0.5, hi=2, step=0.1, unit="×", **look("glass", "speed", 1)),
             ]),
             ("Evening", [
                 Row("switch", "Warm colours", "Less blue light", get=lambda f: f["night"],
@@ -541,7 +591,12 @@ def build(laptop: bool) -> list[Page]:
                     options=[("auto", "Automatic"), ("rich", "Rich"), ("calm", "Calm")]),
             ]),
         ], more=screen_groups)
-        pages.insert(5, Page("power", "\U000f0079", "Power & battery", [
+        pages.insert(5, Page("perf", "\U000f04c5", "Performance", [
+            ("", [
+                Row("choice", "Mode", "Everything below belongs to the mode chosen here", get=power("mode"), set=tell("power", "mode"),
+                    options=[("quiet", "Silent"), ("balanced", "Balanced"), ("turbo", "Turbo")], words="rog g-helper armoury"),
+            ])], more=performance))
+        pages.insert(6, Page("power", "\U000f0079", "Power & battery", [
             ("Now", [
                 Row("info", "Battery", get=lambda f: "{percent}%, {status}".format(**f["power"]["battery"]).lower()
                     if f["power"].get("battery") else "unknown"),
@@ -594,6 +649,8 @@ def build(laptop: bool) -> list[Page]:
                     options=[("wallpaper", "Wallpaper"), ("white", "White")]),
                 Row("text", "Its own colour", "For example #ff8800", get=lambda f: f["power"]["keys"] if f["power"]["keys"][0] == "#" else "",
                     set=lambda v: store.script("power", "keyboard", v if v.startswith("#") else "#" + v)),
+                Row("choice", "Movement", get=power("keys_effect"), set=tell("power", "keyboard", "effect"),
+                    options=[("static", "Still"), ("breathe", "Breathe"), ("rainbow", "Rainbow")], words="animation aura effect"),
                 Row("slider", "Brightness", "0 is off", get=power("light"), set=lambda v: store.script("power", "keyboard", "level", int(v)), hi=3),
             ]),
             ("Login", [

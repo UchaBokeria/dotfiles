@@ -25,6 +25,8 @@ BLACKWALL = {
 pcall(require, "machine")
 
 require("settings")
+-- What the Settings app chose about motion and glass; the two files below read it.
+pcall(dofile, os.getenv("HOME") .. "/.local/state/blackwall/look.lua")
 require("animations")
 require("rules")
 -- After rules: glass.lua adds its own window rules and whitelists layers that

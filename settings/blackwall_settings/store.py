@@ -78,6 +78,27 @@ def set_text(key: str, value) -> tuple[bool, str]:
     return done
 
 
+# ---- motion and glass ----------------------------------------------------
+LOOK_LUA = STATE / "look.lua"
+STYLES = [("", "Default"), ("bouncy", "Bouncy"), ("jelly", "Jelly"), ("gentle", "Gentle"), ("quick", "Quick"), ("fade", "Fade")]
+WINDOWS_IN = [("", "As the style"), ("popin 82%", "Grow"), ("slide", "Slide"), ("popin 98%", "Fade"), ("gnomed", "Unfold")]
+WORKSPACES_IN = [("", "As the style"), ("slide", "Slide"), ("slidevert", "Slide up"), ("slidefade 18%", "Slide and fade"), ("fade", "Fade")]
+
+
+def write_look() -> None:
+    """Read by hypr/lua/animations.lua and glass.lua, so before the rest of the settings."""
+    data = load()
+    write(LOOK_LUA, "-- Written by the Settings app. Change things there, not here.\n"
+                    f"BLACKWALL_MOTION = {lua(data.get('motion', {}))}\nBLACKWALL_GLASS = {lua(data.get('glass', {}))}\n")
+
+
+def set_look(part: str, key: str, value) -> tuple[bool, str]:
+    """motion or glass; an empty value is the rice's own."""
+    save(part, key, value if value not in ("", None) else None)
+    write_look()
+    return run("hyprctl", "reload")
+
+
 # ---- Hyprland ------------------------------------------------------------
 OPTION = re.compile(r"[a-z0-9_-]+([:.][a-z0-9_-]+)+")
 

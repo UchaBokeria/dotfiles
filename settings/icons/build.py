@@ -34,7 +34,7 @@ ICONS = {
     "script": (0xF0BC1, ORANGE), "database": (0xF01BC, BLUE), "window": (0xF05B2, BLUE), "folder": (0xF024B, BLUE),
     "hidden": (0xF0209, GREY), "plug": (0xF06A5, GREEN), "tests": (0xF0668, TEAL), "mouse": (0xF037D, GREY),
     "off": (0xF0425, RED), "restart": (0xF0709, ORANGE), "logout": (0xF0343, TEAL), "sleep": (0xF0904, PURPLE), "lock": (0xF033E, BLUE),
-    "hibernate": (0xF0717, BLUE), "recorder": (0xF036C, RED), "photo": (0xF0100, GREY),
+    "hibernate": (0xF0717, BLUE), "server": (0xF048B, TEAL), "recorder": (0xF036C, RED), "photo": (0xF0100, GREY),
 }
 # picture: (logo in simple-icons, colours; none = the brand's own)
 LOGOS = {

@@ -55,7 +55,7 @@ REPO_WATCH = HOME / ".config/repo-watch/config.json"
 REPO = Path(__file__).resolve().parent.parent
 SUPPLIES = Path("/sys/class/power_supply")
 
-DEFAULTS = {"scale": 1.5, "refresh": "auto", "awake": False, "effects": "auto", "keys": "wallpaper"}
+DEFAULTS = {"scale": 1.5, "refresh": "auto", "awake": False, "effects": "auto", "keys": "wallpaper", "keys_effect": "static"}
 MODES = {"quiet": "Quiet", "balanced": "Balanced", "turbo": "Performance"}
 PLATFORM = {"quiet": "quiet", "low-power": "quiet", "balanced": "balanced", "performance": "turbo"}
 LEVELS = "󰁺󰁻󰁼󰁽󰁾󰁿󰂀󰂁󰂂󰁹"
@@ -362,6 +362,12 @@ def keyboard_colour(choice: str | None = None) -> None:
         end = key_colour(Colour.parse(found[1])) if found else end
     now = run("busctl", "--system", "get-property", service, path, iface, "LedModeData").split()
     start = tuple(int(v) for v in now[3:6]) if len(now) > 8 else end
+    effect = {"static": 0, "breathe": 1, "rainbow": 2}.get(settings()["keys_effect"], 0)
+    if effect:
+        # The keyboard moves by itself then, so one change is enough. Breathing goes to dark and back.
+        run("busctl", "--system", "set-property", service, path, iface, "LedModeData",
+            "(uu(yyy)(yyy)ss)", str(effect), "0", *map(str, (*end, 0, 0, 0)), "Med", "Right")
+        return
     if start == end and now[1:2] == ["0"]:
         return
     lit = keyboard() not in ("", "0")
@@ -460,7 +466,7 @@ def status() -> dict:
             "light": int(keyboard() or 0) if bat["present"] else 0,
             "laptop": bat["present"], "battery": bat, "mode": mode(), "rtx": rtx(), "ai": ai(),
             "scale": f"{float(conf['scale']):g}", "refresh": str(conf["refresh"]),
-            "effects": conf["effects"], "windows": windows(), "keys": conf["keys"],
+            "effects": conf["effects"], "keys_effect": conf["keys_effect"], "windows": windows(), "keys": conf["keys"],
             "awake": bool(conf["awake"]), "autologin": AUTOLOGIN.exists(),
             "autopull": bool(load_json(REPO_WATCH).get("auto_pull"))}
 
@@ -804,6 +810,21 @@ def event_socket() -> socket.socket | None:
         return None
 
 
+INHIBIT = ["systemd-inhibit", "--what=handle-lid-switch:sleep", "--who=blackwall", "--why=Keep awake is on"]
+
+
+def hold_awake(on: bool, held: subprocess.Popen | None) -> subprocess.Popen | None:
+    """`cat` ends when this daemon does, however it ends: its input closes. A
+    `sleep infinity` outlived it, and the laptop then never slept again."""
+    if on and (held is None or held.poll() is not None):
+        return subprocess.Popen([*INHIBIT, "cat"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    if not on and held is not None:
+        held.stdin.close()
+        held.wait()
+        return None
+    return held
+
+
 def watch() -> int:
     if battery() is None:
         return 0
@@ -813,6 +834,7 @@ def watch() -> int:
     signal.set_wakeup_fd(wake_write)
     signal.signal(signal.SIGUSR1, lambda *_: None)
     keep_awake = None
+    run("pkill", "-xf", " ".join(INHIBIT) + " .*")      # left by an earlier version
     apply_screen()
     apply_effects()
     monitor = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=power_supply"],
@@ -825,14 +847,7 @@ def watch() -> int:
     while True:
         # Only a process inside the session may hold the lid open, so the
         # inhibitor belongs to this daemon and not to the button that asks for it.
-        if settings()["awake"] and keep_awake is None:
-            keep_awake = subprocess.Popen(
-                ["systemd-inhibit", "--what=handle-lid-switch:sleep", "--who=blackwall",
-                 "--why=Keep awake is on", "sleep", "infinity"], start_new_session=True)
-        elif not settings()["awake"] and keep_awake is not None:
-            os.killpg(keep_awake.pid, signal.SIGTERM)
-            keep_awake.wait()
-            keep_awake = None
+        keep_awake = hold_awake(settings()["awake"], keep_awake)
         ready, _, _ = select.select(sources, [], [], 60)
         if wake_read in ready:
             os.read(wake_read, 64)
@@ -996,6 +1011,9 @@ def main(argv: list[str]) -> int:
             elif arg and arg.startswith("#") and not re.fullmatch(r"#[0-9a-fA-F]{6}", arg):
                 print("a colour looks like #ff8800", file=sys.stderr)
                 return 2
+            elif arg == "effect" and argv[2:3] and argv[2] in ("static", "breathe", "rainbow"):
+                save(keys_effect=argv[2])
+                keyboard_colour()
             elif arg and (arg.startswith("#") or arg in ("wallpaper", "white", "colour")):
                 keyboard_colour(None if arg == "colour" else arg)
             else:

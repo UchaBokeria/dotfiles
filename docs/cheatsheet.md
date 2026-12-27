@@ -1226,6 +1226,14 @@ blackwall-tools webapp URL NAME        # a website in its own window, in the lau
 blackwall-tools webapp-remove
 ```
 
+`SUPER+F` has four tabs: Apps, Files, SSH, Windows. `ALT+H` and `ALT+L` change the tab.
+Files: `../` is the first row, typing searches every file (`CTRL+G`: only this folder).
+SSH: the servers of `~/.ssh/config`; Enter connects in a terminal without tmux, `CTRL+N`
+adds one, a right click changes or deletes it. `ssh ALIAS` with Tab works in any terminal,
+and a password is asked in a window that can remember it (`blackwall-ssh`).
+
+A right click on a button of the control center opens its settings.
+
 A reminder that is due is a card at the bottom right, and stays in the notifications.
 Under the text field: **Alarm** rings until it is stopped, also in Do Not Disturb, with
 the bell, a Spotify song (the one playing, or a copied link) or a music file; without it,

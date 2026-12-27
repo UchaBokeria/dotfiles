@@ -1,0 +1,100 @@
+#!/usr/bin/python3
+"""What ssh runs when it needs an answer (SSH_ASKPASS): the window of the rice.
+
+A password that was saved is given without asking, once per connection: when ssh
+asks again, it was wrong, and the window opens. A server seen for the first time
+shows its fingerprint and wants a yes.
+"""
+import os
+import re
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
+
+
+def tool():
+    loader = SourceFileLoader("blackwall_ssh", str(HERE / "blackwall-ssh"))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def meaning(text: str) -> tuple[str, str]:
+    """(kind, what it is for): password, passphrase, trust, or other."""
+    if "continue connecting" in text or "(yes/no" in text:
+        m = re.search(r"authenticity of host '([^' ]+)", text)
+        return "trust", m[1] if m else ""
+    if m := re.search(r"passphrase for (?:key )?'?([^':]+)'?", text, re.I):
+        return "passphrase", m[1]
+    if m := re.match(r"(\S+@\S+)'s password", text):
+        return "password", m[1]
+    # The part in brackets is ssh's own; what follows is the server's.
+    if m := re.match(r"\((\S+@[^)\s]+)\) .*password[^\n]*$", text, re.I):
+        return "password", m[1]
+    return "other", ""
+
+
+def tried(account: str) -> bool:
+    """Whether this ssh already got the saved answer. True only from the second time on."""
+    ssh = os.getppid()
+    try:
+        born = Path(f"/proc/{ssh}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        born = "0"
+    RUN.mkdir(parents=True, exist_ok=True)
+    for old in RUN.glob("ssh-tried-*"):
+        if not Path(f"/proc/{old.name.split('-')[2]}").exists():
+            old.unlink(missing_ok=True)
+    note = RUN / f"ssh-tried-{ssh}-{born}"
+    before = note.read_text().splitlines() if note.exists() else []
+    note.write_text("\n".join([*before, account]))
+    return account in before
+
+
+def window(*args) -> list[str] | None:
+    done = subprocess.run([str(HERE / "blackwall-password"), *args], capture_output=True, text=True)
+    return done.stdout.splitlines() if done.returncode == 0 else None
+
+
+def main() -> int:
+    text = " ".join(sys.argv[1:]).strip()
+    if os.environ.get("SSH_ASKPASS_PROMPT") == "none":      # touch the security key
+        subprocess.run(["notify-send", "-a", "blackwall", "SSH", text])
+        return 0
+    kind, about = meaning(text)
+    if kind == "trust":
+        mark = re.search(r"(SHA256:\S+?)\.?(?:\s|$)", text)
+        said = window(f"First time at {about or 'this server'}", "--yes", "Trust it", "--detail",
+                      f"Its fingerprint is {mark[1] if mark else 'not shown'}. Compare it when the network is not yours.")
+        print("yes" if said else "no")
+        return 0
+    if kind == "other":
+        said = window("SSH asks", "--detail", text[:300])
+        if said is None:
+            return 1
+        print(said[0])
+        return 0
+    ssh = tool()
+    account = about if kind == "password" else f"key {about}"
+    again = tried(account)
+    saved = ssh.password(account)
+    if saved and not again:
+        print(saved)
+        return 0
+    title = f"Password for {about}" if kind == "password" else f"Passphrase of {Path(about).name}"
+    said = window(title, "--detail", "That did not work. Try again" if again else "SSH", "--remember", "Remember from now on")
+    if said is None:
+        return 1
+    if said[-1] == "yes":
+        ssh.remember(account, said[0])
+    print(said[0])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

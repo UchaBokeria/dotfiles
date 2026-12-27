@@ -1,0 +1,259 @@
+#!/usr/bin/python3
+"""The servers in ~/.ssh/config, for the SSH tab of the menu (SUPER+F) and its form.
+
+    blackwall-ssh list               every server, as JSON
+    blackwall-ssh connect ALIAS      a terminal without tmux, connected
+    blackwall-ssh form [ALIAS]       the window that adds or changes one
+    blackwall-ssh save [ALIAS]       {"alias": …} on standard input
+    blackwall-ssh delete ALIAS
+
+~/.ssh/config stays the only list: `ssh ALIAS`, scp, git and completion all use
+it. Only the lines of the server concerned change; comments, Match blocks and
+options this file knows nothing about stay as they are. A title is a comment in
+the block, "# Title: …". Passwords are in the keyring, never in a file here.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CONFIG = Path(os.environ.get("BW_SSH_CONFIG") or Path.home() / ".ssh/config")
+SERVICE = "blackwall-ssh"
+#: what the form calls it: the word in the file
+FIELDS = {"host": "HostName", "user": "User", "port": "Port", "key": "IdentityFile", "through": "ProxyJump"}
+ALIAS = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
+HOST = re.compile(r"[A-Za-z0-9_\[][A-Za-z0-9._:%\]-]*")
+USER = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@\\-]*")
+JUMP = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._:@,-]*")
+
+
+# ---- the file --------------------------------------------------------------
+def read() -> list[str]:
+    try:
+        return CONFIG.read_text().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def word(line: str) -> tuple[str, str]:
+    """("hostname", "example.com"), however it is written."""
+    m = re.match(r"\s*([A-Za-z0-9]+)\s*(?:=\s*|\s+)(.*?)\s*$", line)
+    return (m[1].lower(), m[2].strip('"')) if m else ("", "")
+
+
+def blocks(lines: list[str]) -> list[dict]:
+    """The Host blocks that name a server: {"names", "start", "end"}. A comment
+    right above the next block belongs to that one."""
+    heads = [n for n, line in enumerate(lines) if word(line)[0] in ("host", "match")]
+    out = []
+    for at, start in enumerate(heads):
+        kind, value = word(lines[start])
+        end = heads[at + 1] if at + 1 < len(heads) else len(lines)
+        while end > start + 1 and (not lines[end - 1].strip() or re.match(r"#", lines[end - 1])):
+            end -= 1
+        names = value.split()
+        if kind == "host" and not any(c in value for c in "*?!"):
+            out.append({"names": names, "start": start, "end": end})
+    return out
+
+
+def servers() -> list[dict]:
+    lines, out, seen = read(), [], set()
+    for block in blocks(lines):
+        inside = lines[block["start"] + 1:block["end"]]
+        one = {"alias": block["names"][0], "title": "", **{k: "" for k in FIELDS}}
+        for line in inside:
+            if m := re.match(r"\s*#\s*Title:\s*(.*?)\s*$", line, re.I):
+                one["title"] = m[1]
+            key, value = word(line)
+            for name, there in FIELDS.items():
+                if key == there.lower() and not one[name]:
+                    one[name] = value
+        if one["alias"] not in seen:        # ssh takes the first one too
+            seen.add(one["alias"])
+            out.append(one)
+    return out
+
+
+def find(alias: str) -> dict | None:
+    return next((s for s in servers() if s["alias"] == alias), None)
+
+
+def check(new: dict, old: str) -> str:
+    """What is wrong with it, or nothing. Values end up in a file ssh obeys, where
+    some words run programs, so only what each field needs is let through."""
+    if any(c in str(v) for v in new.values() for c in "\n\r\0"):
+        return "A value has a line break in it"
+    if not ALIAS.fullmatch(new.get("alias", "")):
+        return "Alias: letters, numbers, dots and dashes"
+    if new["alias"] != old and any(new["alias"] in b["names"] for b in blocks(read())):
+        return f"{new['alias']} is there already"
+    if not HOST.fullmatch(new.get("host", "")):
+        return "Server: a name or an address"
+    if new.get("user") and not USER.fullmatch(new["user"]):
+        return "User: this is not a user name"
+    if new.get("port") and not (new["port"].isdigit() and 0 < int(new["port"]) < 65536):
+        return "Port: a number up to 65535"
+    if new.get("through") and not JUMP.fullmatch(new["through"]):
+        return "Through: an alias from this list"
+    if new.get("through") == new["alias"]:
+        return "Through: a server cannot go through itself"
+    if new.get("key"):
+        if '"' in new["key"]:
+            return "Key: a file name without quotes"
+        if not Path(os.path.expanduser(new["key"])).is_file():
+            return "Key: there is no such file"
+    return ""
+
+
+def quoted(value: str) -> str:
+    return f'"{value}"' if " " in value else value
+
+
+def store(lines: list[str]) -> str:
+    """Written only when ssh can read it."""
+    CONFIG.parent.mkdir(mode=0o700, exist_ok=True)
+    target = CONFIG.resolve()
+    handle, name = tempfile.mkstemp(dir=target.parent, prefix=".config-")
+    try:
+        with os.fdopen(handle, "w") as f:
+            f.write("\n".join(lines).rstrip("\n") + "\n")
+        said = subprocess.run(["ssh", "-F", name, "-G", "blackwall-test"], capture_output=True, text=True, timeout=10)
+        if said.returncode:
+            return said.stderr.strip().replace(name, "config") or "ssh cannot read that"
+        if target.exists():
+            backup = target.with_name("config.before-change")
+            backup.write_bytes(target.read_bytes())
+            backup.chmod(0o600)
+        os.replace(name, target)
+        return ""
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def save(new: dict, old: str = "") -> str:
+    """Add a server, or change the one called `old`. Returns what went wrong."""
+    new = {k: str(new.get(k, "")).strip() for k in ("alias", "title", *FIELDS)}
+    if wrong := check(new, old):
+        return wrong
+    lines = read()
+    if not old:
+        body = [f"Host {new['alias']}"] + ([f"  # Title: {new['title']}"] if new["title"] else [])
+        body += [f"  {there} {quoted(new[name])}" for name, there in FIELDS.items() if new[name]]
+        # The first value ssh finds wins, so a server goes above the lines for all.
+        at = next((n for n, line in enumerate(lines) if word(line)[0] in ("host", "match") and any(c in line for c in "*?!")
+                   and "originalhost" not in line), len(lines))
+        while at and re.match(r"#", lines[at - 1]):
+            at -= 1
+        before = [""] if at and lines[at - 1].strip() else []
+        return store(lines[:at] + before + body + ([""] if at < len(lines) else []) + lines[at:])
+    block = next((b for b in blocks(lines) if b["names"][0] == old), None)
+    if not block:
+        return f"{old} is not in the list any more"
+    was = find(old)
+    inside = lines[block["start"] + 1:block["end"]]
+    for name, there in (("title", ""), *FIELDS.items()):
+        if new[name] == was[name]:
+            continue
+        mine = (lambda l: re.match(r"\s*#\s*Title:", l, re.I)) if name == "title" else (lambda l, w=there.lower(): word(l)[0] == w)
+        line = [] if not new[name] else [f"  # Title: {new[name]}" if name == "title" else f"  {there} {quoted(new[name])}"]
+        at = next((n for n, l in enumerate(inside) if mine(l)), 0 if name == "title" else len(inside))
+        if at < len(inside) and mine(inside[at]):
+            inside[at:at + 1] = line
+        else:
+            inside[at:at] = line
+    head = lines[block["start"]]
+    if new["alias"] != old:
+        # Match blocks above may name it too ("Match originalhost g14 …").
+        swap = re.compile(rf"(?<![\w.-]){re.escape(old)}(?![\w.-])")
+        head = "Host " + " ".join([new["alias"], *block["names"][1:]])
+        lines = [swap.sub(new["alias"], l, count=1) if word(l)[0] == "match" and f"originalhost {old} " in l + " " else l for l in lines]
+    return store(lines[:block["start"]] + [head] + inside + lines[block["end"]:])
+
+
+def delete(alias: str) -> str:
+    lines = read()
+    block = next((b for b in blocks(lines) if b["names"][0] == alias), None)
+    if not block:
+        return f"{alias} is not in the list"
+    account = account_of(alias)
+    end = block["end"]
+    while end < len(lines) and not lines[end].strip():
+        end += 1
+    wrong = store(lines[:block["start"]] + lines[end:])
+    if not wrong and not any(account_of(s["alias"]) == account for s in servers()):
+        forget(account)
+    return wrong
+
+
+# ---- passwords -------------------------------------------------------------
+def account_of(alias: str) -> str:
+    """user@host as ssh itself writes it when it asks for a password."""
+    said = subprocess.run(["ssh", "-F", str(CONFIG), "-G", "--", alias], capture_output=True, text=True, timeout=10).stdout
+    found = dict(line.split(" ", 1) for line in said.splitlines() if " " in line)
+    return f"{found.get('user', '')}@{found.get('hostkeyalias') or found.get('hostname', '')}"
+
+
+def password(account: str) -> str:
+    try:
+        done = subprocess.run(["secret-tool", "lookup", "service", SERVICE, "account", account], capture_output=True, text=True, timeout=60)
+        return done.stdout if done.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def remember(account: str, text: str) -> bool:
+    try:
+        return subprocess.run(["secret-tool", "store", "--label", f"SSH {account}", "service", SERVICE, "account", account],
+                              input=text, capture_output=True, text=True, timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def forget(account: str) -> None:
+    subprocess.run(["secret-tool", "clear", "service", SERVICE, "account", account], capture_output=True, timeout=60)
+
+
+# ---- connecting ------------------------------------------------------------
+def connect(alias: str) -> int:
+    if not ALIAS.fullmatch(alias) or not find(alias):
+        print(f"{alias} is not in {CONFIG}", file=sys.stderr)
+        return 1
+    # Like SUPER+SHIFT+Return: a shell without tmux. It is still there when the
+    # connection ends, so a message about why it ended can be read.
+    # Most servers do not know the name xterm-kitty.
+    inside = f"env TERM=xterm-256color ssh {alias}"
+    command = shlex.join(["env", "START_TMUX=0", f"SSH_ASKPASS={HERE / 'blackwall-ssh-ask'}", "SSH_ASKPASS_REQUIRE=force",
+                          "kitty", "--title", f"ssh {alias}", "fish", "-C", inside])
+    return subprocess.run(["hyprctl", "dispatch", f"hl.dsp.exec_cmd({json.dumps(command)})"], stdout=subprocess.DEVNULL).returncode
+
+
+def main() -> int:
+    what, alias = (sys.argv + ["", ""])[1:3]
+    if what == "list":
+        print(json.dumps(servers()))
+        return 0
+    if what == "connect":
+        return connect(alias)
+    if what == "form":
+        sys.path[:0] = [str(HERE.parent / "settings"), str(HERE.parent / "theme")]
+        from blackwall_settings.sshform import main as form
+        return form(sys.modules[__name__], alias)
+    if what in ("save", "delete"):
+        wrong = save(json.load(sys.stdin), alias) if what == "save" else delete(alias)
+        if wrong:
+            print(wrong, file=sys.stderr)
+        return bool(wrong)
+    print(__doc__.strip())
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

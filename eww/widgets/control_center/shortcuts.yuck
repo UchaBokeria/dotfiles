@@ -3,8 +3,8 @@
 
 (defvar nightmode false)
 
-(defwidget shortcut [icon label onclick ?active ?tip ?picture]
-  (eventbox :cursor "hand2" :hexpand true
+(defwidget shortcut [icon label onclick ?active ?tip ?picture ?more]
+  (eventbox :cursor "hand2" :hexpand true :onrightclick {more ?: ""}
     (button :class "shortcut ${(active ?: false) ? "on" : ""}"
             :onclick onclick
             :tooltip {tip ?: ""}
@@ -18,26 +18,26 @@
 (defwidget control_center_shortcuts []
   (box :class "cc-card cc-gap" :orientation "v" :space-evenly false :spacing 4
     (box :orientation "h" :space-evenly true :spacing 4
-      (shortcut :icon "" :picture "screenshot" :label "Screenshot"
+      (shortcut :icon "" :picture "screenshot" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings notify:Sharing &" :label "Screenshot"
                 :tip "Select part of the screen, then draw on it"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-shot region --edit &")
       (shortcut :icon "" :picture "record" :label "Record"
                 :tip "Record the screen; press again to stop"
                 :onclick "~/.config/eww/scripts/screen_recording &")
-      (shortcut :icon "" :picture "clipboard" :label "Clipboard"
+      (shortcut :icon "" :picture "clipboard" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-menu tools:From &" :label "Clipboard"
                 :tip "Everything copied before, pick one to copy again"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-clip &")
-      (shortcut :icon "" :picture "share" :label "Send file"
+      (shortcut :icon "" :picture "share" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings start:Between &" :label "Send file"
                 :tip "LocalSend: pick files and a phone or computer nearby"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-share send &"))
     (box :orientation "h" :space-evenly true :spacing 4
-      (shortcut :icon "" :picture "reminders" :label "Reminders" :tip "SUPER+T"
+      (shortcut :icon "" :picture "reminders" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-menu tools:Reminders &" :label "Reminders" :tip "SUPER+T"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-reminders &")
-      (shortcut :icon "" :picture "system" :label "System"
+      (shortcut :icon "" :picture "system" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-menu health &" :label "System"
                 :tip "Updates, programs, restore, health and tools. SUPER+M"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-menu &")
-      (shortcut :icon "" :picture "settings" :label "Settings" :tip "Everything else"
+      (shortcut :icon "" :picture "settings" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings all &" :label "Settings" :tip "Everything else"
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings &")
-      (shortcut :icon "" :picture "power" :label "Power"
+      (shortcut :icon "" :picture "power" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-menu power &" :label "Power"
                 :tip "Lock, log out, sleep, restart, shut down"
                 :onclick "~/.config/wlogout/launch &"))))

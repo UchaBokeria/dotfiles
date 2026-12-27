@@ -108,12 +108,17 @@ hl.curve("bw_spring_calm", { type = "spring", mass = 1, stiffness = 420, damping
 function blackwall_effects(level)
     local rich = level ~= "calm"
     local spring = rich and "bw_spring" or "bw_spring_calm"
-    hl.animation({ leaf = "windows",     enabled = true, speed = 4, spring = spring, style = "popin 82%" })
-    hl.animation({ leaf = "windowsIn",   enabled = true, speed = 4, spring = spring, style = "popin 82%" })
-    hl.animation({ leaf = "windowsMove", enabled = true, speed = 4, spring = spring })
-    hl.animation({ leaf = "workspaces",  enabled = true, speed = 4, spring = spring, style = "slidefade 18%" })
+    BLACKWALL_CALM = not rich                   -- glass.lua keeps its light still then
+    local motion = BLACKWALL_MOTION or {}
+    local wobble = tonumber(motion.wobble) or 35
+    if not motion.style and not motion.speed then       -- a style from Settings stays as it is
+        hl.animation({ leaf = "windows",     enabled = true, speed = 4, spring = spring, style = "popin 82%" })
+        hl.animation({ leaf = "windowsIn",   enabled = true, speed = 4, spring = spring, style = motion.windows or "popin 82%" })
+        hl.animation({ leaf = "windowsMove", enabled = true, speed = 4, spring = spring })
+        hl.animation({ leaf = "workspaces",  enabled = true, speed = 4, spring = spring, style = motion.workspaces or "slidefade 18%" })
+    end
     hl.config({ decoration = { wobble = {
-        enabled = rich, intensity = 0.35, stiffness = 260, damping = 17, mass = 1,
+        enabled = rich and wobble > 0, intensity = wobble / 100, stiffness = 260, damping = 17, mass = 1,
     } } })
     if hl.plugin.hyprglass then
         hl.plugin.hyprglass.config({

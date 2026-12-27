@@ -85,16 +85,13 @@ hg.config({
 hg.preset("blackwall", {
     blur_strength        = 1.8,
     blur_iterations      = 3,
-    -- The one that separates glass from blur. Below ~0.5 the edge just looks
-    -- soft; here the rim visibly pulls the wallpaper in from outside.
-    refraction_strength  = 0.72,
-    chromatic_aberration = 0.45,
+    -- Refraction, the rainbow at the rim, the dome and the angle of the light are
+    -- not here but in `base` below, because they can move.
     fresnel_strength     = 0.68,
     specular_strength    = 0.78,
     -- Where the flat middle becomes the curved rim. 0.05 was a hairline; at
     -- 0.09 there is enough curve to see light bend through it.
     edge_thickness       = 0.09,
-    lens_distortion      = 0.55,
     dark = {
         brightness   = 0.86,
         contrast     = 1.15,
@@ -124,20 +121,15 @@ if laptop then
         frost_blur           = 2.4,
         edge_thickness_px    = 26,
         edge_height          = 44,
-        refraction_strength  = 0.90,
-        chromatic_aberration = 0.55,
         fresnel_strength     = 0.50,
         fresnel_tint         = 0.35,
         fresnel_reflection   = 0.60,
         specular_strength    = 0.90,
-        specular_angle       = 325,
         bevel_strength       = 0.80,
         bevel_size           = 2.5,
         bevel_tint           = 0.30,
-        bevel_angle          = 325,
         bevel_shadow         = 0.40,
         focus_light          = 0.50,
-        lens_distortion      = 0.35,
         dark = {
             brightness   = 0.92,
             contrast     = 1.12,
@@ -148,6 +140,75 @@ if laptop then
     }
     hg.preset("blackwall", lens)
     hg.preset("blackwall_calm", { inherits = "blackwall", frost = 0, blur_strength = 0.9, blur_iterations = 2 })
+end
+
+-- How liquid it is, from Settings (Look, Liquid glass): `strength` 0 to 100, where
+-- 0 is the glass tuned above, `move` one of off, touch, drift, and `speed` 0.5 to 2.
+local liquid = BLACKWALL_GLASS or {}
+local more = math.max(0, math.min(100, tonumber(liquid.strength) or 0)) / 100
+local base = laptop and { refraction_strength = 0.90, chromatic_aberration = 0.55, lens_distortion = 0.35, specular_angle = 325, bevel_angle = 325 }
+    or { refraction_strength = 0.72, chromatic_aberration = 0.45, lens_distortion = 0.55, specular_angle = 0, bevel_angle = 315 }
+local function toward(from, to) return from + (to - from) * more end
+base.refraction_strength = toward(base.refraction_strength, 1)
+base.chromatic_aberration = toward(base.chromatic_aberration, 1)
+base.lens_distortion = toward(base.lens_distortion, 1)
+base.refraction_flow = toward(0, 0.35)
+if more > 0 then
+    hg.preset("blackwall", laptop and { edge_thickness_px = toward(26, 46), edge_height = toward(44, 60), fresnel_reflection = toward(0.6, 0.9) }
+        or { edge_thickness = toward(0.09, 0.15), fresnel_strength = toward(0.68, 0.8) })
+end
+
+-- Movement. A preset is fixed until the next reload, but what it leaves out comes
+-- from the plugin's own options, and those may change at any time. So the moving
+-- values live there, and only windows follow them: panels name their own below,
+-- because text on moving glass is hard to read.
+local moving = liquid.move == "touch" or liquid.move == "drift"
+hg.config(base)
+
+-- One timer at a time, also across reloads.
+if BLACKWALL_GLASS_TIMER then pcall(function() BLACKWALL_GLASS_TIMER:set_enabled(false) end) end
+BLACKWALL_GLASS_TIMER = nil
+
+if moving then
+    local STEP = 33
+    local pace = math.max(0.5, math.min(2, tonumber(liquid.speed) or 1))
+    local swing = 0.10 + 0.25 * more
+    local wave, clock = nil, 0          -- seconds since the last touch; seconds of drifting
+    local function clamp(x) return math.max(0, math.min(1, x)) end
+    -- With calm effects (on battery) the light stands still: laptop.lua says so.
+    local function still() return BLACKWALL_CALM == true end
+    local ticks = 0
+    local function draw()
+        local fade = wave and math.exp(-3.2 * wave) or 0        -- 1 at the touch, 0 at rest
+        local ripple = wave and fade * math.sin(wave * 13) or 0
+        local lean = liquid.move == "drift" and not still() and clock * 9 or 0
+        hg.config({
+            refraction_strength = clamp(base.refraction_strength * (1 - swing * (fade - ripple))),
+            lens_distortion = clamp(base.lens_distortion + 0.6 * swing * ripple),
+            refraction_flow = clamp(base.refraction_flow + swing * math.abs(ripple)),
+            specular_angle = (base.specular_angle + lean + 40 * ripple) % 360,
+            bevel_angle = (base.bevel_angle + lean + 40 * ripple) % 360,
+        })
+    end
+    BLACKWALL_GLASS_TIMER = hl.timer(function()
+        ticks = ticks + 1
+        if wave then
+            wave = wave + STEP / 1000 * pace
+            if wave > 1.6 then wave = nil end
+            draw()
+        elseif liquid.move == "drift" and not still() and ticks % 3 == 0 then
+            clock = clock + 3 * STEP / 1000 * pace
+            draw()
+        elseif liquid.move == "touch" then
+            BLACKWALL_GLASS_TIMER:set_enabled(false)        -- asleep until the next touch
+        end
+    end, { timeout = STEP, type = "repeat" })
+    local function touch()
+        if not BLACKWALL_GLASS_TIMER then return end
+        wave = 0
+        BLACKWALL_GLASS_TIMER:set_enabled(true)
+    end
+    for _, what in ipairs({ "window.open", "window.active", "window.fullscreen", "workspace.active" }) do hl.on(what, touch) end
 end
 
 -- Panels hold text read at a glance - the launcher, notifications, the

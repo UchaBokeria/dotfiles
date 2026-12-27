@@ -15,18 +15,18 @@
   :run-while {is_control_center_open || is_audio_open}
   `~/.config/.dotfiles/blackwall/scripts/blackwall-media status`)
 
-(defwidget cc_line [icon name about on ?toggle open ?tip]
-  (box :class "cc-line" :orientation "h" :space-evenly false :spacing 10
+(defwidget cc_line [icon name about on ?toggle open ?tip ?more]
+  (eventbox :onrightclick {more ?: ""} (box :class "cc-line" :orientation "h" :space-evenly false :spacing 10
     (eventbox :cursor "hand2" :valign "center"
       (button :class "cc-round ${on ? "on" : ""}" :onclick {toggle ?: open} :tooltip {tip ?: ""} icon))
     (eventbox :cursor "hand2" :hexpand true
       (button :class "cc-words" :onclick open
         (box :orientation "v" :space-evenly false :valign "center"
           (label :class "cc-name" :xalign 0 :text name)
-          (label :class "cc-about" :xalign 0 :limit-width 17 :text about))))))
+          (label :class "cc-about" :xalign 0 :limit-width 17 :text about)))))))
 
-(defwidget cc_switch [icon name about on onclick ?tip]
-  (eventbox :cursor "hand2" :hexpand true
+(defwidget cc_switch [icon name about on onclick ?tip ?more]
+  (eventbox :cursor "hand2" :hexpand true :onrightclick {more ?: ""}
     (button :class "cc-card cc-switch ${on ? "on" : ""}" :onclick onclick :tooltip {tip ?: ""}
       (box :orientation "h" :space-evenly false :spacing 11
         (label :class "cc-sign" :text icon)
@@ -42,32 +42,40 @@
                :about {cc_net.wifi.on ? (cc_net.wifi.ssid != "" ? cc_net.wifi.ssid : "Not connected") : "Off"}
                :on {cc_net.wifi.on || cc_net.eth.on}
                :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-net wifi-toggle &"
+               :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings net:Wi-Fi &"
                :open "~/.config/eww/scripts/toggle network wifi &")
       (cc_line :icon {cc_net.bt.on ? "󰂯" : "󰂲"} :name "Bluetooth"
                :about {cc_net.bt.on ? (cc_net.bt.connected != "" ? cc_net.bt.connected : "On") : "Off"}
                :on {cc_net.bt.on}
                :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-net bt-toggle &"
+               :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings net:Bluetooth &"
                :open "~/.config/eww/scripts/toggle network bt &")
       (cc_line :icon {cc_net.vpn.on ? "󰦝" : "󰦞"} :name "VPN"
                :about {cc_net.vpn.on ? cc_net.vpn.name : "Off"}
                :on {cc_net.vpn.on}
+               :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings net:Tailscale &"
                :open "~/.config/eww/scripts/toggle network vpn &")
       (cc_line :icon "󰒊" :name "Receive files"
                :about {share.localsend.on ? "Visible nearby" : "Hidden"}
                :on {share.localsend.on}
+               :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings start:Between &"
                :tip "LocalSend: let devices nearby send files here"
                :toggle "~/.config/.dotfiles/blackwall/scripts/blackwall-share receive toggle &"
                :open "~/.config/.dotfiles/blackwall/scripts/blackwall-share send &"))
     (box :orientation "v" :space-evenly true :spacing 12
       (cc_switch :icon {notif_dnd == "true" ? "󰂛" : "󰂚"} :name "Do not disturb"
                  :about {notif_dnd == "true" ? "Silent" : "Off"} :on {notif_dnd == "true"}
-                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet dnd toggle &")
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-quiet dnd toggle &"
+                 :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings notify &")
       (cc_switch :icon "󰖔" :name "Night light" :about {nightmode ? "Warm colours" : "Off"} :on nightmode
-                 :onclick "~/.config/eww/scripts/nightmode &")
+                 :tip "Right click: how warm, and when"
+                 :onclick "~/.config/eww/scripts/nightmode &"
+                 :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings look:Evening &")
       (cc_switch :icon {power.windows == "scroll" ? "󰕭" : "󰖲"} :name "Windows"
                  :about {power.windows == "scroll" ? "Side by side" : "Free"} :on {power.windows == "scroll"}
                  :tip "How windows are placed: in a row that scrolls, or each one free. SUPER+Y"
-                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power windows toggle &"))))
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power windows toggle &"
+                 :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings windows &"))))
 
 ;; Only there while something plays. The cover is a background, which GTK draws
 ;; from the full picture; an (image) is scaled first and gets soft on this screen.

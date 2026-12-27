@@ -1,0 +1,92 @@
+"""The SSH tab: ~/.ssh/config keeps everything it had, and nothing gets in that runs a program."""
+import subprocess
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+CONFIG = """# mine
+Match originalhost lap exec "true"
+  HostName 192.168.1.5
+
+# the laptop
+Host lap
+  HostName lap.example
+  ForwardAgent yes
+
+Host old other
+  # Title: Old one
+  HostName 1.2.3.4
+  User root
+
+# for all
+Host *
+  ServerAliveInterval 20
+"""
+
+
+def load(name: str):
+    loader = SourceFileLoader(name.replace("-", "_"), str(SCRIPTS / name))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def ssh(tmp_path, monkeypatch):
+    module = load("blackwall-ssh")
+    monkeypatch.setattr(module, "CONFIG", tmp_path / "config")
+    module.CONFIG.write_text(CONFIG)
+    monkeypatch.setattr(module, "forget", lambda account: None)
+    return module
+
+
+def test_read(ssh):
+    assert [(s["alias"], s["title"], s["host"], s["user"]) for s in ssh.servers()] == [
+        ("lap", "", "lap.example", ""), ("old", "Old one", "1.2.3.4", "root")]
+
+
+def test_add_goes_above_the_lines_for_all(ssh):
+    assert ssh.save({"alias": "new", "host": "h.example", "port": "2222"}) == ""
+    text = ssh.CONFIG.read_text()
+    assert text.index("Host new") < text.index("# for all") < text.index("Host *")
+    said = subprocess.run(["ssh", "-F", str(ssh.CONFIG), "-G", "new"], capture_output=True, text=True).stdout
+    assert "hostname h.example\n" in said and "port 2222\n" in said and "serveraliveinterval 20\n" in said
+
+
+def test_change_keeps_what_it_does_not_know(ssh):
+    one = ssh.find("lap") | {"alias": "laptop", "title": "Laptop", "user": "me"}
+    assert ssh.save(one, "lap") == ""
+    text = ssh.CONFIG.read_text()
+    assert "ForwardAgent yes" in text and "Match originalhost laptop exec" in text and "# the laptop\nHost laptop\n" in text
+    assert ssh.find("laptop")["user"] == "me"
+    assert ssh.save(ssh.find("old") | {"user": ""}, "old") == ""
+    assert "Host old other" in ssh.CONFIG.read_text() and "User root" not in ssh.CONFIG.read_text()
+
+
+def test_delete(ssh):
+    assert ssh.delete("old") == ""
+    assert ssh.CONFIG.read_text() == CONFIG.replace("Host old other\n  # Title: Old one\n  HostName 1.2.3.4\n  User root\n\n", "")
+    assert ssh.delete("old")
+
+
+@pytest.mark.parametrize("bad", [
+    {"alias": "-oProxyCommand=x"}, {"alias": "a b"}, {"alias": "*"}, {"alias": "lap"}, {"host": "h\n  ProxyCommand touch /tmp/x"},
+    {"host": "-x"}, {"user": "a b"}, {"port": "70000"}, {"through": "$(x)"}, {"title": "x\nHost evil"}, {"key": "/nowhere"}])
+def test_refused(ssh, bad):
+    assert ssh.save({"alias": "new", "host": "h.example"} | bad)
+    assert ssh.CONFIG.read_text() == CONFIG
+
+
+@pytest.mark.parametrize("text, kind, about", [
+    ("me@h.example's password: ", "password", "me@h.example"),
+    ("(me@h.example) Password: ", "password", "me@h.example"),
+    ("(me@h.example) Verification code: ", "other", ""),
+    ("Enter passphrase for key '/home/me/.ssh/id': ", "passphrase", "/home/me/.ssh/id"),
+    ("The authenticity of host 'h.example (1.2.3.4)' can't be established.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
+     "trust", "h.example"),
+])
+def test_what_ssh_asks(text, kind, about):
+    assert load("blackwall-ssh-ask").meaning(text) == (kind, about)

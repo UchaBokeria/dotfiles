@@ -5,15 +5,15 @@
 ;; Every onclick ends in `&`: blackwall-power pushes the new state back with
 ;; `eww update`, and eww deadlocks on an update from a handler it is waiting for.
 
-(defwidget power_choice [value label current command]
-  (eventbox :cursor "hand2" :hexpand true
+(defwidget power_choice [value label current command ?tip]
+  (eventbox :cursor "hand2" :hexpand true :tooltip {tip ?: ""}
     (button :class "choice ${value == current ? "on" : ""}"
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
       label)))
 
 ;; The one that matters most, so it is the size of a button, not of a word.
-(defwidget power_mode [value icon label about]
-  (eventbox :cursor "hand2" :hexpand true
+(defwidget power_mode [value icon label about tip]
+  (eventbox :cursor "hand2" :hexpand true :tooltip tip :onrightclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings perf &"
     (button :class "mode ${value == power.mode ? "on" : ""}"
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power mode ${value} &"
       (box :orientation "v" :space-evenly false :spacing 3
@@ -63,24 +63,27 @@
 
     (box :class "cc-card" :orientation "v" :space-evenly false :spacing 8
       (box :orientation "h" :space-evenly true :spacing 8
-        (power_mode :value "quiet"    :icon "󰌪" :label "Silent"   :about "Long battery")
-        (power_mode :value "balanced" :icon "󰾅" :label "Balanced" :about "Every day")
-        (power_mode :value "turbo"    :icon "󰓅" :label "Turbo"    :about "Fast, loud")))
+        (power_mode :value "quiet"    :icon "󰌪" :label "Silent"   :about "Long battery"
+          :tip "The processor stays slow and cool, the fans mostly off. For reading, writing and video on battery")
+        (power_mode :value "balanced" :icon "󰾅" :label "Balanced" :about "Every day"
+          :tip "Full speed for short work, less heat and noise for long work. For most days")
+        (power_mode :value "turbo"    :icon "󰓅" :label "Turbo"    :about "Fast, loud"
+          :tip "The processor and the RTX may use all their power. For building, AI and games on the charger")))
 
     (box :class "cc-card" :orientation "v" :space-evenly false :spacing 12
       (power_row :label "Refresh rate" :tip "Auto: 120 on the charger"
-        (power_choice :value "auto" :label "Auto"   :current {power.refresh} :command "refresh")
-        (power_choice :value "60"   :label "60 Hz"  :current {power.refresh} :command "refresh")
-        (power_choice :value "120"  :label "120 Hz" :current {power.refresh} :command "refresh"))
+        (power_choice :value "auto" :label "Auto"   :current {power.refresh} :command "refresh" :tip "120 on the charger, 60 on battery")
+        (power_choice :value "60"   :label "60 Hz"  :current {power.refresh} :command "refresh" :tip "Always 60: the battery lasts longer")
+        (power_choice :value "120"  :label "120 Hz" :current {power.refresh} :command "refresh" :tip "Always 120: smoother, uses more battery"))
       (power_row :label "Effects" :tip "Auto: calm on battery"
-        (power_choice :value "auto" :label "Auto" :current {power.effects} :command "effects")
-        (power_choice :value "rich" :label "Rich" :current {power.effects} :command "effects")
-        (power_choice :value "calm" :label "Calm" :current {power.effects} :command "effects"))
+        (power_choice :value "auto" :label "Auto" :current {power.effects} :command "effects" :tip "Rich on the charger, calm on battery")
+        (power_choice :value "rich" :label "Rich" :current {power.effects} :command "effects" :tip "Liquid glass, springs and bending windows, also on battery")
+        (power_choice :value "calm" :label "Calm" :current {power.effects} :command "effects" :tip "Simple blur and short movements, always"))
       (power_row :label "Charge to ${power.battery.limit}%" :tip "80% or less keeps the battery healthy"
-        (power_choice :value "-5"   :label "−5"        :current "" :command "charge")
-        (power_choice :value "80"   :label "80%"       :current {power.battery.limit} :command "charge")
-        (power_choice :value "+5"   :label "+5"        :current "" :command "charge")
-        (power_choice :value "full" :label "100% once" :current "" :command "charge")))
+        (power_choice :value "-5"   :label "−5"        :current "" :command "charge" :tip "Stop charging 5% earlier")
+        (power_choice :value "80"   :label "80%"       :current {power.battery.limit} :command "charge" :tip "Best for a laptop that is mostly plugged in")
+        (power_choice :value "+5"   :label "+5"        :current "" :command "charge" :tip "Stop charging 5% later")
+        (power_choice :value "full" :label "100% once" :current "" :command "charge" :tip "Fill it completely this one time, then the limit is back")))
 
     ;; The whole card is a button to the full list.
     (eventbox :cursor "hand2"
@@ -114,7 +117,7 @@
             (label :class "cc-about" :valign "center" :text {one.rate})))))
 
     (box :class "cc-card" :orientation "h" :space-evenly true :spacing 6
-      (shortcut :icon "󰅶" :label "Keep awake" :tip "No black screen or sleep, even with the lid closed. It dims after 15 minutes and still locks"
+      (shortcut :icon "󰅶" :label "Keep awake" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings power:When &" :tip "No black screen or sleep, even with the lid closed. It dims after 15 minutes and still locks"
                 :active {power.awake}
                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power awake toggle &")
       (box :visible {power.ai.running}

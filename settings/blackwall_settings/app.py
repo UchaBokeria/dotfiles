@@ -53,6 +53,8 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
 .group {{ font-size: {t.size(12)}; font-weight: 600; color: {t.muted.css}; margin: 16px 4px 7px 4px; }}
 .card {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: {t.r_lg};
          box-shadow: inset 0 0 0 1px {t.edge.css}; }}
+.card {{ transition: box-shadow 420ms; }}
+.card.here {{ box-shadow: inset 0 0 0 2px {t.accent.css}; }}
 .row {{ padding: 11px 16px; min-height: 32px; }}
 switch:disabled, scale:disabled, .pills:disabled, dropdown:disabled {{ opacity: 0.35; }}
 .row + .row {{ box-shadow: inset 0 1px 0 {t.edge.css}; }}
@@ -158,7 +160,32 @@ class Window(Gtk.ApplicationWindow):
             self.connect("notify::is-active", lambda *_: self.is_active() and self.facts and self.ask_again())
         if getattr(book, "ENTER", False):
             self.search.connect("activate", lambda *_: self.first())
-        self.open(first if first in self.tabs else self.pages[0].key)
+        self.goal = ""                      # a card to show, from PAGE:CARD
+        self.go_to(first)
+
+    def go_to(self, place: str) -> None:
+        """PAGE, or PAGE:CARD with the title of a card on it."""
+        page, _, self.goal = place.partition(":")
+        self.search.set_text("")
+        self.open(page if page in self.tabs else self.pages[0].key)
+        # A slow answer may draw the page again; after this it is the owner's.
+        GLib.timeout_add(2500, lambda: setattr(self, "goal", "") and False)
+
+    def reveal(self, scroll, heads: dict) -> None:
+        """Scroll to the card that was asked for and light it up for a moment."""
+        found = next((w for name, w in heads.items() if name.lower().startswith(self.goal.lower())), None) if self.goal else None
+        if not found:
+            return
+        head, card = found
+
+        def move() -> bool:
+            ok, box = head.compute_bounds(scroll.get_child().get_child() if isinstance(scroll.get_child(), Gtk.Viewport) else scroll.get_child())
+            if ok:
+                scroll.get_vadjustment().set_value(max(0, box.get_y() - 24))
+            card.add_css_class("here")
+            GLib.timeout_add(1600, lambda: card.remove_css_class("here") and False)
+            return False
+        GLib.timeout_add(60, move)
 
     def first(self) -> None:
         """Press the first button of what the search found."""
@@ -265,14 +292,18 @@ class Window(Gtk.ApplicationWindow):
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["page"])
         page.append(label(title, "title"))
         self.loading = True
+        heads = {}
         for name, rows in groups:
-            if name:
-                page.append(label(name, "group"))
+            head = label(name, "group") if name else None
+            if head:
+                page.append(head)
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
             for row in rows:
                 for line in self.items(row) if row.kind == "items" else [self.row(row)]:
                     card.append(line)
             page.append(card)
+            if head:
+                heads[name] = head, card
         self.loading = False
         scroll = Gtk.ScrolledWindow(child=page, hscrollbar_policy=Gtk.PolicyType.NEVER)
         glide(scroll)
@@ -289,7 +320,9 @@ class Window(Gtk.ApplicationWindow):
                 self.field.set_text(field.get_text())
             self.field.grab_focus()
             self.field.set_position(-1)
-        if at:
+        if self.goal and key != "search":
+            self.reveal(scroll, heads)
+        elif at:
             GLib.idle_add(lambda: scroll.get_vadjustment().set_value(at) and False)
         if old:
             GLib.timeout_add(220, lambda: self.stack.remove(old) and False)
@@ -709,8 +742,8 @@ def main(book=P, name: str = APP, about: str = "") -> int:
         first = (line.get_arguments() + ["", ""])[1]
         if windows := app.get_windows():
             window = windows[-1]
-            if first in window.tabs:
-                window.open(first)
+            if first.partition(":")[0] in window.tabs:
+                window.go_to(first)
             # Shown again, it comes to the workspace in view. Presenting alone
             # left it where it was, and the click seemed to do nothing.
             if not window.is_active():

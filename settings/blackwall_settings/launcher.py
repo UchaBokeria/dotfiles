@@ -39,7 +39,8 @@ from blackwall_theme.live import follow  # noqa: E402
 from .kit import EASE, glide, glyph, menu_css, on_click, pick  # noqa: E402
 from .shelf import Shelf, SORTS, hue_of, kind_of  # noqa: E402
 
-sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+sys.path.append(str(SCRIPTS))
 from blackwall_glyphs import OWN as PICTURES, picture_for  # noqa: E402
 
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
@@ -48,7 +49,7 @@ STATE = Path(os.environ.get("BW_SETTINGS_DIR") or Path.home() / ".local/state/bl
 COUNTS = STATE / "launched.json"
 THUMBS = Path.home() / ".cache/blackwall/thumbs"
 OWN = {"blackwall-settings.desktop": 40, "blackwall-system.desktop": 30, "blackwall-reminders.desktop": 25}
-TABS = [("apps", "󰀻", "Apps"), ("files", "󰉋", "Files"), ("windows", "󰖯", "Windows")]
+TABS = [("apps", "󰀻", "Apps"), ("files", "󰉋", "Files"), ("ssh", "󰒋", "SSH"), ("windows", "󰖯", "Windows")]
 LAYOUTS = {     # columns, icon size, width, height
     "grid": (7, 76, 0, 0), "list": (1, 30, 700, 560), "compact": (1, 24, 560, 440),
     "wall": (3, 0, 1240, 820), "shots": (3, 0, 1240, 780), "power": (6, 64, 0, 0),
@@ -263,12 +264,19 @@ def picture_of(path: Path):
     return Gio.content_type_get_icon(kind)
 
 
+def up(folder: Path, menu) -> list[Item]:
+    """The first row in every folder: one level up."""
+    if folder == folder.parent:
+        return []
+    return [Item("../", str(folder.parent).replace(str(Path.home()), "~", 1), Gio.ThemedIcon.new("go-up"), lambda: menu.enter(folder.parent), key="..")]
+
+
 def files(folder: Path, menu) -> list[Item]:
     try:
         found = sorted(os.scandir(folder), key=lambda e: (not os.path.isdir(e.path), e.name.startswith("."), e.name.lower()))
     except OSError:
-        return []
-    out = []
+        found = []
+    out = up(folder, menu)
     for entry in found:
         path = Path(entry.path)
         try:
@@ -282,25 +290,96 @@ def files(folder: Path, menu) -> list[Item]:
     return out
 
 
-def deeper(folder: Path, text: str, menu) -> list[Item]:
-    """Files further down whose name holds the text."""
-    tool = shutil.which("fd")
-    if not tool:
-        return []
+# ---- every file --------------------------------------------------------------
+INDEX = RUN / "files.idx"
+#: folders full of files nobody looks for by name: caches, packages, builds
+SKIP = ("node_modules", ".git", ".cache", "Cache", "Code Cache", "Trash", "__pycache__", ".venv", "venv", "site-packages", ".npm", ".rustup",
+        ".gradle", ".bun", ".snapshots", "go/pkg", ".cargo/registry", "Unity/Hub", "Android/Sdk", ".arduino15", ".platformio", ".var/app",
+        ".codex/.tmp", ".local/share/nvm", ".local/share/pnpm", "target/debug", "target/release", "dist-packages", ".next", ".turbo", ".steam",
+        "drive_c", "objects/pack")
+INDEXING = threading.Lock()
+
+
+def index_files() -> None:
+    """The names of all files, for searching everywhere. Made again when older than
+    three minutes, at the lowest priority, while the old list still answers."""
+    if changed_at(str(INDEX)) > time.time() - 180 or not INDEXING.acquire(blocking=False):
+        return
     try:
-        said = subprocess.run([tool, "--fixed-strings", "--ignore-case", "--max-results", "60", "--min-depth", "2", "--", text, str(folder)],
-                              capture_output=True, text=True, timeout=4).stdout
+        RUN.mkdir(parents=True, exist_ok=True)
+        fresh = INDEX.with_suffix(".new")
+        skip = [part for name in SKIP for part in ("--exclude", name)]
+        with open(fresh, "w") as f:
+            subprocess.run(["nice", "-n", "19", "fd", "--hidden", "--no-ignore", "--threads", "4", *skip, ".", str(Path.home()), "/etc", "/opt"],
+                           stdout=f, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=60)
+        if fresh.stat().st_size:
+            fresh.replace(INDEX)
     except (OSError, subprocess.TimeoutExpired):
-        return []
-    out = []
-    for line in said.splitlines():
+        pass
+    finally:
+        INDEXING.release()
+
+
+def found_files(lines: list[str], base: Path, menu) -> list[Item]:
+    out, home = [], str(Path.home())
+    for line in lines:
         path = Path(line)
-        place = str(path.parent.relative_to(folder))
-        if path.is_dir():
+        place = str(path.parent.relative_to(base)) if base != Path("/") else str(path.parent).replace(home, "~", 1)
+        if line.endswith("/") or path.is_dir():
             out.append(Item(path.name, place, Gio.ThemedIcon.new("folder"), lambda p=path: menu.enter(p)))
-        else:
+        elif path.exists():
             out.append(Item(path.name, place, picture_of(path), lambda p=path: open_path(p)))
     return out
+
+
+def everywhere(text: str, menu) -> list[Item]:
+    """fzf over every file: parts of names and folders in any order, best first."""
+    index_files_soon()
+    for _ in range(100):                # the very first time the list is still being made
+        if INDEX.exists() or menu.answered:
+            break
+        time.sleep(0.1)
+    try:
+        with open(INDEX) as names:
+            ask = subprocess.Popen(["fzf", "--scheme=path", "--filter", text.replace("~", str(Path.home()))], stdin=names,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                   env={k: v for k, v in os.environ.items() if not k.startswith("FZF_")})
+            lines = [line.rstrip("\n") for _, line in zip(range(80), ask.stdout)]
+            ask.stdout.close()
+            ask.kill()
+            ask.wait()
+    except OSError:
+        return []
+    # Among equals, one's own files before the system's and before what programs keep.
+    home = str(Path.home())
+    far = (f"{home}/.local/state/", f"{home}/.local/share/")
+    order = sorted(range(len(lines)), key=lambda n: n + (10 if not lines[n].startswith(home) or lines[n].startswith(far) else 0))
+    return found_files([lines[n] for n in order], Path("/"), menu)
+
+
+def index_files_soon() -> None:
+    threading.Thread(target=index_files, daemon=True).start()
+
+
+def servers(menu) -> list[Item]:
+    """The servers of ~/.ssh/config. One that is only an address has no name to choose it by."""
+    try:
+        found = json.loads(subprocess.run([str(SCRIPTS / "blackwall-ssh"), "list"], capture_output=True, text=True, timeout=5).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+    out = []
+    for one in found:
+        if one["alias"] == one["host"] and not one["title"]:
+            continue
+        where = (one["user"] + "@" if one["user"] else "") + one["host"] + (":" + one["port"] if one["port"] else "")
+        out.append(Item(one["title"] or one["alias"], "  ·  ".join(([one["alias"]] if one["title"] else []) + [where]),
+                        str(PICTURES / "blackwall-server.svg"), lambda a=one["alias"]: ssh_do("connect", a), key=one["alias"]))
+    return sorted(out, key=lambda i: i.name.lower())
+
+
+def ssh_do(*what: str) -> None:
+    subprocess.Popen([str(SCRIPTS / "blackwall-ssh"), *what], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def windows() -> list[Item]:
@@ -381,7 +460,7 @@ class Menu(Gtk.Window):
         self.answered = False
         self.dmenu = asked.get("dmenu", False)
         self.layout = asked.get("layout") if asked.get("layout") in LAYOUTS else "list"
-        self.tab = {"drun": "apps", "filebrowser": "files", "window": "windows"}.get(asked.get("show", ""), "apps")
+        self.tab = {"drun": "apps", "filebrowser": "files", "window": "windows", "ssh": "ssh"}.get(asked.get("show", ""), "apps")
         self.folder = Path(os.path.expanduser(asked.get("folder") or "~"))
         self.columns, self.art, width, height = LAYOUTS[self.layout]
         self.born = time.monotonic()
@@ -394,6 +473,7 @@ class Menu(Gtk.Window):
         self.later = 0
         self.more: list[Row] = []           # rows not given to GTK yet
         self.pop: Gtk.Popover | None = None
+        self.near = False                   # files: search only the folder in view
         self.shelf = Shelf("wall") if self.layout == "wall" else None if self.dmenu or self.layout == "power" else Shelf("apps")
 
         Layer.init_for_window(self)
@@ -509,20 +589,34 @@ class Menu(Gtk.Window):
     def show_tools(self) -> None:
         while child := self.tools.get_first_child():
             self.tools.remove(child)
-        if not self.shelf or (not self.dmenu and self.tab != "apps"):
-            return
 
         def tool(sign: str, tip: str, act, on: bool = False) -> Gtk.Button:
             button = Gtk.Button(child=glyph(sign), css_classes=["tool"] + (["on"] if on else []), can_focus=False, tooltip_text=tip)
             button.connect("clicked", lambda b: act(b))
             self.tools.append(button)
             return button
+        if not self.dmenu and self.tab == "files":
+            tool("󰉖" if self.near else "󰍉", "Searching only this folder. Click to search everywhere (Ctrl+G)" if self.near
+                 else "Searching everywhere. Click to search only this folder (Ctrl+G)", lambda _b: self.scope(), self.near)
+        if not self.dmenu and self.tab == "ssh":
+            tool("󰐕", "Add a server (Ctrl+N)", lambda _b: self.server_form())
+        if not self.shelf or (not self.dmenu and self.tab != "apps"):
+            return
         shelf = self.shelf
         tool("󰒺", "Order", self.orders)
         tool("󰕰", "In groups", lambda _b: self.change(group=not shelf.group), shelf.group)
         many = sum(shelf.is_hidden(i.key) for i in self.items)
         if many:
             tool("󰈈" if shelf.all_hidden else "󰈉", f"{many} hidden", lambda _b: self.change(hidden=not shelf.all_hidden), shelf.all_hidden)
+
+    def scope(self) -> None:
+        self.near = not self.near
+        self.show_tools()
+        self.narrow()
+
+    def server_form(self, alias: str = "") -> None:
+        ssh_do("form", *([alias] if alias else []))
+        self.answer(1)
 
     def change(self, group: bool | None = None, hidden: bool | None = None) -> None:
         if group is not None:
@@ -588,6 +682,15 @@ class Menu(Gtk.Window):
     def about(self, tile: Gtk.Widget, x: float, y: float) -> None:
         """Right click: what can be done with this one."""
         item, shelf = tile.item, self.shelf
+        if item and self.tab == "ssh" and not self.dmenu:
+            self.choose(tile.index)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            box.set_size_request(210, -1)
+            box.append(pick("󰒋", "Connect", lambda: self.take(item)))
+            box.append(pick("󰏫", "Change or delete", lambda: self.server_form(item.key)))
+            box.append(pick("󰆏", "Copy the command", lambda: (self.get_clipboard().set(f"ssh {item.key}"), self.shut_popup())))
+            self.popup(tile, box, x, y)
+            return
         if not item or not item.key or not shelf or (not self.dmenu and self.tab != "apps"):
             return
         self.choose(tile.index)
@@ -648,6 +751,9 @@ class Menu(Gtk.Window):
         elif self.tab == "files":
             self.items = files(self.folder, self)
             self.trail()
+            index_files_soon()
+        elif self.tab == "ssh":
+            self.items = servers(self)
         else:
             self.items = windows() if self.tab == "windows" else apps()
         self.path.set_visible(not self.dmenu and self.tab == "files")
@@ -674,6 +780,10 @@ class Menu(Gtk.Window):
         text = self.find.get_text().strip().lower()
         asked = text.split()
         shelf = self.shelf if self.dmenu or self.tab == "apps" else None
+        self.nothing.set_label("No servers yet. Ctrl+N adds one" if self.tab == "ssh" and not self.dmenu and not self.items else "Nothing found")
+        if self.tab == "files" and not self.dmenu:
+            self.narrow_files(text, asked)
+            return
         if not asked:
             self.show_items(shelf.sections(self.items) if shelf else [("", self.items)])
             self.round += 1
@@ -689,13 +799,25 @@ class Menu(Gtk.Window):
                 shown = [Item(command, "Run this command", Gio.ThemedIcon.new("utilities-terminal"), lambda: launch(command))]
         self.show_items([("", shown)])
         self.round += 1
-        if self.tab == "files" and not self.dmenu and len(text) >= 3:
-            this = self.round
+    def narrow_files(self, text: str, asked: list[str]) -> None:
+        """`../` stays the first row; what is selected is the first real one."""
+        self.round += 1
+        this, first, rest = self.round, self.items[:1], self.items
+        if first and first[0].key == "..":
+            rest = self.items[1:]
+        else:
+            first = []
+        here = sorted((i for i in rest if fits(i, asked)), key=lambda i: closeness(i, text)) if asked else rest
+        self.show_items([("", first + here)], at=len(first))
+        if not asked or self.near:
+            return
 
-            def look():
-                more = deeper(self.folder, text, self)
-                GLib.idle_add(lambda: this == self.round and more and self.show_items([("", shown + more)], keep=True) and False)
-            threading.Thread(target=look, daemon=True).start()
+        def look() -> None:
+            if this == self.round:
+                more = everywhere(self.find.get_text().strip(), self)
+                GLib.idle_add(lambda: this == self.round and not self.answered and self.show_items([("", first + more)], at=len(first)) and False)
+        # Not one search per letter while somebody types.
+        GLib.timeout_add(90, lambda: this == self.round and threading.Thread(target=look, daemon=True).start() and False)
 
     def rest(self) -> bool:
         self.later = 0
@@ -704,7 +826,7 @@ class Menu(Gtk.Window):
         self.more = []
         return False
 
-    def show_items(self, sections: list[tuple[str, list[Item]]], keep: bool = False) -> None:
+    def show_items(self, sections: list[tuple[str, list[Item]]], keep: bool = False, at: int = 0) -> None:
         if self.later:
             GLib.source_remove(self.later)
             self.later = 0
@@ -723,7 +845,7 @@ class Menu(Gtk.Window):
         self.more = rows[now:]
         if self.more:
             self.later = GLib.timeout_add(260 if time.monotonic() - self.born < 0.5 else 30, self.rest)
-        self.choose(min(self.at, len(self.flat) - 1) if keep else 0)
+        self.choose(max(0, min(self.at if keep else at, len(self.flat) - 1)))
         if not keep:
             self.scroller.get_vadjustment().set_value(0)
         self.pages.set_visible_child_name("list" if self.flat else "none")
@@ -820,6 +942,10 @@ class Menu(Gtk.Window):
         self.find.set_text("")
         self.fill()
 
+    def turn_by(self, by: int) -> None:
+        names = [t[0] for t in TABS]
+        self.turn(names[(names.index(self.tab) + by) % len(names)])
+
     def enter(self, folder: Path) -> None:
         self.folder = folder
         self.find.set_text("")
@@ -865,7 +991,8 @@ class Menu(Gtk.Window):
         steps = {}
         if alt or control:
             lines_ |= {Gdk.KEY_j: 1, Gdk.KEY_k: -1}
-        if alt:
+        tabs = not self.dmenu and self.layout not in ("grid", "power")
+        if alt and not tabs:
             steps |= {Gdk.KEY_h: -1, Gdk.KEY_l: 1}
         # Left and right belong to the text once there is some.
         if row > 1 and not self.find.get_text():
@@ -877,17 +1004,22 @@ class Menu(Gtk.Window):
         elif key == Gdk.KEY_Menu or (key == Gdk.KEY_F10 and state & Gdk.ModifierType.SHIFT_MASK):
             if tile := self.tiles.get(self.at):
                 self.about(tile, tile.get_width() / 2, tile.get_height() / 2)
+        elif alt and tabs and key in (Gdk.KEY_h, Gdk.KEY_l):
+            self.turn_by(1 if key == Gdk.KEY_l else -1)
+        elif control and key == Gdk.KEY_g and tabs and self.tab == "files":
+            self.scope()
+        elif control and key == Gdk.KEY_n and tabs and self.tab == "ssh":
+            self.server_form()
         elif key in lines_:
             self.move(rows=lines_[key])
         elif key in steps:
             self.move(steps[key])
         elif key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
             back = key == Gdk.KEY_ISO_Left_Tab
-            if self.dmenu or self.layout in ("grid", "power"):
-                self.move(-1 if back else 1)
+            if tabs:
+                self.turn_by(-1 if back else 1)
             else:
-                names = [t[0] for t in TABS]
-                self.turn(names[(names.index(self.tab) + (-1 if back else 1)) % len(names)])
+                self.move(-1 if back else 1)
         elif key == Gdk.KEY_BackSpace and self.tab == "files" and not self.dmenu and not self.find.get_text():
             self.enter(self.folder.parent)
         else:
