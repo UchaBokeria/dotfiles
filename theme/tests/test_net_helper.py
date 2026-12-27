@@ -63,3 +63,9 @@ def test_names_and_no_keys_from_a_config(tmp_path, monkeypatch):
     ("1.2.3.4;reboot", ""), ("$(id)", "")])
 def test_only_addresses_reach_a_command(text, found):
     assert vpn.address(text) == found
+
+
+def test_a_note_inside_the_interface_names_no_machine(tmp_path, monkeypatch):
+    monkeypatch.setattr(helper, "CONFIGS", tmp_path)
+    (tmp_path / "hub.conf").write_text("[Interface]\n# why this rule\nPostUp = x\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = KEY=\n")
+    assert helper.read_config("hub") == ({"address": "10.0.0.2/32", "port": ""}, {"KEY=": ""})
