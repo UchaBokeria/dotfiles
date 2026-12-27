@@ -16,7 +16,15 @@ here="$(dirname "$(readlink -f "$0")")"
 run="${XDG_RUNTIME_DIR:-/tmp}/blackwall"
 mkdir -p "$run"
 exec 9>"$run/eww-toggle.lock"
-flock -n 9 || exit 0
+if ! flock -n 9; then
+    # Another click is being handled, unless an eww itself holds the lock: that one
+    # would hold it for ever.
+    held=""
+    for pid in $(pgrep -x eww); do
+        [[ "$(readlink /proc/"$pid"/fd/9 2>/dev/null)" == "$run/eww-toggle.lock" ]] && kill -9 "$pid" && held=1
+    done
+    [[ -n "$held" ]] && flock -w 2 9 || exit 0
+fi
 
 E() { timeout -k 1 3 eww "$@" 9>&-; }
 windows() {
