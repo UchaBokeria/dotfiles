@@ -22,9 +22,9 @@ stderr, EXIT=0 — parse output, not the exit code.
 
 Safety: opencode tools do NOT pass through ArchPilot's PreToolUse hook, and
 there is no --sandbox equivalent. NEVER pass --auto (the bypass-flag
-equivalent). Ask mode runs the read-only `plan` agent; action mode runs the
-default agent and relies on opencode's own permission config — see
-SAFETY.md note in modes.opencode_argv. Fail closed whatever is chosen.
+equivalent). Ask mode runs the `plan` agent with deny-by-default rules that
+ArchPilot supplies itself (modes.opencode_ask_env); action mode runs the
+`build` agent and relies on opencode's own permission config.
 
 Billing: opencode on Meta keys is METERED (MODEL_API_KEY* fish universals).
 That deliberately departs from the never-metered rule — nothing is stripped
@@ -70,7 +70,8 @@ class OpencodeEngine:
                  effort: str | None = None, session_id: str = "",
                  preamble: str = "", binary: str = "opencode",
                  extra_env: dict[str, str] | None = None,
-                 on_session: Callable[[str], None] | None = None):
+                 on_session: Callable[[str], None] | None = None,
+                 agent: str = ""):
         self._cwd = cwd
         self._mode = mode
         self._model = model
@@ -80,6 +81,7 @@ class OpencodeEngine:
         self._binary = binary
         self._extra_env = extra_env or {}
         self._on_session = on_session
+        self._agent = agent
         self._attached = False
         self._proc: asyncio.subprocess.Process | None = None
         self._stderr: deque[str] = deque(maxlen=STDERR_TAIL)
@@ -102,13 +104,16 @@ class OpencodeEngine:
         return modes.opencode_argv(
             mode=self._mode, cwd=self._cwd, model=self._model,
             effort=self._effort, session_id=self._session_id,
-            binary=self._binary)
+            binary=self._binary, agent=self._agent)
 
     def _env(self) -> dict[str, str]:
         # Billing decision: metered Meta keys are left in place deliberately.
         # Stripping them would break the engine; see module docstring.
         env = dict(os.environ)
         env.update(self._extra_env)
+        if self._mode == modes.ASK:
+            env.update(modes.opencode_ask_env(
+                self._agent, env.get("OPENCODE_CONFIG_CONTENT", "")))
         return env
 
     async def start(self) -> None:

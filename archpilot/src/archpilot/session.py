@@ -507,12 +507,14 @@ class SessionManager:
                  extra_env: dict[str, str] | None = None,
                  mcp_servers: tuple = (),
                  codex_binary: str = "codex",
-                 opencode_binary: str = "opencode"):
+                 opencode_binary: str = "opencode",
+                 opencode_agents: dict | None = None):
         self._settings = settings_files
         self._extra_env = extra_env or {}
         self._mcp_servers = mcp_servers
         self._codex_binary = codex_binary
         self._opencode_binary = opencode_binary
+        self._opencode_agents = opencode_agents or {}
         self.sessions: dict[str, Session] = {}
         #: Tab order, which dict insertion order alone would not survive a close.
         self.order: list[str] = []
@@ -652,6 +654,7 @@ class SessionManager:
                 effort=session.effort, session_id=session.opencode_session,
                 preamble=modes.system_prompt(rice.describe()),
                 binary=self._opencode_binary,
+                agent=self._opencode_agents.get(session.mode, ""),
                 extra_env=self._extra_env,
                 on_session=_adopted_opaque)
             await session.engine.start()

@@ -12,6 +12,8 @@ for the ones that bit (notably `--mcp-config '{}'` being invalid).
 
 from __future__ import annotations
 
+import json
+
 from pathlib import Path
 
 ASK = "ask"
@@ -197,12 +199,59 @@ def opencode_argv(
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}")
     argv = [binary, "run", "--format", "json"]
+    if mode == ASK:
+        # The read-only rules travel in the environment (opencode_ask_env),
+        # and only a private server reads this process's environment: the
+        # default background service would ignore them.
+        argv.append("--standalone")
     if session_id:
         argv += ["-s", session_id]
     if model and model != "default":
         argv += ["-m", model]
     argv += ["--agent", agent or OPENCODE_AGENT[mode]]
     return argv
+
+
+#: Everything off, then reading and searching back on. Last matching rule wins.
+OPENCODE_READ_ONLY = (
+    ("*", "*", "deny"),
+    ("read", "*", "allow"),
+    ("read", "*.env", "deny"),
+    ("read", "*.env.*", "deny"),
+    ("read", "*.env.example", "allow"),
+    ("external_directory", "*", "allow"),
+    ("glob", "*", "allow"),
+    ("grep", "*", "allow"),
+    ("webfetch", "*", "allow"),
+    ("websearch", "*", "allow"),
+)
+
+
+def opencode_ask_env(agent: str = "", inherited: str = "") -> dict[str, str]:
+    """Environment that makes the ask agent actually read-only.
+
+    The built-in `plan` agent is not: a global `"*": "allow"` permission in
+    the user's opencode config is appended after its `edit: deny`, so it wrote
+    files and ran commands (opencode 2.5). Inline config is applied after both
+    the global and the project files, so these rules have the last word.
+    """
+    try:
+        config = json.loads(inherited) if inherited.strip() else {}
+    except ValueError:
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    agents = config.get("agents")
+    agents = dict(agents) if isinstance(agents, dict) else {}
+    name = agent or OPENCODE_AGENT[ASK]
+    entry = agents.get(name)
+    entry = dict(entry) if isinstance(entry, dict) else {}
+    entry["permissions"] = [
+        {"action": action, "resource": resource, "effect": effect}
+        for action, resource, effect in OPENCODE_READ_ONLY]
+    agents[name] = entry
+    config["agents"] = agents
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps(config)}
 
 
 def codex_effort(effort: str, supported: tuple[str, ...] = ()) -> str:

@@ -86,7 +86,8 @@ class Daemon:
         self.manager = SessionManager(self.settings, shim.env_for(askpass),
                                        mcp_servers=self.cfg.mcp_servers,
                                        codex_binary=self.cfg.codex_binary,
-                                       opencode_binary=self.cfg.opencode_binary)
+                                       opencode_binary=self.cfg.opencode_binary,
+                                       opencode_agents=self.cfg.opencode_agents)
         # Re-attach to whatever conversations were open before the last
         # restart. U46: all tabs come back now, not just the current one.
         for restored in persist.load_all():
