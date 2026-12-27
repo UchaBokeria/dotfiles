@@ -514,7 +514,7 @@ def build(laptop: bool) -> list[Page]:
                     options=[("quiet", "Quiet"), ("balanced", "Balanced"), ("turbo", "Turbo")]),
                 Row("choice", "Local AI", get=power("ai", "policy"), set=tell("power", "ai"),
                     options=[("demand", "When needed"), ("keep", "Keep loaded")]),
-                Row("switch", "Keep awake", "No sleep while this is on",
+                Row("switch", "Keep awake", "No sleep or black screen while this is on; it still locks",
                     get=power("awake"), set=toggle("power", "awake", "toggle")),
             ]),
             ("Last 24 hours", [

@@ -232,6 +232,32 @@ def apply_screen() -> None:
         hyprctl("eval", line)
 
 
+def gather() -> None:
+    """Bring floating windows back onto a screen that has just become smaller."""
+    try:
+        clients = json.loads(run("hyprctl", "clients", "-j"))
+        screens = {m["id"]: m for m in json.loads(run("hyprctl", "monitors", "-j"))}
+    except ValueError:
+        return
+    for c in clients:
+        screen = screens.get(c["monitor"])
+        if not c["floating"] or c["fullscreen"] or screen is None:
+            continue
+        (left, top, right, bottom), gap = screen.get("reserved", [0, 0, 0, 0]), 12
+        x0, y0 = screen["x"] + left + gap, screen["y"] + top + gap
+        room_w = int(screen["width"] / screen["scale"]) - left - right - 2 * gap
+        room_h = int(screen["height"] / screen["scale"]) - top - bottom - 2 * gap
+        (x, y), (w, h) = c["at"], c["size"]
+        new_w, new_h = min(w, room_w), min(h, room_h)
+        new_x = max(x0, min(x, x0 + room_w - new_w))
+        new_y = max(y0, min(y, y0 + room_h - new_h))
+        who = f'window = "address:{c["address"]}"'
+        if (new_w, new_h) != (w, h):
+            hyprctl("dispatch", f"hl.dsp.window.resize({{ x = {new_w}, y = {new_h}, relative = false, {who} }})")
+        if (new_x, new_y) != (x, y) or (new_w, new_h) != (w, h):
+            hyprctl("dispatch", f"hl.dsp.window.move({{ x = {new_x}, y = {new_y}, relative = false, {who} }})")
+
+
 def windows() -> str:
     """How new windows are placed. The same rule as hypr/lua/hardware.lua."""
     chosen = re.fullmatch(r'return "(scroll|float)"', read(WINDOWS))
@@ -586,9 +612,10 @@ def idle(step: str) -> None:
     """One hypridle config for both power states; the difference is decided here."""
     on_battery = battery() is not None and not supply_online()
     saved, light = RUN / "brightness", RUN / "keyboard"
-    # Hypridle's timers know nothing of "keep awake". It means all of it: a
-    # screen that goes black looks the same as a laptop that fell asleep.
-    if settings()["awake"] and step in ("dim", "lock-battery", "lock-charger", "off-battery", "off-charger", "sleep"):
+    # Hypridle's timers know nothing of "keep awake". A screen that goes black
+    # looks the same as a laptop that fell asleep, so that stays off too. The
+    # lock does not: a laptop left alone locks, whatever keeps it running.
+    if settings()["awake"] and step in ("dim", "off-battery", "off-charger", "sleep"):
         return
     if step == "keyboard-off" and on_battery:
         if (now := keyboard()) not in ("", "0"):
@@ -807,6 +834,8 @@ def main(argv: list[str]) -> int:
         elif what == "scale" and arg and float(arg) in SCALES:
             save(scale=float(arg))
             apply_screen()
+            time.sleep(0.4)
+            gather()
         elif what == "charge" and arg in ("80", "100"):
             run("asusctl", "battery", *(["limit", "80"] if arg == "80" else ["oneshot"]))
         elif what == "awake" and arg == "toggle":

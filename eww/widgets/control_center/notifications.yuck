@@ -209,7 +209,9 @@
 
     ;; A scroll rather than an expand/collapse: the list has no natural length,
     ;; and a control centre that grows to 40 rows tall stops being a panel.
-    (scroll :height 300
+    ;; It takes what the other sections leave free, so the panel has no empty
+    ;; tail on a tall screen and still works on a short one.
+    (scroll :height {screen_height > 1030 ? round(screen_height * 0.9 - 700, 0) : 220}
             :vscroll true
             :hscroll false
             :visible {arraylength(notif_history) > 0}

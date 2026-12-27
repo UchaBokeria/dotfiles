@@ -48,7 +48,8 @@ if is_open "$now"; then
 else
     "$(dirname "$(readlink -f "$0")")/../../scripts/blackwall-panels" close 9>&-
     eww open "$name" >/dev/null
-    eww update "is_${name}_open=true"
+    high="$(hyprctl monitors -j 2>/dev/null | jq -r '[.[]|select(.id==0)][0] // .[0] | (if .transform % 2 == 1 then .width else .height end) / .scale | floor' 2>/dev/null)"
+    eww update "is_${name}_open=true" ${high:+"screen_height=$high"}
     # The calendar holds pushed state, so opening it has to refresh that state
     # or it shows whatever month was last paged to, with stale reminders.
     if [[ "$name" == calendar ]]; then

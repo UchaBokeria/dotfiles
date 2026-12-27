@@ -23,7 +23,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .emit import (code, gtk, hypr, hyprlua, plain, plaincolours, qt, rasi, scss,
+from .emit import (code, gtk, hypr, hyprlua, obsidian, plain, plaincolours, qt, rasi, scss,
                    spicetify, swaync, wa)
 from .explain import explain
 from .palette import HANDOFF, _from_mapping, load, load_backdrop
@@ -91,6 +91,8 @@ TARGETS: dict[str, tuple] = {
                "VS Code colours (merged into its settings)"),
     "cursor": (code.code, CONFIG / "Cursor" / "User" / "settings.json",
                "Cursor colours (merged into its settings)"),
+    "obsidian": (obsidian.css, CONFIG / "obsidian" / "blackwall.css",
+                 "Obsidian colours (copied into every vault as a snippet)"),
     # Spliced into an existing hand-written file rather than replacing it;
     # see `splice` below and the docstring on plain.tmux.
     "tmux": (plain.tmux, ROOT / "tmux" / "tmux.conf.local",
@@ -293,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as error:
             print(f"  {name}: {error}", file=sys.stderr)
             continue
+        if name == "obsidian" and not args.out:
+            obsidian.place(path)
         if name == "kvantum":
             note = qt.prepare(path, tokens)
             if note and not args.quiet:
