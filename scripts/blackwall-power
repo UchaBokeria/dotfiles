@@ -12,6 +12,7 @@
     blackwall-power awake|autologin|autopull toggle
     blackwall-power brightness [N]
     blackwall-power keyboard toggle
+    blackwall-power keyboard wallpaper|white   the light's colour; "colour" applies it again
     blackwall-power idle STEP          called by hypridle
     blackwall-power watch              the daemon behind all of the above
 
@@ -46,7 +47,7 @@ AUTOLOGIN = Path("/etc/sddm.conf.d/10-autologin.conf")
 REPO_WATCH = HOME / ".config/repo-watch/config.json"
 SUPPLIES = Path("/sys/class/power_supply")
 
-DEFAULTS = {"scale": 1.5, "refresh": "auto", "awake": False, "effects": "auto"}
+DEFAULTS = {"scale": 1.5, "refresh": "auto", "awake": False, "effects": "auto", "keys": "wallpaper"}
 SCALES = (1.25, 1.5, 2.0)
 MODES = {"quiet": "Quiet", "balanced": "Balanced", "turbo": "Performance"}
 PLATFORM = {"quiet": "quiet", "low-power": "quiet", "balanced": "balanced", "performance": "turbo"}
@@ -279,6 +280,52 @@ def keyboard(level: str | None = None) -> str:
     return now
 
 
+AURA = ("xyz.ljones.Asusd", "/xyz/ljones/aura", "xyz.ljones.Aura")
+
+
+def key_colour(accent) -> tuple[int, int, int]:
+    """The wallpaper's accent as light. A lamp has no dark or muted colours, so
+    only the hue counts; an accent that is nearly grey stays nearly white."""
+    import colorsys
+    hue, sat, _ = colorsys.rgb_to_hsv(accent.r / 255, accent.g / 255, accent.b / 255)
+    sat = sat if sat < 0.2 else min(1.0, 0.45 + sat * 0.75)
+    return tuple(round(v * 255) for v in colorsys.hsv_to_rgb(hue, sat, 1.0))
+
+
+def fade(start, end, steps: int) -> list[tuple[int, int, int]]:
+    """Eased in and out, through mixed light rather than through black."""
+    eased = [(i / steps) ** 2 * (3 - 2 * i / steps) for i in range(1, steps + 1)]
+    return [tuple(round((a ** 2 + (b ** 2 - a ** 2) * t) ** 0.5) for a, b in zip(start, end)) for t in eased]
+
+
+def keyboard_colour(choice: str | None = None) -> None:
+    """The wallpaper's colour or white, as one soft change. One step on battery
+    or with calm effects: then the change is not worth waking the bus for."""
+    if choice:
+        save(keys=choice)
+    service, root, iface = AURA
+    tree = run("busctl", "--system", "--list", "tree", service).split()
+    path = next((p for p in tree if p.startswith(root + "/")), "")
+    if not path:
+        return
+    end = (255, 255, 255)
+    if settings()["keys"] == "wallpaper":
+        sys.path.insert(0, str(BW / "theme"))
+        from blackwall_theme.color import Colour
+        found = re.search(r"\$accent:\s*(#\w{6})", read(BW / "eww/colors.scss"))
+        end = key_colour(Colour.parse(found[1])) if found else end
+    now = run("busctl", "--system", "get-property", service, path, iface, "LedModeData").split()
+    start = tuple(int(v) for v in now[3:6]) if len(now) > 8 else end
+    if start == end and now[1:2] == ["0"]:
+        return
+    lit = keyboard() not in ("", "0")
+    steps = 14 if lit and supply_online() and settings()["effects"] != "calm" else 1
+    for r, g, b in fade(start, end, steps):
+        run("busctl", "--system", "set-property", service, path, iface, "LedModeData",
+            "(uu(yyy)(yyy)ss)", "0", "0", *map(str, (r, g, b, 0, 0, 0)), "Med", "Right")
+        time.sleep(0.03 if steps > 1 else 0)
+
+
 # ---- the surfaces ---------------------------------------------------------
 
 def mode() -> str:
@@ -349,7 +396,7 @@ def status() -> dict:
     bat = battery_info()
     return {"laptop": bat["present"], "battery": bat, "mode": mode(), "rtx": rtx(), "ai": ai(),
             "scale": f"{float(conf['scale']):g}", "refresh": str(conf["refresh"]),
-            "effects": conf["effects"], "windows": windows(),
+            "effects": conf["effects"], "windows": windows(), "keys": conf["keys"],
             "awake": bool(conf["awake"]), "autologin": AUTOLOGIN.exists(),
             "autopull": bool(load_json(REPO_WATCH).get("auto_pull"))}
 
@@ -591,7 +638,10 @@ def main(argv: list[str]) -> int:
                 units = ["local-ai-keep.service"] + (["local-ai.service"] if arg == "stop" else [])
                 run("systemctl", "--user", "stop", *units, timeout=20)
         elif what == "keyboard":
-            keyboard("0" if keyboard() not in ("", "0") else "2")
+            if arg in ("wallpaper", "white", "colour"):
+                keyboard_colour(None if arg == "colour" else arg)
+            else:
+                keyboard("0" if keyboard() not in ("", "0") else "2")
         elif what == "autologin":
             toggle_autologin()
         elif what == "autopull":

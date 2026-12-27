@@ -118,3 +118,38 @@ def test_a_program_computing_on_the_card_stops_sleep(power, monkeypatch):
     monkeypatch.setattr(power, "holders", lambda nodes="": ["ollama"])
     power.idle("sleep")
     assert power.calls == []
+
+
+def test_key_colour_is_vivid_and_greys_stay_white(power):
+    from types import SimpleNamespace as C
+    r, g, b = power.key_colour(C(r=197, g=107, b=61))
+    assert r == 255 and r > g > b and b < 90
+    assert min(power.key_colour(C(r=150, g=152, b=155))) > 230
+
+
+def test_fade_ends_on_the_colour_and_never_goes_dark(power):
+    path = power.fade((255, 0, 0), (0, 0, 255), 14)
+    assert len(path) == 14 and path[-1] == (0, 0, 255)
+    assert min(sum(v * v for v in c) ** 0.5 for c in path) > 250
+
+
+def test_calm_or_battery_changes_once(power, monkeypatch):
+    calls = []
+
+    def run(*cmd, **_):
+        if "tree" in cmd:
+            return "/xyz\n/xyz/ljones/aura/19b6\n"
+        if "get-property" in cmd:
+            return "(uu(yyy)(yyy)ss) 0 0 166 0 0 0 0 0 \"Med\" \"Right\"\n"
+        calls.append(cmd)
+        return ""
+    monkeypatch.setattr(power, "run", run)
+    monkeypatch.setattr(power, "keyboard", lambda level=None: "2")
+    monkeypatch.setattr(power.time, "sleep", lambda s: None)
+    monkeypatch.setattr(power, "supply_online", lambda: False)
+    power.keyboard_colour("white")
+    assert len(calls) == 1 and calls[0][-8:-5] == ("255", "255", "255")
+    monkeypatch.setattr(power, "supply_online", lambda: True)
+    calls.clear()
+    power.keyboard_colour()
+    assert len(calls) == 14
