@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 
 os.environ.setdefault("GSK_RENDERER", "gl")     # Vulkan would wake a sleeping NVIDIA card
 
@@ -47,6 +48,7 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
 .card {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: {t.r_lg};
          box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .row {{ padding: 11px 16px; min-height: 32px; }}
+switch:disabled, scale:disabled, .pills:disabled, dropdown:disabled {{ opacity: 0.35; }}
 .row + .row {{ box-shadow: inset 0 1px 0 {t.edge.css}; }}
 .name {{ font-weight: 500; }}
 .hint {{ font-size: 11px; color: {t.muted.css}; }}
@@ -80,6 +82,13 @@ popover row:hover, popover row:selected {{ background: {t.accent_lo.css}; }}
 .field:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .reset {{ font-family: {t.font_icon}; background: transparent; border: none; box-shadow: none; color: {t.accent.css}; padding: 0;
           min-width: 26px; min-height: 26px; border-radius: 999px; }}
+.reset.quiet {{ color: {t.faint.css}; }}
+.keycap {{ background: {t.sunken_deep.css}; color: {t.fg.css}; border: none; border-radius: {t.r_sm}; padding: 3px 12px; min-height: 26px;
+           font-family: {t.font_mono}; font-size: 12px; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 -2px 0 {t.edge.css};
+           transition: background 200ms {move}; }}
+.keycap:hover {{ background: {t.hover.css}; }}
+.keycap.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
+.keycap.off {{ color: {t.faint.css}; }}
 .reset:hover {{ background: {t.accent_lo.css}; }}
 .toast {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: 999px; padding: 9px 20px; margin: 18px;
           box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
@@ -97,6 +106,7 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, app, first: str):
         super().__init__(application=app, title="Settings", default_width=1000, default_height=700, decorated=False)
         self.facts: dict = {}
+        self.tokens = tokens(palette())
         self.loading = False
         self.pages = P.build(laptop=bool(os.environ.get("BW_LAPTOP")) or any(os.path.exists(f"/sys/class/power_supply/BAT{n}") for n in (0, 1)))
         self.tabs: dict[str, Gtk.Button] = {}
@@ -161,8 +171,11 @@ class Window(Gtk.ApplicationWindow):
     def ask(self, then) -> None:
         """Read the state of the machine off the main loop, then draw."""
         def work():
-            facts = P.facts()
-            GLib.idle_add(lambda: (setattr(self, "facts", facts), then()) and False)
+            slow = P.ONLY.get(page, {})
+            for asks in (P.COMMON, slow):
+                facts = P.facts(asks)
+                GLib.idle_add(lambda f=facts: (self.facts.update(f), then()) and False)
+        page = self.now
         if self.facts:
             then()
         threading.Thread(target=work, daemon=True).start()
@@ -198,13 +211,14 @@ class Window(Gtk.ApplicationWindow):
                 page.append(label(name, "group"))
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
             for row in rows:
-                card.append(self.row(row))
+                for line in self.items(row) if row.kind == "items" else [self.row(row)]:
+                    card.append(line)
             page.append(card)
         self.loading = False
         scroll = Gtk.ScrolledWindow(child=page, hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.key = key
         self.stack.add_child(scroll)
-        if at:
+        if at or getattr(old, "key", None) == key:
             self.stack.set_transition_duration(0)
         self.stack.set_visible_child(scroll)
         self.stack.set_transition_duration(160)
@@ -237,10 +251,40 @@ class Window(Gtk.ApplicationWindow):
                                tooltip_text="Back to the rice's own value")
             reset.connect("clicked", lambda *_: self.do(lambda: store.reset_option(row.opt)))
             line.append(reset)
-        control = getattr(self, "make_" + row.kind)(row, self.value(row))
+        value = self.value(row)
+        control = getattr(self, "make_" + row.kind)(row, value)
+        if value is None and row.kind in ("switch", "slider", "choice", "list"):
+            control.set_sensitive(False)        # not known yet, or not on this machine
         control.set_valign(Gtk.Align.CENTER)
         line.append(control)
         return line
+
+    def items(self, row: P.Row) -> list[Gtk.Widget]:
+        """A row per thing found: networks, devices, programs, sleeps."""
+        try:
+            found = list(row.options(self.facts))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            found = []
+        waiting = not found and any(name not in self.facts for name in P.ONLY.get(self.now, ()))
+        if waiting or (not found and row.title):
+            found = [("Looking…" if waiting else row.title, "", "")]
+        out = []
+        for name, about, end in found:
+            line = Gtk.Box(spacing=8, css_classes=["row"])
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+            words.append(label(str(name), "name", ellipsize=Pango.EllipsizeMode.END))
+            if about:
+                words.append(label(str(about), "hint", ellipsize=Pango.EllipsizeMode.END))
+            line.append(words)
+            if isinstance(end, str):
+                line.append(Gtk.Label(label=end, css_classes=["value"]))
+            else:
+                for text, work in end:
+                    button = Gtk.Button(label=text, css_classes=["push"], valign=Gtk.Align.CENTER)
+                    button.connect("clicked", lambda _b, w=work: self.do(w))
+                    line.append(button)
+            out.append(line)
+        return out
 
     def change(self, row: P.Row, value) -> None:
         if self.loading:
@@ -265,10 +309,10 @@ class Window(Gtk.ApplicationWindow):
 
     def ask_again(self) -> None:
         def work():
-            facts = P.facts()
+            facts = P.facts(P.COMMON | P.ONLY.get(self.now, {}))
 
             def draw():
-                self.facts = facts
+                self.facts.update(facts)
                 if self.search.get_text():
                     self.find(self.search.get_text())
                 else:
@@ -365,6 +409,138 @@ class Window(Gtk.ApplicationWindow):
         control = Gtk.Button(label=row.options or "Open", css_classes=["push"])
         control.connect("clicked", lambda *_: self.change(row, None))
         return control
+
+    # ---- shortcuts ---------------------------------------------------------
+    def record(self, button: Gtk.Button, then) -> None:
+        """Wait for one key combination. Hyprland hands every key over meanwhile."""
+        before = button.get_label()
+        button.set_label("Press the keys, Esc to cancel")
+        button.add_css_class("on")
+        store.run("hyprctl", "dispatch", 'hl.dsp.submap("Passthrough")')
+        listen = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        over = [False]
+
+        def stop(key=None):
+            if over[0]:
+                return False
+            over[0] = True
+            self.remove_controller(listen)
+            store.run("hyprctl", "dispatch", 'hl.dsp.submap("reset")')
+            button.remove_css_class("on")
+            button.set_label(key or before)
+            if key:
+                then(key)
+            return False
+
+        def pressed(_c, value, code, state):
+            name = Gdk.keyval_name(value) or ""
+            if name.startswith(("Super", "Control", "Alt", "Shift", "Meta", "Hyper", "ISO_", "Caps")):
+                return True
+            if name == "Escape" and not state & (Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.CONTROL_MASK):
+                stop()
+                return True
+            # The key itself, not what Shift or the Georgian layout makes of it.
+            found, _keys, values = self.get_display().map_keycode(code)
+            if found and values:
+                name = Gdk.keyval_name(values[0]) or name
+            mods = [word for mask, word in ((Gdk.ModifierType.SUPER_MASK, "SUPER"), (Gdk.ModifierType.CONTROL_MASK, "CTRL"),
+                                            (Gdk.ModifierType.ALT_MASK, "ALT"), (Gdk.ModifierType.SHIFT_MASK, "SHIFT"))
+                    if state & mask]
+            if not mods and not name.startswith(("F", "XF86", "Print")):
+                button.set_label("Add Super, Ctrl or Alt")
+                return True
+            stop(" + ".join(mods + [name.upper() if len(name) == 1 else name]))
+            return True
+        listen.connect("key-pressed", pressed)
+        self.add_controller(listen)
+        GLib.timeout_add_seconds(12, stop)
+        self.connect("close-request", lambda *_: stop())
+
+    def make_keys(self, row, _value):
+        old = row.options
+        now = self.facts["kept"].get("keys", {}).get(store.plain(old), old)
+        box = Gtk.Box(spacing=8)
+        if now != old:
+            back = Gtk.Button(label="\U000f054c", css_classes=["reset"], tooltip_text=f"Back to {old}")
+            back.connect("clicked", lambda *_: self.do(lambda: store.move_key(old, None)))
+            box.append(back)
+        keys = Gtk.Button(label=now or "Off", css_classes=["keycap"] + ([] if now else ["off"]),
+                          tooltip_text="Click, then press the new keys")
+        keys.connect("clicked", lambda b: self.record(b, lambda key: self.do(lambda: store.move_key(old, key))))
+        box.append(keys)
+        if now:
+            off = Gtk.Button(label="\U000f0156", css_classes=["reset", "quiet"], tooltip_text="Switch this shortcut off")
+            off.connect("clicked", lambda *_: self.do(lambda: store.move_key(old, False)))
+            box.append(off)
+        return box
+
+    def make_newkey(self, _row, _value):
+        box = Gtk.Box(spacing=8)
+        name = Gtk.Text(css_classes=["field"], placeholder_text="Name", width_chars=12)
+        what = Gtk.Text(css_classes=["field"], placeholder_text="Command", width_chars=20)
+        keys = Gtk.Button(label="Keys", css_classes=["keycap"])
+
+        def add(key):
+            if not name.get_text().strip() or not what.get_text().strip():
+                self.done(False, "Give it a name and a command first")
+                return
+            if taken := store.key_clash(key):
+                self.done(False, f"{key} already does: {taken}")
+                return
+            one = {"key": key, "run": what.get_text().strip(), "name": name.get_text().strip()}
+            self.do(lambda: store.own_keys(store.load().get("own", {}).get("list", []) + [one]))
+        keys.connect("clicked", lambda b: self.record(b, add))
+        for part in (name, what, keys):
+            box.append(part)
+        return box
+
+    # ---- battery history -----------------------------------------------------
+    def make_chart(self, _row, _value):
+        now = time.time()
+        points = [(float(t), int(p), s) for t, p, s, _w in self.facts.get("battery_log", []) if now - float(t) < 86400]
+        area = Gtk.DrawingArea(content_width=520, content_height=130)
+        accent, faint, good = (Gdk.RGBA() for _ in range(3))
+        t = self.tokens
+        accent.parse(t.accent.css), faint.parse(t.muted.css), good.parse(t.good.css)
+
+        def draw(_a, c, w, h):
+            left, low = 30, h - 18
+            x = lambda at: left + (w - left) * (1 - (now - at) / 86400)
+            y = lambda p: 6 + (low - 6) * (1 - p / 100)
+            c.set_font_size(10)
+            for p in (0, 50, 100):
+                c.set_source_rgba(faint.red, faint.green, faint.blue, 0.22)
+                c.set_line_width(1)
+                c.move_to(left, round(y(p)) + 0.5)
+                c.line_to(w, round(y(p)) + 0.5)
+                c.stroke()
+                c.set_source_rgba(faint.red, faint.green, faint.blue, 1)
+                c.move_to(0, y(p) + 3)
+                c.show_text(f"{p}%")
+            for hours in (24, 18, 12, 6):
+                c.move_to(x(now - hours * 3600), h - 2)
+                c.show_text(time.strftime("%H:%M", time.localtime(now - hours * 3600)))
+            if len(points) < 2:
+                c.move_to(left + 90, h / 2)
+                c.show_text("The history fills up while the laptop is on")
+                return
+            for (t0, p0, _s0), (t1, p1, s1) in zip(points, points[1:]):
+                if t1 - t0 > 1500:              # asleep or off: no line where nothing was measured
+                    continue
+                colour = good if s1 in ("charging", "plugged") else accent
+                c.set_source_rgba(colour.red, colour.green, colour.blue, 0.16)
+                c.move_to(x(t0), low)
+                c.line_to(x(t0), y(p0))
+                c.line_to(x(t1), y(p1))
+                c.line_to(x(t1), low)
+                c.fill()
+                c.set_source_rgba(colour.red, colour.green, colour.blue, 1)
+                c.set_line_width(2)
+                c.move_to(x(t0), y(p0))
+                c.line_to(x(t1), y(p1))
+                c.stroke()
+        area.set_draw_func(draw)
+        return area
 
     def make_info(self, _row, value):
         return Gtk.Label(label="" if value is None else str(value), css_classes=["value"])

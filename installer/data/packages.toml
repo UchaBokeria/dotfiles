@@ -177,11 +177,11 @@ packages = [
   { name = "jq", source = "repo", why = "JSON out of hyprctl and nmcli across scripts/" },
 
   # -- archpilot runtime (the SUPER+~ assistant, waybar module, GTK4 window)
-  { name = "uv", source = "repo", why = "creates archpilot/.venv, which waybar/modules/archpilot.json invokes by full path; also `uv run hyprmod` on SUPERCONTROL+SPACE" },
+  { name = "uv", source = "repo", why = "creates archpilot/.venv, which waybar/modules/archpilot.json invokes by full path" },
   { name = "gtk4", source = "repo", why = "archpilot/src/archpilot/ui/gtk_app.py does gi.require_version('Gtk','4.0'). Dependency-only here" },
   { name = "python-gobject", source = "repo", why = "the `gi` bindings archpilot imports. archpilot has zero PyPI dependencies, so this is the only runtime library it needs. Dependency-only here" },
   { name = "gdk-pixbuf2", source = "repo", why = "gi.require_version('GdkPixbuf','2.0') in archpilot's UI. Dependency-only here" },
-  { name = "libadwaita", source = "repo", why = "GTK4 styling for archpilot and hyprmod. Dependency-only here" },
+  { name = "libadwaita", source = "repo", why = "GTK4 styling for archpilot. Dependency-only here" },
   { name = "gtk3", source = "repo", why = "eww and swaync are GTK3; the generated ~/.themes/wallust/gtk-3.0 theme is what they read. Dependency-only here" },
 
   # -- build and fetch, needed by the rice's own tooling
@@ -268,7 +268,6 @@ name = "hypr-extras"
 required = false
 description = "Hyprland companions that are not on the critical path."
 packages = [
-  { name = "hyprmod-git", source = "aur", why = "GTK4 settings app for Hyprland; keybinds.conf:8 SUPERCONTROL+SPACE runs `uv run hyprmod` out of hyprmod/. Pulls python-hyprland-{config,monitors,schema,socket,state} from the AUR as dependencies" },
   { name = "hyprshot-gui-git", source = "aur", why = "Zenity screenshot GUI. Nothing in the repo calls it - blackwall-shot uses grim+slurp - so this is a spare" },
   { name = "xorg-xrandr", source = "repo", why = "`xrandr` in rofi/applets/bin/screenshot.sh:69, a legacy X11 applet in the vendored rofi collection. Not reached by any live keybind" },
 ]
@@ -591,8 +590,7 @@ Also present and deliberately NOT listed anywhere in this file:
     is explicitly installed, none is a dependency of anything, and a fresh box
     regenerates its own. Installing them is meaningless.
 
-  * 23 AUR packages pulled in purely as dependencies of the AUR packages above:
-    python-hyprland-{config,monitors,schema,socket,state} (hyprmod-git),
+  * 18 AUR packages pulled in purely as dependencies of the AUR packages above:
     python-fvs / fvs2 / patool / python-steamgriddb (bottles),
     gprbuild-toolbox / gprname (the Ada toolchain), vkbasalt-cli, libpng12,
     openssl-1.1, libsoup, gconf, litehtml0.9, accounts-qml-module,

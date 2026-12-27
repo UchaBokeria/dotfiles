@@ -31,9 +31,11 @@ require("rules")
 -- rules.lua gives compositor blur. It does nothing if the plugin is missing.
 require("glass")
 require("env")
+local named, shortcuts = pcall(require, "shortcuts")
 require("keybinds")
 -- Lid, touchpad, vendor keys and the built-in screen. Returns at once on a desktop.
 require("laptop")
+if named then shortcuts.own() end
 -- What was chosen in the Settings app on this machine. Last, so it wins.
 pcall(dofile, os.getenv("HOME") .. "/.local/state/blackwall/settings.lua")
 

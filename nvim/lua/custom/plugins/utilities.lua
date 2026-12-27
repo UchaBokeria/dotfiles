@@ -120,29 +120,27 @@ return {
  {
   'NickvanDyke/opencode.nvim',
   dependencies = { 'folke/snacks.nvim' },
-  opts = {
-   -- Fixed syntax; keep false to match your setup, or set to true for auto-launch in embedded terminal
-   ['auto-fallback-to-embedded'] = false,
-   -- Optional: Extend contexts with customs (add more as needed)
-   context = {
-    -- Example: Custom placeholder for entire project files (requires scripting or external tools)
-    ['@project'] = function()
-     return vim.fn.system 'git ls-files'
-    end,
-   },
-   -- Optional: Add custom prompts for select_prompt()
-   prompts = {
-    'Explain the code: @cursor',
-    'Refactor this: @selection',
-    'Generate tests for: @buffer',
-   },
-  },
+  -- The plugin has no setup(): it reads vim.g.opencode_opts.
+  init = function()
+   vim.g.opencode_opts = {
+    contexts = {
+     ['@project'] = function()
+      return vim.fn.system 'git ls-files'
+     end,
+    },
+    prompts = {
+     explain_cursor = { prompt = 'Explain the code: @this', submit = true },
+     refactor = { prompt = 'Refactor this: @this', submit = true },
+     tests = { prompt = 'Generate tests for: @buffer', submit = true },
+    },
+   }
+  end,
   keys = {
    -- Basic ask (improved with cursor context)
    {
     '<leader>oa',
     function()
-     require('opencode').ask '@cursor: '
+     require('opencode').ask '@this: '
     end,
     desc = 'Ask opencode about cursor',
     mode = 'n',
@@ -151,7 +149,7 @@ return {
    {
     '<leader>oa',
     function()
-     require('opencode').ask '@selection: '
+     require('opencode').ask '@this: '
     end,
     desc = 'Ask opencode about selection',
     mode = 'v',
@@ -169,25 +167,16 @@ return {
    {
     '<leader>on',
     function()
-     require('opencode').command 'session_new'
+     require('opencode').command 'session.new'
     end,
     desc = 'New opencode session',
-    mode = 'n',
-   },
-   -- Copy last message
-   {
-    '<leader>oy',
-    function()
-     require('opencode').command 'messages_copy'
-    end,
-    desc = 'Copy last opencode message',
     mode = 'n',
    },
    -- Scroll messages (use in opencode buffer)
    {
     '<S-C-u>',
     function()
-     require('opencode').command 'messages_half_page_up'
+     require('opencode').command 'session.half.page.up'
     end,
     desc = 'Scroll opencode messages up',
     mode = 'n',
@@ -195,7 +184,7 @@ return {
    {
     '<S-C-d>',
     function()
-     require('opencode').command 'messages_half_page_down'
+     require('opencode').command 'session.half.page.down'
     end,
     desc = 'Scroll opencode messages down',
     mode = 'n',
@@ -204,7 +193,7 @@ return {
    {
     '<leader>op',
     function()
-     require('opencode').select_prompt()
+     require('opencode').select()
     end,
     desc = 'Select opencode prompt',
     mode = { 'n', 'v' },
@@ -213,7 +202,7 @@ return {
    {
     '<leader>oe',
     function()
-     require('opencode').ask '@buffer\nExplain the code near the cursor:\n@cursor'
+     require('opencode').ask '@buffer\nExplain the code near the cursor:\n@this'
     end,
     desc = 'Explain code near cursor',
     mode = 'n',

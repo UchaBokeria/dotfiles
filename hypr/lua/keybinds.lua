@@ -40,7 +40,8 @@ hl.bind(SUPER .. " + U", run(bw .. "/scripts/rofi-paper"))
 hl.bind(SUPER .. " + SHIFT + Q", run(home .. "/.config/wlogout/launch"))
 hl.bind(SUPER .. " + CTRL + Q", run("hyprlock"))
 hl.bind(SUPER .. " + CTRL + SPACE",
-    run("fish -c 'cd $HOME/.config/.dotfiles/blackwall/hyprmod/hyprmod; uv run hyprmod'"))
+    run(bw .. "/scripts/blackwall-settings"))
+hl.bind(SUPER .. " + I", run(bw .. "/scripts/blackwall-settings keys"))
 hl.bind("CTRL + ALT + K", run("hyprctl switchxkblayout current next"))
 
 -- ---- windows -------------------------------------------------------------

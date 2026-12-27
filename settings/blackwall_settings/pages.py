@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -17,7 +19,7 @@ from . import store
 
 @dataclass
 class Row:
-    kind: str                       # switch slider choice list text button info
+    kind: str                       # switch slider choice list text button info keys newkey chart items
     title: str
     hint: str = ""
     opt: str = ""
@@ -54,20 +56,64 @@ def answer(name: str, *args) -> dict:
         return {}
 
 
-def facts() -> dict:
-    """Everything the pages read, asked once each time a page opens."""
-    return {
-        "power": answer("power", "status"),
-        "audio": answer("audio", "status"),
-        "sinks": answer("audio", "sinks").get("list", []),
-        "sources": answer("audio", "sources").get("list", []),
-        "share": answer("share", "status"),
-        "reopen": answer("reopen", "status"),
-        "dnd": store.script("quiet", "dnd-state")[1] == "true",
-        "night": store.run("pgrep", "-x", "hyprsunset")[0],
-        "hypr": {d["name"]: d for d in store.descriptions()},
-        "chosen": store.load().get("hypr", {}),
-    }
+def _log(name: str, fields: int) -> list[list[float]]:
+    out = []
+    try:
+        for line in (store.STATE / name).read_text().splitlines():
+            part = line.split(",")
+            if len(part) == fields:
+                out.append(part)
+    except OSError:
+        pass
+    return out
+
+
+COMMON = {
+    "power": lambda: answer("power", "status"),
+    "audio": lambda: answer("audio", "status"),
+    "sinks": lambda: answer("audio", "sinks").get("list", []),
+    "sources": lambda: answer("audio", "sources").get("list", []),
+    "share": lambda: answer("share", "status"),
+    "reopen": lambda: answer("reopen", "status"),
+    "dnd": lambda: store.script("quiet", "dnd-state")[1] == "true",
+    "night": lambda: store.run("pgrep", "-x", "hyprsunset")[0],
+    "hypr": lambda: {d["name"]: d for d in store.descriptions()},
+    "kept": store.load,
+    "idle": store.idle_times,
+}
+#: Slower questions, asked only for the page that shows the answer.
+ONLY = {
+    "net": {
+        "net": lambda: answer("net", "status"),
+        "wifi": lambda: answer("net", "wifi-list").get("list", []),
+        "bt": lambda: answer("net", "bt-list").get("list", []),
+        "vpn": lambda: answer("vpn", "status"),
+    },
+    "power": {
+        "users": lambda: answer("power", "users").get("list", []),
+        "battery_log": lambda: _log("battery.csv", 4),
+        "sleep_log": lambda: _log("sleep.csv", 4),
+    },
+    "display": {"brightness": lambda: store.script("power", "brightness")[1]},
+    "sound": {"apps": lambda: answer("audio", "apps").get("list", [])},
+}
+
+
+def facts(asks: dict) -> dict:
+    """What the pages read, asked at the same time so a page opens quickly."""
+    if not asks:
+        return {}
+    with ThreadPoolExecutor(len(asks)) as pool:
+        jobs = {name: pool.submit(ask) for name, ask in asks.items()}
+    out = {}
+    for name, job in jobs.items():
+        try:
+            out[name] = job.result()
+        except Exception:                           # noqa: BLE001 - one missing answer is one empty row
+            out[name] = {}
+    if "kept" in out:
+        out["chosen"] = out["kept"].get("hypr", {}) if out["kept"] else {}
+    return out
 
 
 def power(*path):
@@ -93,6 +139,71 @@ def devices(key):
 
 def default_device(key):
     return lambda f: next((d.get("name") for d in f[key] if d.get("default") or d.get("active")), None)
+
+
+def volume(which: str):
+    return lambda value: store.run("wpctl", "set-volume", "-l", "1", f"@DEFAULT_AUDIO_{which}@", f"{int(value)}%")
+
+
+def minutes(name: str):
+    return {"get": lambda f: round(f["idle"].get(name, 0) / 60, 1),
+            "set": lambda value: store.set_idle(name, int(value * 60)), "unit": " min"}
+
+
+def kept(section: str, key: str, default):
+    return {"get": lambda f: f["kept"].get(section, {}).get(key, default),
+            "set": lambda value: (store.save(section, key, value), (True, ""))[1]}
+
+
+def wifi(f):
+    for one in f["wifi"][:12]:
+        about = [f"{one.get('signal')}% signal", one.get("band", ""), "open" if not one.get("secure") else one.get("sec", "")]
+        name = one["ssid"]
+        buttons = [] if one.get("active") else [("Connect", lambda n=name: spawn(store.SCRIPTS / "blackwall-net", "wifi-connect", n))]
+        if one.get("saved") and not one.get("active"):
+            buttons.append(("Forget", lambda n=name: store.script("net", "wifi-forget", n)))
+        yield name, ("Connected, " if one.get("active") else "") + ", ".join(a for a in about if a), buttons
+
+
+def bluetooth(f):
+    for one in f["bt"][:12]:
+        mac = one["mac"]
+        about = "Connected" if one.get("connected") else "Paired" if one.get("paired") else "Nearby"
+        if one.get("battery"):
+            about += f", battery {one['battery']}"
+        buttons = [("Disconnect", lambda m=mac: store.script("net", "bt-disconnect", m))] if one.get("connected") else [
+            ("Connect", lambda m=mac: store.script("net", "bt-connect", m, timeout=25))]
+        yield one.get("name") or mac, about, buttons
+
+
+def busiest(f):
+    for one in f["users"][:6]:
+        yield one["name"], "", f"{one['cpu']:.0f}%"
+
+
+def sleeps(f):
+    for when, hours, before, after in reversed(f["sleep_log"][-6:]):
+        lost = int(before) - int(after)
+        rate = f", {lost / float(hours):.1f}% an hour" if float(hours) >= 0.5 and lost > 0 else ""
+        yield (time.strftime("%a %d %b, %H:%M", time.localtime(int(when))),
+               f"{float(hours):.1f} hours asleep{rate}", f"{before}% to {after}%")
+
+
+def own_shortcuts(f):
+    mine = f["kept"].get("own", {}).get("list", [])
+    for one in mine:
+        yield one["name"], f"{one['key']}   {one['run']}", [
+            ("Remove", lambda o=one: store.own_keys([x for x in store.load()["own"]["list"] if x != o]))]
+
+
+def shortcut_groups() -> list[tuple[str, list["Row"]]]:
+    groups: dict[str, list[Row]] = {}
+    for group, key, name in store.shortcuts():
+        groups.setdefault(group, []).append(Row("keys", name, options=key, words=key + " shortcut key"))
+    groups["Workspaces"].append(Row("info", "Go to workspace 1 to 10", get=lambda f: "SUPER + 1 … 0"))
+    groups["Workspaces"].append(Row("info", "Window to workspace 1 to 10", get=lambda f: "SUPER + SHIFT + 1 … 0"))
+    groups["Workspaces"].append(Row("info", "Hidden workspaces", get=lambda f: "SUPER + F1 … F12"))
+    return list(groups.items())
 
 
 LAYOUTS = [("us,ge", "English, Georgian"), ("us,ru", "English, Russian"),
@@ -123,6 +234,10 @@ def build(laptop: bool) -> list[Page]:
             ]),
             ("Motion", [
                 Row("switch", "Animations", opt="animations:enabled"),
+            ]),
+            ("Evening", [
+                Row("switch", "Warm colours", "Less blue light", get=lambda f: f["night"],
+                    set=lambda _: spawn(Path.home() / ".config/eww/scripts/nightmode"), words="night light hyprsunset"),
             ]),
             ("Wallpaper", [
                 Row("button", "Wallpaper", "Every colour in the system follows it", options="Choose",
@@ -164,7 +279,39 @@ def build(laptop: bool) -> list[Page]:
                     opt="cursor:inactive_timeout", hi=30, unit=" s"),
             ]),
         ]),
+        Page("keys", "\U000f0313", "Shortcuts", [
+            ("Your own", [
+                Row("items", "", options=own_shortcuts),
+                Row("newkey", "Add a shortcut", words="custom bind"),
+            ])] + shortcut_groups()),
+        Page("net", "\U000f05a9", "Network", [
+            ("Wi-Fi", [
+                Row("switch", "Wi-Fi", get=lambda f: f["net"].get("wifi", {}).get("on"),
+                    set=toggle("net", "wifi-toggle")),
+                Row("items", "", options=wifi),
+            ]),
+            ("Bluetooth", [
+                Row("switch", "Bluetooth", get=lambda f: f["net"].get("bt", {}).get("on"),
+                    set=toggle("net", "bt-toggle")),
+                Row("items", "", options=bluetooth),
+            ]),
+            ("Tailscale", [
+                Row("switch", "Connected", "Your own machines, from anywhere",
+                    get=lambda f: f["vpn"].get("ts", {}).get("up"), set=toggle("net", "vpn-toggle"), words="vpn"),
+                Row("info", "Address", get=lambda f: f["vpn"].get("ts", {}).get("ip")),
+                Row("switch", "Its names for machines", "MagicDNS", get=lambda f: f["vpn"].get("ts", {}).get("dns"),
+                    set=lambda on: store.run(Path.home() / ".local/bin/tailscale", "set", f"--accept-dns={str(bool(on)).lower()}")),
+                Row("switch", "Networks shared by other machines", get=lambda f: f["vpn"].get("ts", {}).get("routes"),
+                    set=lambda on: store.run(Path.home() / ".local/bin/tailscale", "set", f"--accept-routes={str(bool(on)).lower()}")),
+            ]),
+        ]),
         Page("sound", "\U000f057e", "Sound", [
+            ("Volume", [
+                Row("slider", "Speaker", get=lambda f: f["audio"]["sink"]["vol"], set=volume("SINK"), unit="%"),
+                Row("switch", "Speaker muted", get=lambda f: f["audio"]["sink"]["mute"], set=toggle("audio", "mute-sink")),
+                Row("slider", "Microphone", get=lambda f: f["audio"]["source"]["vol"], set=volume("SOURCE"), unit="%"),
+                Row("switch", "Microphone muted", get=lambda f: f["audio"]["source"]["mute"], set=toggle("audio", "mute-source")),
+            ]),
             ("Devices", [
                 Row("list", "Play through", get=default_device("sinks"), set=tell("audio", "set-sink"),
                     options=devices("sinks"), words="speaker headphones output"),
@@ -184,8 +331,14 @@ def build(laptop: bool) -> list[Page]:
         Page("start", "\U000f0425", "Start & sharing", [
             ("After a restart", [
                 Row("switch", "Open my apps again", "Same workspaces, places and tmux sessions",
-                    get=lambda f: bool(f["reopen"].get("on", f["reopen"].get("enabled"))),
+                    get=lambda f: bool(f["reopen"].get("on")),
                     set=lambda on: store.script("reopen", "on" if on else "off")),
+            ]),
+            ("Between machines", [
+                Row("switch", "Show up in LocalSend", "Phones and computers nearby can send you files",
+                    get=lambda f: f["share"].get("localsend", {}).get("on"),
+                    set=lambda on: store.script("share", "receive", "on" if on else "off")),
+                Row("button", "Send files", options="Choose", set=lambda _: spawn(store.SCRIPTS / "blackwall-share", "send")),
             ]),
             ("Projects", [
                 Row("switch", "Pull new commits by itself", "Otherwise you are only told about them",
@@ -193,7 +346,7 @@ def build(laptop: bool) -> list[Page]:
             ]),
             ("Shared folder", [
                 Row("choice", "Keep in step with the other machines", "~/Downloads/shared",
-                    get=lambda f: f["share"].get("sync") or f["share"].get("mode"), set=tell("share", "sync"),
+                    get=lambda f: f["share"].get("sync", {}).get("mode"), set=tell("share", "sync"),
                     options=[("both", "Both ways"), ("send", "Send"), ("receive", "Receive"), ("off", "Off")]),
             ]),
         ]),
@@ -208,6 +361,7 @@ def build(laptop: bool) -> list[Page]:
         ]))
         pages.insert(1, Page("display", "\U000f0379", "Display", [
             ("Built-in screen", [
+                Row("slider", "Brightness", get=lambda f: f["brightness"], set=tell("power", "brightness"), lo=1, unit="%"),
                 Row("choice", "Size of everything", get=power("scale"), set=tell("power", "scale"),
                     options=[("1.25", "Small"), ("1.5", "Medium"), ("2", "Large")], words="scale zoom"),
                 Row("choice", "Refresh rate", "Automatic is 60 on battery and 120 on the charger",
@@ -218,7 +372,7 @@ def build(laptop: bool) -> list[Page]:
                     options=[("auto", "Automatic"), ("rich", "Rich"), ("calm", "Calm")]),
             ]),
         ]))
-        pages.insert(4, Page("power", "\U000f0079", "Power & battery", [
+        pages.insert(5, Page("power", "\U000f0079", "Power & battery", [
             ("Now", [
                 Row("info", "Battery", get=lambda f: "{percent}%, {status}".format(**f["power"]["battery"]).lower()
                     if f["power"].get("battery") else "unknown"),
@@ -232,6 +386,26 @@ def build(laptop: bool) -> list[Page]:
                     options=[("demand", "When needed"), ("keep", "Keep loaded")]),
                 Row("switch", "Keep awake", "No sleep while this is on",
                     get=power("awake"), set=toggle("power", "awake", "toggle")),
+            ]),
+            ("Last 24 hours", [
+                Row("chart", "Battery"),
+            ]),
+            ("Using the processor now", [Row("items", "", options=busiest)]),
+            ("Battery used while asleep", [Row("items", "Nothing yet. Every sleep longer than a minute shows up here.", options=sleeps)]),
+            ("When the laptop is not touched", [
+                Row("slider", "Dim the screen, on battery", lo=0.5, hi=30, step=0.5, **minutes("dim")),
+                Row("slider", "Lock, on battery", lo=1, hi=60, step=0.5, **minutes("lock_battery")),
+                Row("slider", "Sleep, on battery", lo=2, hi=120, step=0.5, **minutes("sleep")),
+                Row("slider", "Lock, on the charger", "It never sleeps on the charger",
+                    lo=1, hi=120, step=0.5, **minutes("lock_charger")),
+                Row("slider", "Keyboard light off, on battery", get=lambda f: f["idle"].get("keys_off"),
+                    set=lambda v: store.set_idle("keys_off", v), lo=5, hi=300, step=5, unit=" s"),
+            ]),
+            ("When the battery runs low", [
+                Row("slider", "Save hard below", "Blur, shadows and keyboard light off, screen dimmer. 0 never does it",
+                    hi=60, step=5, unit="%", **kept("power", "saver", 25)),
+                Row("slider", "Screen not brighter than", lo=10, hi=100, step=5, unit="%",
+                    **kept("power", "saver_brightness", 40)),
             ]),
             ("Battery care", [
                 Row("choice", "Charge to", "100% is for the next charge only",

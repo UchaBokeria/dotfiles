@@ -48,6 +48,31 @@ class Store(unittest.TestCase):
         self.assertNotIn("gaps_in", self.s.LUA.read_text())
         self.assertEqual(self.asked[-1], ("hyprctl", "reload"))
 
+    def test_one_spelling_per_shortcut(self):
+        self.assertEqual(self.s.plain("SUPER + Shift+W"), self.s.plain("shift+super + w"))
+
+    def test_moving_a_shortcut(self):
+        self.assertTrue(self.s.move_key("SUPER + W", "SUPER + CTRL + X")[0])
+        self.assertIn('["super+w"] = "SUPER + CTRL + X"', self.s.KEYS_LUA.read_text())
+        self.assertIn("already does: Close", self.s.move_key("SUPER + P", "CTRL + SUPER + x")[1])
+        self.assertIn("workspace", self.s.move_key("SUPER + P", "SUPER + 3")[1])
+        self.assertTrue(self.s.move_key("SUPER + P", "SUPER + W")[0])      # free now
+        self.assertTrue(self.s.move_key("SUPER + P", False)[0])
+        self.assertIn('["super+p"] = false', self.s.KEYS_LUA.read_text())
+
+    def test_the_rice_has_no_clash_of_its_own(self):
+        seen = [self.s.plain(k) for _g, k, _n in self.s.shortcuts()]
+        self.assertEqual(len(seen), len(set(seen)))
+
+    def test_idle_times(self):
+        self.s.subprocess = type("Quiet", (), {"Popen": staticmethod(lambda *a, **k: None), "DEVNULL": -3})
+        self.assertEqual(self.s.idle_times(),
+                         {"keys_off": 15, "dim": 120, "lock_battery": 300, "lock_charger": 900, "sleep": 900})
+        self.assertTrue(self.s.set_idle("lock_battery", 600)[0])
+        text = self.s.IDLE.read_text()
+        self.assertEqual([int(x) for x in self.s.re.findall(r"timeout = (\d+)", text)],
+                         [15, 120, 600, 630, 900, 901, 930])
+
     def test_broken_file_is_not_fatal(self):
         self.s.FILE.write_text("{nope")
         self.assertEqual(self.s.load(), {})

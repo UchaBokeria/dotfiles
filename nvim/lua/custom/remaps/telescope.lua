@@ -78,7 +78,8 @@ map('n', '<leader>tgc', builtin.git_commits, { desc = 'Telescope: Git Commits' }
 map('n', '<leader>tgb', builtin.git_branches, { desc = 'Telescope: Git Branches' })
 map('n', '<leader>tgs', builtin.git_status, { desc = 'Telescope: Git Status' })
 map('n', '<leader>tgw', function()
- require('telescope').extensions.git_worktree.git_worktrees()
+ -- Without path_display = {} the 'truncate' default crashes this extension.
+ require('telescope').extensions.git_worktree.git_worktrees { path_display = {} }
 end, { desc = 'Telescope: Git Worktrees' })
 map('n', '<leader>tgr', function()
  require('telescope').extensions.repo.list()

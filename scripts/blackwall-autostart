@@ -286,7 +286,10 @@ command -v wl-clip-persist >/dev/null &&
 # Laptop only: power, screen, idle and lid. Both are pointless without a battery.
 if grep -qs Battery /sys/class/power_supply/BAT*/type; then
     start_script power "blackwall-power watch" "$BW/scripts/blackwall-power" watch
-    command -v hypridle >/dev/null && start_binary hypridle hypridle
+    # The Settings app writes its own copy when the idle times were changed.
+    idle_conf="$HOME/.local/state/blackwall/hypridle.conf"
+    [[ -s "$idle_conf" ]] || idle_conf="$HOME/.config/hypr/hypridle.conf"
+    command -v hypridle >/dev/null && start_binary hypridle hypridle -c "$idle_conf"
 fi
 start_script barws blackwall-bar-workspaces "$BW/scripts/blackwall-bar-workspaces" listen
 # Apps and workspaces back after a restart, when switched on. The watcher saves

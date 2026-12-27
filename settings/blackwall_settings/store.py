@@ -136,3 +136,105 @@ def reset_option(name: str) -> tuple[bool, str]:
     save("hypr", name, None)
     write_lua()
     return run("hyprctl", "reload")
+
+
+# ---- shortcuts -------------------------------------------------------------
+HYPR = SCRIPTS.parent / "hypr"
+KEYS_LUA = STATE / "shortcuts.lua"
+MODS = ("SUPER", "CTRL", "ALT", "SHIFT")
+
+
+def plain(key: str) -> str:
+    """The one spelling of a shortcut; the same rule as in hypr/lua/shortcuts.lua."""
+    *mods, last = [part.strip().lower() for part in key.split("+")]
+    return "+".join(sorted(mods) + [last])
+
+
+def shortcuts() -> list[tuple[str, str, str]]:
+    """(group, shortcut, what it does) as the rice ships them."""
+    out = []
+    for line in (HYPR / "lua/shortcuts.tsv").read_text().splitlines():
+        if line and not line.startswith("#"):
+            out.append(tuple(line.split("\t")))
+    return out
+
+
+def current_keys() -> dict[str, str | bool]:
+    return load().get("keys", {})
+
+
+def key_clash(key: str, but: str = "") -> str:
+    """What already answers to this shortcut, or nothing."""
+    want, moved = plain(key), current_keys()
+    for _group, old, name in shortcuts():
+        now = moved.get(plain(old), old)
+        if plain(old) != but and now and plain(now) == want:
+            return name
+    for one in load().get("own", {}).get("list", []):
+        if plain(one["key"]) == want and one["key"] != but:
+            return one["name"]
+    m = re.fullmatch(r"(shift\+)?super\+(\d|f\d{1,2})", want)
+    return ("a workspace" if m else "")
+
+
+def write_keys() -> tuple[bool, str]:
+    data = load()
+    moved = ", ".join(f"[{lua(k)}] = {lua(v)}" for k, v in data.get("keys", {}).items())
+    own = ", ".join("{ key = %s, run = %s, name = %s }" % (lua(o["key"]), lua(o["run"]), lua(o["name"]))
+                    for o in data.get("own", {}).get("list", []))
+    write(KEYS_LUA, "-- Written by the Settings app. Change things there, not here.\n"
+                    f"return {{ moved = {{ {moved} }}, own = {{ {own} }} }}\n")
+    return run("hyprctl", "reload")
+
+
+def move_key(old: str, new) -> tuple[bool, str]:
+    """new: a shortcut, False for off, None for the rice's own."""
+    if new and (taken := key_clash(new, plain(old))):
+        return False, f"{new} already does: {taken}"
+    save("keys", plain(old), None if new and plain(new) == plain(old) else new)
+    return write_keys()
+
+
+def own_keys(entries: list[dict]) -> tuple[bool, str]:
+    save("own", "list", entries)
+    return write_keys()
+
+
+# ---- idle times ------------------------------------------------------------
+IDLE = STATE / "hypridle.conf"
+#: setting -> (hypridle step, minutes or seconds after it), first one is the setting itself
+IDLE_STEPS = {
+    "keys_off": [("keyboard-off", 0)],
+    "dim": [("dim", 0)],
+    "lock_battery": [("lock-battery", 0), ("off-battery", 30)],
+    "lock_charger": [("lock-charger", 0), ("off-charger", 30)],
+    "sleep": [("sleep", 1)],
+}
+
+
+def idle_times() -> dict[str, int]:
+    text = (HYPR / "hypridle.conf").read_text()
+    out = {}
+    for name, steps in IDLE_STEPS.items():
+        m = re.search(r"timeout = (\d+)[^}]*?on-timeout = [^\n]*idle " + steps[0][0] + r"\n", text)
+        out[name] = int(m[1]) - steps[0][1] if m else 0
+    return out | load().get("idle", {})
+
+
+def set_idle(name: str, seconds: int) -> tuple[bool, str]:
+    save("idle", name, int(seconds))
+    times = idle_times()
+    if times["dim"] >= times["lock_battery"]:
+        note = "The screen now locks before it dims"
+    else:
+        note = ""
+    text = (HYPR / "hypridle.conf").read_text()
+    for key, steps in IDLE_STEPS.items():
+        for step, after in steps:
+            text = re.sub(r"timeout = \d+([^}]*?on-timeout = [^\n]*idle " + step + r"\n)",
+                          lambda m, s=times[key] + after: f"timeout = {s}{m[1]}", text)
+    write(IDLE, text)
+    run("pkill", "-x", "hypridle")
+    subprocess.Popen(["hypridle", "-c", str(IDLE)], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return (False, note) if note else (True, "")

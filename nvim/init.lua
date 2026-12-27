@@ -404,7 +404,7 @@ require('lazy').setup({
       '-cli',
       '/usr/bin/arduino-cli',
       '-cli-config',
-      '~/arduino15/arduino-cli.yaml',
+      vim.fn.expand '~/.arduino15/arduino-cli.yaml',
       '-fqbn',
       'esp32:esp32:esp32c3',
      },
@@ -520,7 +520,11 @@ require('lazy').setup({
 
    require('mason-lspconfig').setup {
     ensure_installed = {}, -- mason-tool-installer manages installation above
-    automatic_enable = vim.tbl_keys(servers),
+    -- arduino-language-server exits with an error on every C/C++ file unless both
+    -- arduino-cli and clangd are installed.
+    automatic_enable = vim.tbl_filter(function(name)
+     return name ~= 'arduino_language_server' or (vim.fn.executable '/usr/bin/arduino-cli' == 1 and vim.fn.executable 'clangd' == 1)
+    end, vim.tbl_keys(servers)),
    }
   end,
  },

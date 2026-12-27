@@ -118,27 +118,27 @@ if not is_vscode then
   local line = get_current_line()
   local linenr = vim.fn.line '.'
   local filename = vim.fn.expand '%:t'
-  run_opencode(string.format('opencode ask "Explain line %d in %s: %s"', linenr, filename, line))
+  run_opencode(string.format('opencode --prompt "Explain line %d in %s: %s"', linenr, filename, line))
  end, { desc = 'OpenCode: Ask about line' })
 
  -- OpenCode ask about selection
  map('v', '<leader>os', function()
   local selection = get_visual_selection()
   local filename = vim.fn.expand '%:t'
-  run_opencode(string.format('opencode ask "Explain this code from %s: %s"', filename, selection))
+  run_opencode(string.format('opencode --prompt "Explain this code from %s: %s"', filename, selection))
  end, { desc = 'OpenCode: Ask about selection' })
 
  -- OpenCode ask about current file
  map('n', '<leader>of', function()
   local filename = vim.fn.expand '%:p'
-  run_opencode(string.format('opencode ask "Review this file: %s"', filename))
+  run_opencode(string.format('opencode --prompt "Review this file: %s"', filename))
  end, { desc = 'OpenCode: Ask about file' })
 
  -- OpenCode custom query
  map('n', '<leader>oq', function()
   local query = vim.fn.input 'OpenCode query: '
   if query and query ~= '' then
-   run_opencode(string.format('opencode ask "%s"', query))
+   run_opencode(string.format('opencode --prompt "%s"', query))
   end
  end, { desc = 'OpenCode: Custom query' })
 
