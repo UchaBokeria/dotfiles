@@ -9,8 +9,8 @@ return {
   accent    = '#C56B3D',
   on_accent = '#111211',
   link      = '#78AEC5',
-  muted     = '#A4AAA9',
-  faint     = '#6A6E6D',
+  muted     = '#B6BCBB',
+  faint     = '#858A89',
   cursor    = '#BCC39A',
 
   -- Surfaces, opaque: a terminal already composites the alpha behind us, so
