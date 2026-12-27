@@ -198,6 +198,7 @@ end
 local layers = {
     "rofi",
     "bw_launcher",
+    "bw_due",
     "notifications",               -- mako
     "swaync-control-center",
     "swaync-notification-window",

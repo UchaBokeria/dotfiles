@@ -1226,6 +1226,12 @@ blackwall-tools webapp URL NAME        # a website in its own window, in the lau
 blackwall-tools webapp-remove
 ```
 
+A reminder that is due is a card at the bottom right, and stays in the notifications.
+Under the text field: **Alarm** rings until it is stopped, also in Do Not Disturb, with
+the bell, a Spotify song (the one playing, or a copied link) or a music file; without it,
+the card stays until it is answered, or goes away by itself. In Do Not Disturb a plain
+reminder is only in the list.
+
 A click on the notification of a screenshot opens it for drawing.
 
 ## Settings

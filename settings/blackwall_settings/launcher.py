@@ -36,7 +36,7 @@ from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 
 from blackwall_theme.live import follow  # noqa: E402
 
-from .kit import EASE, glide, on_click  # noqa: E402
+from .kit import EASE, glide, glyph, menu_css, on_click, pick  # noqa: E402
 from .shelf import Shelf, SORTS, hue_of, kind_of  # noqa: E402
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -94,21 +94,8 @@ listview > row, listview > row:hover, listview > row:selected {{ background: tra
 .tool .glyph {{ font-size: {t.size(16)}; color: inherit; }}
 .tool:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
 .tool.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
-popover > contents {{ font-family: {t.font_ui}; background: {t.bg.alpha(96).css}; color: {t.fg.css}; border: none; border-radius: 18px; padding: 6px;
-                      box-shadow: inset 0 0 0 1px {t.rim.css}, 0 10px 30px rgba(0,0,0,0.35); }}
-popover > arrow {{ background: transparent; border: none; }}
-.pick {{ background: transparent; border: none; box-shadow: none; border-radius: 12px; padding: 8px 12px; min-height: 22px; font-weight: 500;
-         font-size: {t.size(14)}; color: {t.fg.css}; }}
-.pick .glyph {{ font-size: {t.size(16)}; }}
-.pick:hover {{ background: {t.hover.css}; }}
-.pick:disabled {{ color: {t.faint.css}; }}
-.pick.on {{ color: {t.accent.css}; }}
-.pick.on .glyph {{ color: {t.accent.css}; }}
+{menu_css(t)}
 .count {{ background: {t.bad.css}; color: #fff; border-radius: 999px; font-size: {t.size(12)}; font-weight: 700; min-width: 20px; padding: 1px 3px; }}
-.sure {{ font-weight: 600; padding: 8px 12px 2px 12px; }}
-.yes, .no {{ border: none; box-shadow: none; border-radius: 12px; padding: 8px 14px; font-weight: 600; min-height: 0; }}
-.no {{ background: {t.raised_hi.css}; color: {t.fg.css}; }}
-.yes {{ background: {t.bad.css}; color: #fff; }}
 .square {{ border-radius: 28px; background: {t.raised_hi.css}; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; margin: 8px; }}
 .square:hover {{ background: {t.hover.css}; }}
 .square.sel {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
@@ -385,22 +372,6 @@ class Row(GObject.Object):
     def __init__(self, items: list[Item], first: int = 0, title: str = "", top: bool = False):
         super().__init__()
         self.items, self.first, self.title, self.top = items, first, title, top
-
-
-def glyph(sign: str) -> Gtk.Label:
-    return Gtk.Label(label=sign, css_classes=["glyph"])
-
-
-def pick(sign: str, title: str, act, end: Gtk.Widget | None = None, on: bool = False) -> Gtk.Button:
-    """A line of a small menu."""
-    inside = Gtk.Box(spacing=12)
-    inside.append(glyph(sign))
-    inside.append(Gtk.Label(label=title, xalign=0, hexpand=True))
-    if end:
-        inside.append(end)
-    button = Gtk.Button(child=inside, css_classes=["pick"] + (["on"] if on else []), can_focus=False)
-    button.connect("clicked", lambda *_: act())
-    return button
 
 
 class Menu(Gtk.Window):

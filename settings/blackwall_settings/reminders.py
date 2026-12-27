@@ -22,7 +22,8 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from blackwall_theme.live import follow  # noqa: E402
 
-from .kit import EASE, glide  # noqa: E402
+from .due import said, spotify_uri  # noqa: E402
+from .kit import EASE, glide, glyph, menu_css, pick  # noqa: E402
 
 _loader = SourceFileLoader("blackwall_tools", str(Path(__file__).resolve().parents[2] / "scripts/blackwall-tools"))
 T = module_from_spec(spec_from_loader(_loader.name, _loader))
@@ -54,6 +55,10 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
 .chip {{ background: {t.sunken.css}; color: {t.fg.css}; border: none; border-radius: 999px; padding: 5px 13px; min-height: 0; font-size: {t.size(13)};
          font-weight: 500; box-shadow: inset 0 0 0 1px {t.edge.css}; transition: background 180ms {EASE}; }}
 .chip:hover {{ background: {t.accent_lo.css}; }}
+.chip .glyph {{ font-size: {t.size(14)}; color: inherit; }}
+.chip.on {{ background: {t.accent_lo.css}; color: {t.accent.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.glyph {{ font-family: {t.font_icon}; }}
+{menu_css(t)}
 .day {{ font-size: {t.size(14)}; font-weight: 700; color: {t.accent.css}; margin: 14px 4px 6px 4px; }}
 .card {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: 18px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .row {{ padding: 11px 10px 11px 14px; }}
@@ -83,6 +88,10 @@ def coming() -> list[tuple[datetime, str, str]]:
         except (OSError, ValueError, IndexError):
             continue
     return sorted(out)
+
+
+def short(text: str, many: int = 30) -> str:
+    return text if len(text) <= many else text[:many - 1].rstrip() + "…"
 
 
 CAL = Path(__file__).resolve().parents[2] / "scripts/blackwall-cal"
@@ -148,6 +157,10 @@ class Window(Gtk.ApplicationWindow):
             chip.connect("clicked", lambda _b, w=words: self.time(w))
             chips.append(chip)
         page.append(chips)
+        self.way: dict = {}         # what it does when it is due; {} is a card that stays
+        self.hows = Gtk.Box(spacing=6)
+        page.append(self.hows)
+        self.show_way()
 
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_bottom=14)
         scroller = Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -197,6 +210,88 @@ class Window(Gtk.ApplicationWindow):
             return True
         return False
 
+    # ---- how it tells ----------------------------------------------------
+    def show_way(self) -> None:
+        while child := self.hows.get_first_child():
+            self.hows.remove(child)
+
+        def chip(sign: str, title: str, on: bool, act, tip: str) -> None:
+            inside = Gtk.Box(spacing=6)
+            inside.append(glyph(sign))
+            inside.append(Gtk.Label(label=title, ellipsize=Pango.EllipsizeMode.END, max_width_chars=20))
+            button = Gtk.Button(child=inside, css_classes=["chip"] + (["on"] if on else []), can_focus=False, tooltip_text=tip)
+            button.connect("clicked", lambda b: act(b))
+            self.hows.append(button)
+        alarm, stay = self.way.get("alarm", False), self.way.get("stay", True)
+        chip("󰀠", "Alarm", alarm, lambda _b: self.set_way(alarm=not alarm), "Rings until it is stopped, also in Do Not Disturb")
+        if alarm:
+            sound = self.way.get("sound") or {}
+            chip("󰎈", sound.get("title") or "Bell", bool(sound), self.sounds, "What it plays")
+        else:
+            chip("󰐃" if stay else "󰤱", "Stays until answered" if stay else "Goes away by itself", False,
+                 lambda _b: self.set_way(stay=not stay), "How long the card is on the screen")
+
+    def set_way(self, **what) -> None:
+        self.way |= what
+        if what.get("alarm") and "sound" not in self.way and (last := T.how("last-sound")):
+            self.way["sound"] = last
+        self.way = {k: v for k, v in self.way.items() if (k, v) not in (("alarm", False), ("stay", True)) and (v or k == "stay")}
+        self.show_way()
+
+    def set_sound(self, sound: dict) -> None:
+        folder = T.STATE / "reminders-how"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "last-sound").write_text(json.dumps(sound, ensure_ascii=False))
+        self.set_way(sound=sound)
+
+    def sounds(self, button: Gtk.Widget) -> None:
+        """Bell, the song that plays now, a copied Spotify link, or a file."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.set_size_request(270, -1)
+        pop = Gtk.Popover(child=box, has_arrow=False)
+        pop.set_parent(self.hows)
+        ok, place = button.compute_bounds(self.hows)
+        spot = Gdk.Rectangle()
+        spot.x, spot.y, spot.width, spot.height = int(place.get_x()), int(place.get_y()), int(place.get_width()), int(place.get_height())
+        pop.set_pointing_to(spot)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+
+        def take(sound: dict) -> None:
+            pop.popdown()
+            self.set_sound(sound)
+        box.append(pick("󰂞", "Bell", lambda: take({}), on=not self.way.get("sound")))
+        playing = said("playerctl", "-p", "spotify", "metadata", "--format", "{{mpris:trackid}}\t{{title}}, {{artist}}").partition("\t")
+        track = spotify_uri(playing[0].replace("/com/", "").replace("/", ":"))
+        if track:
+            box.append(pick("󰓇", short(playing[2]), lambda: take({"uri": track, "title": playing[2]})))
+
+        def copied(clip, answer) -> None:
+            try:
+                text = clip.read_text_finish(answer) or ""
+            except GLib.Error:
+                return
+            if (link := spotify_uri(text)) and link != track:
+                box.insert_child_after(pick("󰆒", "The copied Spotify link", lambda: take({"uri": link, "title": "Spotify"})), box.get_first_child())
+        self.get_clipboard().read_text_async(None, copied)
+        if not track:
+            box.append(pick("󰓇", "Open Spotify to choose a song", lambda: (pop.popdown(), subprocess.Popen(
+                ["hyprctl", "dispatch", 'hl.dsp.exec_cmd("spotify")'], stdout=subprocess.DEVNULL))))
+        box.append(pick("󰈣", "A music file", lambda: (pop.popdown(), self.file())))
+        pop.popup()
+
+    def file(self) -> None:
+        kinds = Gtk.FileFilter(name="Music")
+        kinds.add_mime_type("audio/*")
+        dialog = Gtk.FileDialog(title="Alarm sound", default_filter=kinds)
+
+        def chosen(dialog, answer) -> None:
+            try:
+                path = dialog.open_finish(answer).get_path()
+            except GLib.Error:
+                return
+            self.set_sound({"file": path, "title": Path(path).stem})
+        dialog.open(self, None, chosen)
+
     # ---- writing ---------------------------------------------------------
     def words(self) -> str:
         """What was written, with the day put in front when the window is about one."""
@@ -243,7 +338,9 @@ class Window(Gtk.ApplicationWindow):
             old, self.changing = self.changing, ""
             words = self.words()
             self.text.set_text("")
-            self.work(lambda: (T.set_reminder(words), old and T.drop(old)))
+            way, self.way = self.way, {}
+            self.show_way()
+            self.work(lambda: (T.set_reminder(words, way), old and T.drop(old)))
 
     def work(self, act) -> None:
         """systemd takes a moment for each timer; the window does not wait for it."""
@@ -259,8 +356,8 @@ class Window(Gtk.ApplicationWindow):
 
     def take(self, at: datetime, about: str, name: str) -> None:
         self.gone.add(name)
+        self.taken = (at, about, T.how(name))
         self.work(lambda: T.drop(name))
-        self.taken = (at, about)
         self.said.set_text(f"“{about[:28]}{'…' if len(about) > 28 else ''}” removed")
         self.toast.set_reveal_child(True)
         this = self.taken
@@ -270,13 +367,14 @@ class Window(Gtk.ApplicationWindow):
     def undo(self) -> None:
         if self.taken and self.taken[0] > datetime.now():
             words = f"{self.taken[0]:%Y-%m-%d %H:%M} {self.taken[1]}"
-            self.work(lambda: T.set_reminder(words))
+            way = self.taken[2]
+            self.work(lambda: T.set_reminder(words, way))
         self.taken = None
         self.toast.set_reveal_child(False)
         self.draw()
 
     def later(self, about: str, name: str, words: str) -> None:
-        self.work(lambda: (T.set_reminder(f"{words} {about}"), T.drop(name)))
+        self.work(lambda: (T.set_reminder(f"{words} {about}", T.how(name)), T.drop(name)))
 
     # ---- the list --------------------------------------------------------
     def draw(self) -> bool:
@@ -346,7 +444,7 @@ class Window(Gtk.ApplicationWindow):
         row.append(self.ring(about, "Done, do not remind me", lambda: self.take(at, about, name)))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, spacing=1)
         text.append(Gtk.Label(label=about, css_classes=["about"], xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
-        text.append(Gtk.Label(label=f"{at:%H:%M}  ·  {rest}", css_classes=["at"], xalign=0))
+        text.append(Gtk.Label(label=f"{at:%H:%M}  ·  {rest}" + ("  ·  alarm" if T.how(name).get("alarm") else ""), css_classes=["at"], xalign=0))
         row.append(text)
         for glyph, tip, act in (("󰒲", "Ten minutes later", lambda: self.later(about, name, f"{at + timedelta(minutes=10):%Y-%m-%d %H:%M}")),
                                 ("󰏫", "Change it", lambda: self.change(at, about, name))):
@@ -358,6 +456,8 @@ class Window(Gtk.ApplicationWindow):
     def change(self, at, about, name) -> None:
         day = "" if at.date() == datetime.now().date() else f"{at:%Y-%m-%d} "
         self.changing = name
+        self.way = T.how(name)
+        self.show_way()
         self.text.set_text(f"{day}{at:%H:%M} {about}")
         self.text.grab_focus()
         self.text.set_position(-1)

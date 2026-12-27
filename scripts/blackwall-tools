@@ -29,7 +29,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 HOME = Path.home()
-STATE = HOME / ".local/state/blackwall"
+STATE = Path(os.environ.get("BW_SETTINGS_DIR") or HOME / ".local/state/blackwall")
 UNITS = HOME / ".config/systemd/user"
 APPS = HOME / ".local/share/applications"
 ICONS = HOME / ".local/share/icons/blackwall-web"
@@ -153,7 +153,7 @@ def remind(text: str) -> None:
     print(f"{at:%Y-%m-%d %H:%M}  {about}")
 
 
-def set_reminder(text: str) -> tuple[datetime, str]:
+def set_reminder(text: str, how: dict | None = None) -> tuple[datetime, str]:
     at, about = when(text, datetime.now())
     about = about or "Time is up"
     name = f"blackwall-remind-{at:%Y%m%d%H%M}-{os.getpid()}{time.time_ns() % 1000000}"
@@ -162,6 +162,9 @@ def set_reminder(text: str) -> tuple[datetime, str]:
     # Persistent shows one that was due while the machine was off.
     (STATE / "reminders").mkdir(parents=True, exist_ok=True)
     (STATE / "reminders" / name).write_text(about)
+    if how:         # an alarm, its sound, or one that goes away by itself
+        (STATE / "reminders-how").mkdir(parents=True, exist_ok=True)
+        (STATE / "reminders-how" / name).write_text(json.dumps(how, ensure_ascii=False))
     (UNITS / f"{name}.service").write_text(
         f"[Unit]\nDescription=Reminder\n[Service]\nType=oneshot\n"
         f"ExecStart={Path(__file__).resolve()} ring {name}\n")
@@ -176,21 +179,42 @@ def set_reminder(text: str) -> tuple[datetime, str]:
     return at, about
 
 
+def how(name: str) -> dict:
+    """What the reminder does when it is due: {} is a card that stays, without a sound."""
+    try:
+        return json.loads((STATE / "reminders-how" / name).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
 def drop(name: str) -> None:
     if not re.fullmatch(r"blackwall-remind-[\d-]+", name):
         sys.exit("not a reminder")
     run("systemctl", "--user", "disable", "--now", f"{name}.timer")
-    for path in (UNITS / f"{name}.timer", UNITS / f"{name}.service", STATE / "reminders" / name):
+    for path in (UNITS / f"{name}.timer", UNITS / f"{name}.service", STATE / "reminders" / name, STATE / "reminders-how" / name):
         path.unlink(missing_ok=True)
     run("systemctl", "--user", "daemon-reload")
 
 
 def ring(name: str) -> None:
+    """Due: a card at the bottom right, and an entry in the notifications."""
     note = STATE / "reminders" / name
     about = note.read_text() if note.exists() else "Time is up"
-    # Critical, so it stays until it is seen and Do Not Disturb lets it through.
-    done = run("notify-send", "-a", "reminder", "-u", "critical", "-i", "alarm-symbolic", about, f"{datetime.now():%H:%M}")
-    if done.returncode == 0:
+    way = how(name)
+    here = Path(__file__).resolve().parent
+    quiet = run(here / "blackwall-quiet", "dnd-state").stdout.strip() == "true"
+    card = way.get("alarm") or not quiet        # an alarm is there to be heard
+    if card:
+        (STATE / "reminders-due").mkdir(parents=True, exist_ok=True)
+        (STATE / "reminders-due" / name).write_text(json.dumps(way | {"about": about, "at": time.time()}, ensure_ascii=False))
+        # Its own unit: this one ends now, and would take the card with it.
+        shown = run("systemd-run", "--user", "--collect", "--quiet", here / "blackwall-reminders", "--due")
+        card = shown.returncode == 0
+    # swaync keeps "reminder" in its list without a popup of its own; when there is
+    # no card, it is told to show one.
+    done = run("notify-send", "-a", "reminder" if card or quiet else "reminders", "-u", "critical" if not card and not quiet else "normal",
+               "-i", "blackwall-reminders", about, f"{datetime.now():%H:%M}")
+    if card or done.returncode == 0:
         drop(name)
 
 

@@ -11,6 +11,7 @@ local panels = {
     { ns = "waybar",                    alpha = 0.2  },
     { ns = "rofi",                      alpha = 0.15 },
     { ns = "bw_launcher",               alpha = 0.15 },
+    { ns = "bw_due",                    alpha = 0.15 },
     { ns = "notifications",             alpha = 0.15 },
     { ns = "eww_ios",                   alpha = 0.15 },
     { ns = "eww_calendar",              alpha = 0.15 },

@@ -49,3 +49,39 @@ def on_click(widget: Gtk.Widget, act) -> None:
     press = Gtk.GestureClick()
     press.connect("released", lambda *_: act())
     widget.add_controller(press)
+
+
+def menu_css(t) -> str:
+    """Small menus and questions, the same in every window."""
+    return f"""
+popover > contents {{ font-family: {t.font_ui}; background: {t.bg.alpha(96).css}; color: {t.fg.css}; border: none; border-radius: 18px; padding: 6px;
+                      box-shadow: inset 0 0 0 1px {t.rim.css}, 0 10px 30px rgba(0,0,0,0.35); }}
+popover > arrow {{ background: transparent; border: none; }}
+.pick {{ background: transparent; border: none; box-shadow: none; border-radius: 12px; padding: 8px 12px; min-height: 22px; font-weight: 500;
+         font-size: {t.size(14)}; color: {t.fg.css}; }}
+.pick .glyph {{ font-size: {t.size(16)}; min-width: 22px; }}
+.pick:hover {{ background: {t.hover.css}; }}
+.pick:disabled {{ color: {t.faint.css}; }}
+.pick.on {{ color: {t.accent.css}; }}
+.pick.on .glyph {{ color: {t.accent.css}; }}
+.sure {{ font-weight: 600; padding: 8px 12px 2px 12px; }}
+.yes, .no {{ border: none; box-shadow: none; border-radius: 12px; padding: 8px 14px; font-weight: 600; min-height: 0; }}
+.no {{ background: {t.raised_hi.css}; color: {t.fg.css}; }}
+.yes {{ background: {t.bad.css}; color: #fff; }}
+"""
+
+
+def glyph(sign: str) -> Gtk.Label:
+    return Gtk.Label(label=sign, css_classes=["glyph"])
+
+
+def pick(sign: str, title: str, act, end: Gtk.Widget | None = None, on: bool = False) -> Gtk.Button:
+    """A line of a small menu."""
+    inside = Gtk.Box(spacing=12)
+    inside.append(glyph(sign))
+    inside.append(Gtk.Label(label=title, xalign=0, hexpand=True))
+    if end:
+        inside.append(end)
+    button = Gtk.Button(child=inside, css_classes=["pick"] + (["on"] if on else []), can_focus=False)
+    button.connect("clicked", lambda *_: act())
+    return button

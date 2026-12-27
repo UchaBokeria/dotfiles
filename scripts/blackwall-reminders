@@ -3,6 +3,7 @@
 
     blackwall-reminders                  everything to come
     blackwall-reminders --day DATE       one day, beside the calendar
+    blackwall-reminders --due            the cards of those that are due
 
 In a terminal: blackwall-tools remind 20m tea
 """
@@ -11,6 +12,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "settings"), str(ROOT / "theme")]
+if sys.argv[1:] == ["--due"]:
+    from blackwall_settings.due import main as due
+    from blackwall_settings.reminders import T
+    sys.exit(due(T))
 from blackwall_settings.reminders import main  # noqa: E402
 
 sys.exit(main())
