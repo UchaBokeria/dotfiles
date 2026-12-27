@@ -1129,6 +1129,29 @@ there is no reason to run one when nobody is looking at the list.
 
 ---
 
+**Battery page** (laptop): click the battery in the Power section. The last 24
+hours as a chart, what each sleep cost, and the busiest programs. Also as JSON:
+`blackwall-power history`.
+
+## Settings
+
+`SUPER+CTRL+SPACE`, the cog in the control centre, or "Settings" in the launcher.
+`SUPER+I` opens it on the shortcuts.
+
+```
+blackwall-settings            # last page
+blackwall-settings keys       # look display windows input keys power net sound notify start all
+```
+
+- Every Hyprland option is under "Everything else"; the arrow beside a value
+  puts the rice's own value back.
+- Shortcuts: click one, press the new keys. The cross switches it off. A key
+  that is already in use is refused, with the name of what uses it.
+- A new resolution, scale or position goes back by itself after 12 seconds
+  unless you press "Keep it".
+- Choices live in `~/.local/state/blackwall/settings.json`, outside the repo, so
+  each machine keeps its own. Delete the file and reload to start over.
+
 ## Calendar
 
 The **date** half of the waybar clock opens it. Three views in one pane:

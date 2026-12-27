@@ -19,7 +19,7 @@ from . import store
 
 @dataclass
 class Row:
-    kind: str                       # switch slider choice list text button info keys newkey chart items
+    kind: str                       # switch slider choice list text button info keys newkey newrule newstart chart items
     title: str
     hint: str = ""
     opt: str = ""
@@ -31,6 +31,7 @@ class Row:
     step: float = 1
     unit: str = ""
     words: str = ""                 # extra search words
+    trial: bool = False             # shown first, kept only when confirmed
 
 
 @dataclass
@@ -39,6 +40,7 @@ class Page:
     icon: str
     title: str
     groups: list[tuple[str, list[Row]]] = field(default_factory=list)
+    more: Callable[[dict], list] | None = None      # groups that depend on what is connected
 
 
 def spawn(*cmd):
@@ -80,6 +82,7 @@ COMMON = {
     "hypr": lambda: {d["name"]: d for d in store.descriptions()},
     "kept": store.load,
     "idle": store.idle_times,
+    "screens": store.screens,
 }
 #: Slower questions, asked only for the page that shows the answer.
 ONLY = {
@@ -196,6 +199,48 @@ def own_shortcuts(f):
             ("Remove", lambda o=one: store.own_keys([x for x in store.load()["own"]["list"] if x != o]))]
 
 
+def rules_now(f):
+    for one in f["kept"].get("rules", {}).get("list", []):
+        yield one["class"], store.rule_text(one["what"]), [
+            ("Remove", lambda o=one: store.set_rules([r for r in store.load()["rules"]["list"] if r != o]))]
+
+
+def start_now(f):
+    for one in f["kept"].get("start", {}).get("list", []):
+        yield one["name"], "", [
+            ("Remove", lambda o=one: store.set_start([a for a in store.load()["start"]["list"] if a != o]))]
+
+
+def screen_groups(f) -> list[tuple[str, list["Row"]]]:
+    """One card per connected screen, drawn when the page opens."""
+    out = []
+    for m in f.get("screens") or []:
+        modes = [(x, x.replace("x", " × ", 1).replace("@", ", ").replace("Hz", " Hz")) for x in m.get("availableModes", [])]
+        now = f"{m['width']}x{m['height']}@{m['refreshRate']:.2f}Hz"
+        others = [o for o in f["screens"] if o["name"] != m["name"]]
+        places = [("auto", "Automatic")] + [p for o in others for p in (
+            (f"{o['x'] + int(o['width'] / o['scale'])}x{o['y']}", f"Right of {o['name']}"),
+            (f"{o['x'] - int(m['width'] / m['scale'])}x{o['y']}", f"Left of {o['name']}"),
+            (f"{o['x']}x{o['y'] - int(m['height'] / m['scale'])}", f"Above {o['name']}"))]
+        rows = [
+            Row("list", "Resolution", get=lambda _f, n=now: n, options=modes, trial=True,
+                set=lambda v, m=m: store.try_screen(m, mode=v.removesuffix("Hz"))),
+            Row("choice", "Size of everything", get=lambda _f, m=m: f"{m['scale']:g}", trial=True,
+                options=[(s, s) for s in ("1", "1.25", "1.5", "2")],
+                set=lambda v, m=m: store.try_screen(m, scale=float(v))),
+            Row("list", "Turned", get=lambda _f, m=m: m.get("transform", 0), options=store.TURNS, trial=True,
+                set=lambda v, m=m: store.try_screen(m, transform=v)),
+        ]
+        if len(places) > 1:
+            rows.append(Row("list", "Place", get=lambda _f, m=m: f"{m['x']}x{m['y']}", options=places, trial=True,
+                            set=lambda v, m=m: store.try_screen(m, position=v)))
+            rows.append(Row("switch", "On", get=lambda _f, m=m: not m.get("disabled"), trial=True,
+                            set=lambda on, m=m: store.try_screen(m, off=not on)))
+        name = " ".join(w for w in m.get("description", "").replace("Invalid Vendor Codename - ", "").split()[:4])
+        out.append((f"{m['name']}  {name}", rows))
+    return out
+
+
 def shortcut_groups() -> list[tuple[str, list["Row"]]]:
     groups: dict[str, list[Row]] = {}
     for group, key, name in store.shortcuts():
@@ -244,6 +289,7 @@ def build(laptop: bool) -> list[Page]:
                     set=lambda _: spawn(store.SCRIPTS / "rofi-paper"), words="theme colour color background"),
             ]),
         ]),
+        Page("display", "\U000f0379", "Display", [], more=screen_groups),
         Page("windows", "\U000f05b2", "Windows", [
             ("New windows", [
                 Row("choice", "Arrange", "In a row that scrolls sideways, or floating freely",
@@ -261,6 +307,10 @@ def build(laptop: bool) -> list[Page]:
                 Row("switch", "Snap floating windows", opt="general:snap:enabled"),
                 Row("switch", "A program asking for attention gets it", opt="misc:focus_on_activate"),
             ]),
+            ("Rules for one program", [
+                Row("items", "", options=rules_now),
+                Row("newrule", "Add a rule", "Pick a program that is open now", words="window rule float workspace"),
+            ]),
         ]),
         Page("input", "\U000f030c", "Keyboard & pointer", [
             ("Keyboard", [
@@ -275,6 +325,11 @@ def build(laptop: bool) -> list[Page]:
                 Row("choice", "Acceleration", opt="input:accel_profile",
                     options=[("", "Device"), ("adaptive", "Adaptive"), ("flat", "Flat")]),
                 Row("switch", "Left-handed", opt="input:left_handed"),
+                Row("list", "Pointer", get=lambda f: f["kept"].get("pointer", {}).get("theme") or store.gsetting("cursor-theme"),
+                    options=lambda f: [(n, n) for n in store.pointers()], set=lambda v: store.set_pointer(theme=v),
+                    words="cursor theme"),
+                Row("slider", "Pointer size", get=lambda f: f["kept"].get("pointer", {}).get("size", 24),
+                    set=lambda v: store.set_pointer(size=v), lo=16, hi=64, step=4, unit=" px"),
                 Row("slider", "Hide the pointer after", "0 keeps it visible",
                     opt="cursor:inactive_timeout", hi=30, unit=" s"),
             ]),
@@ -334,6 +389,10 @@ def build(laptop: bool) -> list[Page]:
                     get=lambda f: bool(f["reopen"].get("on")),
                     set=lambda on: store.script("reopen", "on" if on else "off")),
             ]),
+            ("Open at login", [
+                Row("items", "", options=start_now),
+                Row("newstart", "Add an app", words="autostart startup"),
+            ]),
             ("Between machines", [
                 Row("switch", "Show up in LocalSend", "Phones and computers nearby can send you files",
                     get=lambda f: f["share"].get("localsend", {}).get("on"),
@@ -353,13 +412,13 @@ def build(laptop: bool) -> list[Page]:
         Page("all", "\U000f0493", "Everything else", []),
     ]
     if laptop:
-        pages[2].groups.append(("Touchpad", [
+        next(p for p in pages if p.key == "input").groups.append(("Touchpad", [
             Row("switch", "Natural scrolling", "The page follows the fingers", opt="input:touchpad:natural_scroll"),
             Row("switch", "Tap to click", opt="input:touchpad:tap_to_click"),
             Row("switch", "Off while typing", opt="input:touchpad:disable_while_typing"),
             Row("slider", "Scroll speed", opt="input:touchpad:scroll_factor", lo=0.1, hi=3, step=0.1),
         ]))
-        pages.insert(1, Page("display", "\U000f0379", "Display", [
+        pages[1] = Page("display", "\U000f0379", "Display", [
             ("Built-in screen", [
                 Row("slider", "Brightness", get=lambda f: f["brightness"], set=tell("power", "brightness"), lo=1, unit="%"),
                 Row("choice", "Size of everything", get=power("scale"), set=tell("power", "scale"),
@@ -371,7 +430,7 @@ def build(laptop: bool) -> list[Page]:
                     get=power("effects"), set=tell("power", "effects"),
                     options=[("auto", "Automatic"), ("rich", "Rich"), ("calm", "Calm")]),
             ]),
-        ]))
+        ], more=screen_groups)
         pages.insert(5, Page("power", "\U000f0079", "Power & battery", [
             ("Now", [
                 Row("info", "Battery", get=lambda f: "{percent}%, {status}".format(**f["power"]["battery"]).lower()

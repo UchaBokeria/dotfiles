@@ -64,6 +64,25 @@ class Store(unittest.TestCase):
         seen = [self.s.plain(k) for _g, k, _n in self.s.shortcuts()]
         self.assertEqual(len(seen), len(set(seen)))
 
+    def test_rule_matches_one_class_exactly(self):
+        text = self.s.rule_lua({"class": 'a.b") os.exit(', "what": "ws:3"})
+        self.assertEqual(text.count('"'), 4)
+        self.assertIn('workspace = "3"', text)
+        self.assertIn("a\\092.b", text)
+
+    def test_screen_is_kept_only_when_confirmed(self):
+        now = {"name": "DP-1", "width": 1920, "height": 1080, "refreshRate": 60.0, "x": 0, "y": 0, "scale": 1.0}
+        self.assertTrue(self.s.try_screen(now, scale=1.5)[0])
+        self.assertNotIn("screens", self.s.load())
+        self.s.keep_screen()
+        self.assertEqual(self.s.load()["screens"]["DP-1"]["scale"], 1.5)
+        self.assertIn('scale = "1.5"', self.s.LUA.read_text())
+
+    def test_the_only_screen_stays_on(self):
+        self.s.run = lambda *c, **k: (True, '[{"name": "DP-1"}]')
+        now = {"name": "DP-1", "width": 1, "height": 1, "refreshRate": 60.0, "x": 0, "y": 0, "scale": 1}
+        self.assertIn("only screen", self.s.try_screen(now, off=True)[1])
+
     def test_idle_times(self):
         self.s.subprocess = type("Quiet", (), {"Popen": staticmethod(lambda *a, **k: None), "DEVNULL": -3})
         self.assertEqual(self.s.idle_times(),

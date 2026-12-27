@@ -89,6 +89,8 @@ popover row:hover, popover row:selected {{ background: {t.accent_lo.css}; }}
 .keycap:hover {{ background: {t.hover.css}; }}
 .keycap.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
 .keycap.off {{ color: {t.faint.css}; }}
+.ask {{ background: {t.bg.css}; border-radius: 999px; padding: 8px 10px 8px 20px; margin: 18px; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.push.go {{ background: {t.accent.css}; color: {t.on_accent.css}; box-shadow: none; }}
 .reset:hover {{ background: {t.accent_lo.css}; }}
 .toast {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: 999px; padding: 9px 20px; margin: 18px;
           box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
@@ -133,6 +135,7 @@ class Window(Gtk.ApplicationWindow):
         self.toast.set_child(self.said)
         over = Gtk.Overlay(child=self.stack)
         over.add_overlay(self.toast)
+        self.over = over
         body = Gtk.Box()
         body.append(side)
         body.append(over)
@@ -183,7 +186,8 @@ class Window(Gtk.ApplicationWindow):
     def show(self, page: P.Page) -> None:
         if self.now != page.key or self.search.get_text():
             return
-        self.put(page.title, page.groups or P.everything(self.facts["hypr"]), page.key)
+        groups = page.groups + (page.more(self.facts) if page.more else [])
+        self.put(page.title, P.everything(self.facts["hypr"]) if page.key == "all" else groups, page.key)
 
     def find(self, text: str) -> None:
         words = text.lower().split()
@@ -289,15 +293,49 @@ class Window(Gtk.ApplicationWindow):
     def change(self, row: P.Row, value) -> None:
         if self.loading:
             return
-        self.do((lambda: store.set_option(row.opt, value)) if row.opt else (lambda: row.set(value)))
+        self.do((lambda: store.set_option(row.opt, value)) if row.opt else (lambda: row.set(value)),
+                self.confirm if row.trial else None)
 
-    def do(self, work) -> None:
+    def confirm(self) -> None:
+        """A screen setting can leave nothing to see, so silence means no."""
+        left = [12]
+        text = Gtk.Label()
+        bar = Gtk.Box(spacing=12, css_classes=["ask"], halign=Gtk.Align.CENTER, valign=Gtk.Align.END)
+        keep, back = Gtk.Button(label="Keep it", css_classes=["push", "go"]), Gtk.Button(label="Go back", css_classes=["push"])
+
+        def close(work):
+            if left[0] < 0:
+                return
+            left[0] = -1
+            self.over.remove_overlay(bar)
+            self.do(work)
+
+        def tick():
+            if left[0] < 0:
+                return False
+            text.set_label(f"Does this look right? Going back in {left[0]} s")
+            left[0] -= 1
+            if left[0] < 0:
+                left[0] = 0
+                close(store.drop_screen)
+                return False
+            return True
+        keep.connect("clicked", lambda *_: close(store.keep_screen))
+        back.connect("clicked", lambda *_: close(store.drop_screen))
+        for part in (text, back, keep):
+            bar.append(part)
+        self.over.add_overlay(bar)
+        tick()
+        GLib.timeout_add_seconds(1, tick)
+        self.connect("close-request", lambda *_: close(store.drop_screen) and False)
+
+    def do(self, work, after=None) -> None:
         def go():
             try:
                 ok, said = work() or (True, "")
             except Exception as problem:            # noqa: BLE001 - shown to the owner
                 ok, said = False, str(problem)
-            GLib.idle_add(lambda: self.done(ok, said) and False)
+            GLib.idle_add(lambda: (self.done(ok, said), after() if ok and after else None) and False)
         threading.Thread(target=go, daemon=True).start()
 
     def done(self, ok: bool, said: str) -> None:
@@ -492,6 +530,37 @@ class Window(Gtk.ApplicationWindow):
         keys.connect("clicked", lambda b: self.record(b, add))
         for part in (name, what, keys):
             box.append(part)
+        return box
+
+    def make_newrule(self, _row, _value):
+        box = Gtk.Box(spacing=8)
+        names = store.classes()
+        what = [(k, v[0]) for k, v in store.RULES.items()] + [(f"ws:{n}", f"Opens on workspace {n}") for n in range(1, 11)]
+        who = Gtk.DropDown.new_from_strings([n[:28] for n in names] or ["Nothing is open"])
+        does = Gtk.DropDown.new_from_strings([n for _k, n in what])
+        add = Gtk.Button(label="Add", css_classes=["push"], sensitive=bool(names))
+        add.connect("clicked", lambda *_: self.do(lambda: store.set_rules(
+            store.load().get("rules", {}).get("list", []) + [{"class": names[who.get_selected()], "what": what[does.get_selected()][0]}])))
+        for part in (who, does, add):
+            box.append(part)
+        return box
+
+    def make_newstart(self, _row, _value):
+        box = Gtk.Box(spacing=8)
+        apps = sorted(((a.get_id(), a.get_display_name()) for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()),
+                      key=lambda a: a[1].lower())
+        pick = Gtk.DropDown(model=Gtk.StringList.new([n[:36] for _i, n in apps]), enable_search=True,
+                            expression=Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        add = Gtk.Button(label="Add", css_classes=["push"])
+
+        def go(*_):
+            app, name = apps[pick.get_selected()]
+            mine = store.load().get("start", {}).get("list", [])
+            if all(a["id"] != app for a in mine):
+                self.do(lambda: store.set_start(mine + [{"id": app, "name": name}]))
+        add.connect("clicked", go)
+        box.append(pick)
+        box.append(add)
         return box
 
     # ---- battery history -----------------------------------------------------

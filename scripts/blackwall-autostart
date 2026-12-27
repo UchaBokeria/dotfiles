@@ -296,6 +296,16 @@ start_script barws blackwall-bar-workspaces "$BW/scripts/blackwall-bar-workspace
 # nothing until `restore` has had its turn, and `restore` acts once per boot,
 # so running it on every pass is safe.
 start_script session "blackwall-reopen watch" "$BW/scripts/blackwall-reopen" watch
+
+# Apps chosen in Settings, "Open at login": once per login, not on every reload.
+start_apps="$HOME/.local/state/blackwall/start-apps"
+opened="$RUN/start-apps.${HYPRLAND_INSTANCE_SIGNATURE:-none}"
+if (( ! status_only )) && [[ -s "$start_apps" && ! -e "$opened" ]]; then
+    : >"$opened"
+    while IFS= read -r app; do
+        [[ "$app" == *.desktop ]] && setsid -f gtk-launch "$app" >/dev/null 2>&1 9>&- </dev/null
+    done <"$start_apps"
+fi
 if ! ((status_only)); then
     setsid "$BW/scripts/blackwall-reopen" restore >>"$RUN/session.log" 2>&1 9>&- &
 fi

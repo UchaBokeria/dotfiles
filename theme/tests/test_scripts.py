@@ -27,6 +27,8 @@ CHEATSHEET = ROOT / "docs" / "cheatsheet.md"
 # Backends, daemons and privileged helpers. eww, waybar and hypr invoke these
 # by full path; a link would add a second name for the same file.
 NOT_ON_PATH = {
+    "blackwall-repo-link",      # run by the installer
+    "blackwall-tailscale",      # linked under the name tailscale by the installer
     "link-bin",
     "sddm-installer",
     "blackwall-cal-ui",

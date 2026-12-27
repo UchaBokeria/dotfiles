@@ -115,10 +115,17 @@ def option(name: str):
 
 
 def write_lua() -> None:
-    chosen = load().get("hypr", {})
+    data = load()
+    chosen = data.get("hypr", {})
     lines = ["-- Written by the Settings app. Change things there, not here."]
     # One call per option: a value a newer Hyprland refuses costs only itself.
     lines += [f"pcall(hl.config, {table({k: v})})" for k, v in chosen.items()]
+    lines += [f"pcall(hl.monitor, {monitor_lua(m)})" for m in data.get("screens", {}).values()]
+    lines += [f"pcall(hl.window_rule, {rule_lua(r)})" for r in data.get("rules", {}).get("list", [])]
+    if pointer := data.get("pointer", {}).get("theme"):
+        size = data["pointer"].get("size", 24)
+        lines += [f'hl.env("{name}", {lua(str(value))})' for name, value in (
+            ("XCURSOR_THEME", pointer), ("XCURSOR_SIZE", size), ("HYPRCURSOR_SIZE", size))]
     write(LUA, "\n".join(lines) + "\n")
 
 
@@ -238,3 +245,130 @@ def set_idle(name: str, seconds: int) -> tuple[bool, str]:
     subprocess.Popen(["hypridle", "-c", str(IDLE)], start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return (False, note) if note else (True, "")
+
+
+# ---- screens ---------------------------------------------------------------
+TURNS = [(0, "Normal"), (1, "Right"), (2, "Upside down"), (3, "Left")]
+
+
+def screens() -> list[dict]:
+    """Connected screens. The laptop's own belongs to blackwall-power."""
+    ok, out = run("hyprctl", "monitors", "all", "-j")
+    try:
+        found = json.loads(out) if ok else []
+    except ValueError:
+        found = []
+    return [m for m in found if not m["name"].startswith(("eDP", "LVDS", "HEADLESS"))]
+
+
+def monitor_lua(m: dict) -> str:
+    if m.get("off"):
+        return "{ output = %s, disabled = true }" % lua(m["output"])
+    return "{ output = %s, mode = %s, position = %s, scale = %s, transform = %d }" % (
+        lua(m["output"]), lua(m.get("mode", "preferred")), lua(m.get("position", "auto")),
+        lua(str(m.get("scale", "auto"))), int(m.get("transform", 0)))
+
+
+def try_screen(now: dict, **change) -> tuple[bool, str]:
+    """Show it without keeping it; keep_screen() or a reload decides."""
+    want = {"output": now["name"], "mode": f"{now['width']}x{now['height']}@{now['refreshRate']:.2f}",
+            "position": f"{now['x']}x{now['y']}", "scale": now["scale"], "transform": now.get("transform", 0)}
+    want |= load().get("screens", {}).get(now["name"], {}) | change
+    if want.get("off") and sum(not m.get("disabled") for m in json.loads(run("hyprctl", "monitors", "-j")[1] or "[]")) < 2:
+        return False, "This is the only screen that is on"
+    ok, out = run("hyprctl", "eval", f"hl.monitor({monitor_lua(want)})")
+    if not ok or out.strip() != "ok":
+        return False, out
+    TRIED[now["name"]] = want
+    return True, ""
+
+
+TRIED: dict[str, dict] = {}
+
+
+def keep_screen() -> tuple[bool, str]:
+    for name, want in TRIED.items():
+        save("screens", name, want)
+    TRIED.clear()
+    write_lua()
+    return True, ""
+
+
+def drop_screen() -> tuple[bool, str]:
+    TRIED.clear()
+    return run("hyprctl", "reload")
+
+
+# ---- rules for one program's windows ---------------------------------------
+RULES = {"float": ("Always floats", {"float": True}), "tile": ("Always in the row", {"tile": True}),
+         "pin": ("Stays above, on every workspace", {"float": True, "pin": True}),
+         "full": ("Opens full screen", {"fullscreen": True}), "max": ("Opens maximized", {"maximize": True}),
+         "glass": ("On glass", {"tag": "+hyprglass_enabled", "opacity": "0.86 0.80"}),
+         "solid": ("Never see-through", {"opaque": True, "no_blur": True}),
+         "awake": ("Keeps the screen on while full screen", {"idle_inhibit": "fullscreen"})}
+
+
+def rule_lua(rule: dict) -> str:
+    what = rule["what"]
+    effect = {"workspace": what.split(":", 1)[1]} if what.startswith("ws:") else RULES[what][1]
+    inside = ", ".join(f"{k} = {lua(v)}" for k, v in effect.items())
+    return "{ match = { class = %s }, %s }" % (lua("^(" + re.escape(rule["class"]) + ")$"), inside)
+
+
+def rule_text(what: str) -> str:
+    return f"Opens on workspace {what[3:]}" if what.startswith("ws:") else RULES[what][0]
+
+
+def set_rules(rules: list[dict]) -> tuple[bool, str]:
+    before = load().get("rules", {}).get("list", [])
+    for rule in rules:
+        if rule not in before:
+            ok, out = run("hyprctl", "eval", f"hl.window_rule({rule_lua(rule)})")
+            if out.strip() != "ok":
+                return False, out
+    save("rules", "list", rules)
+    write_lua()
+    return run("hyprctl", "reload")
+
+
+def classes() -> list[str]:
+    ok, out = run("hyprctl", "clients", "-j")
+    try:
+        return sorted({c["class"] for c in json.loads(out) if c.get("class")}, key=str.lower) if ok else []
+    except ValueError:
+        return []
+
+
+# ---- apps at login, pointer --------------------------------------------------
+START = STATE / "start-apps"
+
+
+def set_start(apps: list[dict]) -> tuple[bool, str]:
+    save("start", "list", apps)
+    write(START, "".join(a["id"] + "\n" for a in apps))
+    return True, ""
+
+
+def pointers() -> list[str]:
+    found = set()
+    for base in (Path.home() / ".icons", Path.home() / ".local/share/icons", Path("/usr/share/icons")):
+        found |= {p.parent.name for p in base.glob("*/cursors")} | {p.parent.name for p in base.glob("*/manifest.hl")}
+    return sorted(found, key=str.lower)
+
+
+def set_pointer(theme: str | None = None, size: int | None = None) -> tuple[bool, str]:
+    now = load().get("pointer", {})
+    theme, size = theme or now.get("theme") or gsetting("cursor-theme") or "Adwaita", int(size or now.get("size", 24))
+    ok, out = run("hyprctl", "setcursor", theme, size)
+    if not ok:
+        return False, out
+    run("gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme)
+    run("gsettings", "set", "org.gnome.desktop.interface", "cursor-size", size)
+    save("pointer", "theme", theme)
+    save("pointer", "size", size)
+    write_lua()
+    return True, ""
+
+
+def gsetting(name: str) -> str:
+    return run("gsettings", "get", "org.gnome.desktop.interface", name)[1].strip("'")
