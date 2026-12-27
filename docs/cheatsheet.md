@@ -7,6 +7,13 @@ Prefix is **C-a** (tmux). `SUPER` is the Windows/Meta key.
 
 ---
 
+## If the shortcuts do nothing
+
+| the sign | what it is | the way out |
+|---|---|---|
+| the bar says **Shortcuts off** | `SUPER+Escape` was pressed: every shortcut goes to the program instead | `SUPER+Escape` again, or click the sign |
+| typing works, `SUPER` does nothing | the laptop's own Windows key lock (ROG keyboards) | `Fn` + Windows key |
+
 ## Screen capture
 
 Every capture goes to **the clipboard and to disk**, so you can paste it
