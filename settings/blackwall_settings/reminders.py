@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from datetime import date, datetime, timedelta
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -24,6 +25,7 @@ from blackwall_theme.live import follow  # noqa: E402
 
 from .due import said, spotify_uri  # noqa: E402
 from .kit import EASE, glide, glyph, menu_css, pick  # noqa: E402
+from . import timepick  # noqa: E402
 
 _loader = SourceFileLoader("blackwall_tools", str(Path(__file__).resolve().parents[2] / "scripts/blackwall-tools"))
 T = module_from_spec(spec_from_loader(_loader.name, _loader))
@@ -52,13 +54,14 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
 .add:disabled {{ opacity: 0.25; transform: scale(0.86); }}
 .meant {{ font-size: {t.size(13)}; color: {t.muted.css}; margin: 0 6px; }}
 .meant.good {{ color: {t.accent.css}; font-weight: 600; }}
-.chip {{ background: {t.sunken.css}; color: {t.fg.css}; border: none; border-radius: 999px; padding: 5px 13px; min-height: 0; font-size: {t.size(13)};
+.chip {{ background: {t.sunken.css}; color: {t.fg.css}; border: none; border-radius: 999px; padding: 5px 11px; min-height: 0; font-size: {t.size(13)};
          font-weight: 500; box-shadow: inset 0 0 0 1px {t.edge.css}; transition: background 180ms {EASE}; }}
 .chip:hover {{ background: {t.accent_lo.css}; }}
 .chip .glyph {{ font-size: {t.size(14)}; color: inherit; }}
 .chip.on {{ background: {t.accent_lo.css}; color: {t.accent.css}; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .glyph {{ font-family: {t.font_icon}; }}
 {menu_css(t)}
+{timepick.css(t)}
 .day {{ font-size: {t.size(14)}; font-weight: 700; color: {t.accent.css}; margin: 14px 4px 6px 4px; }}
 .card {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: 18px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .row {{ padding: 11px 10px 11px 14px; }}
@@ -77,6 +80,13 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
 scrollbar {{ background: transparent; border: none; }}
 scrollbar slider {{ background: {t.edge.css}; border: none; border-radius: 999px; min-width: 5px; }}
 """
+
+
+def song() -> tuple[str, str, bool]:
+    """What Spotify has open: its URI, title with artist, and whether it plays. An advert has no URI."""
+    line = said("playerctl", "-p", "spotify", "metadata", "--format", "{{mpris:trackid}}\t{{title}}, {{artist}}\t{{status}}")
+    track, name, state = (line.split("\t") + ["", "", ""])[:3]
+    return spotify_uri(track.replace("/com/", "").replace("/", ":")), name, state == "Playing"
 
 
 def coming() -> list[tuple[datetime, str, str]]:
@@ -123,12 +133,13 @@ class Window(Gtk.ApplicationWindow):
     """All reminders, or one day of the calendar with its plans (things without a time)."""
 
     def __init__(self, app, day: date | None = None):
-        super().__init__(application=app, title=BESIDE if day else "Reminders", default_width=440 if day else 480,
+        super().__init__(application=app, title=BESIDE if day else "Reminders", default_width=440 if day else 500,
                          default_height=560 if day else 620, decorated=False)
         self.day = day
         self.shown = None
         self.taken = None           # puts back what was removed last
         self.gone: set[str] = set()
+        self.waiting = None         # what Spotify had open when a song was asked for
         self.changing = ""          # the reminder being rewritten; it stays until the new one is saved
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["all"])
 
@@ -156,6 +167,12 @@ class Window(Gtk.ApplicationWindow):
             chip = Gtk.Button(label=name, css_classes=["chip"], can_focus=False)
             chip.connect("clicked", lambda _b, w=words: self.time(w))
             chips.append(chip)
+        inside = Gtk.Box(spacing=5)
+        inside.append(glyph("󰥔"))
+        inside.append(Gtk.Label(label="Pick"))
+        other = Gtk.Button(child=inside, css_classes=["chip"], can_focus=False, tooltip_text="Any time" if day else "Any day and time")
+        other.connect("clicked", self.pick_time)
+        chips.append(other)
         page.append(chips)
         self.way: dict = {}         # what it does when it is due; {} is a card that stays
         self.hows = Gtk.Box(spacing=6)
@@ -189,6 +206,8 @@ class Window(Gtk.ApplicationWindow):
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.key)
         self.add_controller(keys)
+        self.connect("notify::is-active", lambda *_: self.back())
+        self.connect("close-request", lambda *_: setattr(self, "waiting", None))
         self.read()
         self.draw()
         GLib.timeout_add_seconds(5, self.draw)
@@ -227,6 +246,8 @@ class Window(Gtk.ApplicationWindow):
         if alarm:
             sound = self.way.get("sound") or {}
             chip("󰎈", sound.get("title") or "Bell", bool(sound), self.sounds, "What it plays")
+            if self.waiting:
+                chip("󰓇", "Play a song there", True, lambda _b: self.stop_waiting(), "The song you play in Spotify is taken. Click to leave it")
         else:
             chip("󰐃" if stay else "󰤱", "Stays until answered" if stay else "Goes away by itself", False,
                  lambda _b: self.set_way(stay=not stay), "How long the card is on the screen")
@@ -260,10 +281,9 @@ class Window(Gtk.ApplicationWindow):
             pop.popdown()
             self.set_sound(sound)
         box.append(pick("󰂞", "Bell", lambda: take({}), on=not self.way.get("sound")))
-        playing = said("playerctl", "-p", "spotify", "metadata", "--format", "{{mpris:trackid}}\t{{title}}, {{artist}}").partition("\t")
-        track = spotify_uri(playing[0].replace("/com/", "").replace("/", ":"))
+        track, name, _plays = song()
         if track:
-            box.append(pick("󰓇", short(playing[2]), lambda: take({"uri": track, "title": playing[2]})))
+            box.append(pick("󰓇", short(name), lambda: take({"uri": track, "title": name})))
 
         def copied(clip, answer) -> None:
             try:
@@ -273,11 +293,68 @@ class Window(Gtk.ApplicationWindow):
             if (link := spotify_uri(text)) and link != track:
                 box.insert_child_after(pick("󰆒", "The copied Spotify link", lambda: take({"uri": link, "title": "Spotify"})), box.get_first_child())
         self.get_clipboard().read_text_async(None, copied)
-        if not track:
-            box.append(pick("󰓇", "Open Spotify to choose a song", lambda: (pop.popdown(), subprocess.Popen(
-                ["hyprctl", "dispatch", 'hl.dsp.exec_cmd("spotify")'], stdout=subprocess.DEVNULL))))
+        box.append(pick("󰍉", "Another song in Spotify" if track else "Choose a song in Spotify", lambda: (pop.popdown(), self.from_spotify())))
         box.append(pick("󰈣", "A music file", lambda: (pop.popdown(), self.file())))
         pop.popup()
+
+    def from_spotify(self) -> None:
+        """Go to Spotify and take the song that is played there."""
+        track, _name, plays = song()
+        self.waiting = this = {"had": track if plays else "", "got": "", "clip": "", "left": False}
+
+        def before(clip, answer) -> None:
+            try:
+                this["clip"] = spotify_uri(clip.read_text_finish(answer) or "")
+            except GLib.Error:
+                pass
+        self.get_clipboard().read_text_async(None, before)
+        self.show_way()
+        subprocess.Popen(["hyprctl", "dispatch", 'hl.dsp.focus({ window = "class:^(Spotify|spotify)$" })' if track or said("pgrep", "-x", "spotify")
+                          else 'hl.dsp.exec_cmd("spotify")'], stdout=subprocess.DEVNULL)
+        T.tell("Play a song in Spotify", "It becomes the sound of the alarm", "-t", "6000")
+        until = GLib.get_monotonic_time() + 600_000_000
+
+        def listen() -> None:
+            while self.waiting is this and GLib.get_monotonic_time() < until:
+                track, name, plays = song()
+                if plays and track and track not in (this["had"], this["got"]):
+                    this["had"], this["got"] = "", track        # now the first one may be chosen as well
+                    GLib.idle_add(lambda t=track, n=name: self.heard(this, t, n) and False)
+                time.sleep(0.8)
+            GLib.idle_add(lambda: self.waiting is this and self.stop_waiting() and False)
+        threading.Thread(target=listen, daemon=True).start()
+
+    def heard(self, this: dict, track: str, name: str) -> None:
+        """Another song after this one is taken as well, until the owner is back here."""
+        if self.waiting is this:
+            self.set_sound({"uri": track, "title": name})
+            T.tell(f"“{short(name, 40)}”", "is the sound of the alarm. Play another one to change it", "-t", "5000",
+                   "-h", "string:x-canonical-private-synchronous:alarm-sound")
+
+    def stop_waiting(self) -> None:
+        self.waiting = None
+        self.show_way()
+
+    def back(self) -> None:
+        """Back from Spotify: with a song it is done; a link copied there counts too."""
+        this = self.waiting
+        if this and not self.is_active():
+            this["left"] = True
+        if not this or not self.is_active() or not this["left"]:
+            return
+        if this["got"]:
+            self.stop_waiting()
+            return
+
+        def copied(clip, answer) -> None:
+            try:
+                link = spotify_uri(clip.read_text_finish(answer) or "")
+            except GLib.Error:
+                return
+            if link and self.waiting is this and link != this["clip"]:
+                self.waiting = None
+                self.set_sound({"uri": link, "title": "Spotify link"})
+        self.get_clipboard().read_text_async(None, copied)
 
     def file(self) -> None:
         kinds = Gtk.FileFilter(name="Music")
@@ -327,6 +404,30 @@ class Window(Gtk.ApplicationWindow):
         self.text.set_text(f"{words} {about}")
         self.text.grab_focus()
         self.text.set_position(-1)
+
+    def pick_time(self, button: Gtk.Widget) -> None:
+        found, now = self.understood(), datetime.now()
+        start = found[0] if found else now + timedelta(minutes=65 - now.minute % 5)
+        if self.day and not found:
+            start = datetime.combine(self.day, start.time() if self.day == now.date() else datetime.min.replace(hour=9).time())
+
+        def done(at: datetime) -> None:
+            pop.popdown()
+            gap = (at.date() - now.date()).days
+            day = "" if self.day or not gap else "tomorrow " if gap == 1 else f"{at:%Y-%m-%d} "
+            self.time(f"{day}{at:%H:%M}")
+        box = timepick.Picker(start, done, lambda at: f"{day_of(at, datetime.now())} at {at:%H:%M}, {left(at, datetime.now())}", self.day)
+        pop = Gtk.Popover(child=box, has_arrow=False, position=Gtk.PositionType.BOTTOM, halign=Gtk.Align.END)
+        # Not on the button: it takes no focus, and then nothing inside it can either.
+        row = button.get_parent()
+        pop.set_parent(row)
+        _ok, place = button.compute_bounds(row)
+        spot = Gdk.Rectangle()
+        spot.x, spot.y, spot.width, spot.height = int(place.get_x()), int(place.get_y()), int(place.get_width()), int(place.get_height())
+        pop.set_pointing_to(spot)
+        pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
+        pop.popup()
+        box.hour.grab_focus()
 
     def add(self) -> None:
         typed = self.text.get_text().strip()
