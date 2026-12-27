@@ -32,53 +32,42 @@ if not is_vscode then
   end
  end
 
- -- Function to run opencode command in terminal
- local function run_opencode(cmd)
-  -- Save current window
+ -- Open opencode, or hand the prompt to the one that is already open.
+ -- The prompt holds text from whatever file is open, so it must never reach a
+ -- shell: opencode is started from an argument list, not a command line.
+ local function run_opencode(prompt)
   opencode_state.prev_win = vim.api.nvim_get_current_win()
 
-  -- Open terminal window if not open
-  if not opencode_state.is_open or not opencode_state.win or not vim.api.nvim_win_is_valid(opencode_state.win) then
-   -- Create a new terminal buffer first
+  local open = opencode_state.is_open and opencode_state.win and vim.api.nvim_win_is_valid(opencode_state.win)
+  if open then
+   vim.api.nvim_set_current_win(opencode_state.win)
+   if prompt then
+    -- Control characters could end the paste early or act as key presses.
+    local text = prompt:gsub('[%z\1-\8\11-\31\127]', '')
+    vim.fn.chansend(opencode_state.job, '\27[200~' .. text .. '\27[201~\r')
+   end
+  else
    local buf = vim.api.nvim_create_buf(false, true)
-
-   -- Split vertically on the right and open terminal
    vim.cmd 'botright vsplit'
    opencode_state.win = vim.api.nvim_get_current_win()
    vim.api.nvim_win_set_width(opencode_state.win, math.floor(vim.o.columns * 0.4))
+   vim.api.nvim_win_set_buf(opencode_state.win, buf)
+   opencode_state.buf = buf
    opencode_state.is_open = true
 
-   -- Set the buffer in the window
-   vim.api.nvim_win_set_buf(opencode_state.win, buf)
-
-   -- Start terminal with opencode command
-   vim.fn.termopen(cmd, {
+   local argv = { 'opencode' }
+   if prompt then
+    argv[2] = '--prompt=' .. prompt
+   end
+   opencode_state.job = vim.fn.termopen(argv, {
     on_exit = function()
-     opencode_state.is_open = false
+     if opencode_state.buf == buf then
+      opencode_state.is_open = false
+     end
     end,
    })
-
-   -- Store the buffer reference
-   opencode_state.buf = buf
-  else
-   -- Focus existing window
-   vim.api.nvim_set_current_win(opencode_state.win)
-
-   -- Send command to existing terminal
-   local job_id = vim.b[opencode_state.buf].terminal_job_id
-   if job_id then
-    vim.fn.chansend(job_id, cmd .. '\n')
-   else
-    -- Fallback: restart terminal if job_id is not available
-    vim.fn.termopen(cmd, {
-     on_exit = function()
-      opencode_state.is_open = false
-     end,
-    })
-   end
   end
 
-  -- Enter insert mode
   vim.cmd 'startinsert'
  end
 
@@ -95,7 +84,7 @@ if not is_vscode then
    end
   else
    -- Open opencode
-   run_opencode 'opencode'
+   run_opencode()
   end
  end
 
@@ -118,27 +107,27 @@ if not is_vscode then
   local line = get_current_line()
   local linenr = vim.fn.line '.'
   local filename = vim.fn.expand '%:t'
-  run_opencode(string.format('opencode --prompt "Explain line %d in %s: %s"', linenr, filename, line))
+  run_opencode(string.format('Explain line %d in %s: %s', linenr, filename, line))
  end, { desc = 'OpenCode: Ask about line' })
 
  -- OpenCode ask about selection
  map('v', '<leader>os', function()
   local selection = get_visual_selection()
   local filename = vim.fn.expand '%:t'
-  run_opencode(string.format('opencode --prompt "Explain this code from %s: %s"', filename, selection))
+  run_opencode(string.format('Explain this code from %s: %s', filename, selection))
  end, { desc = 'OpenCode: Ask about selection' })
 
  -- OpenCode ask about current file
  map('n', '<leader>of', function()
   local filename = vim.fn.expand '%:p'
-  run_opencode(string.format('opencode --prompt "Review this file: %s"', filename))
+  run_opencode('Review this file: ' .. filename)
  end, { desc = 'OpenCode: Ask about file' })
 
  -- OpenCode custom query
  map('n', '<leader>oq', function()
   local query = vim.fn.input 'OpenCode query: '
   if query and query ~= '' then
-   run_opencode(string.format('opencode --prompt "%s"', query))
+   run_opencode(query)
   end
  end, { desc = 'OpenCode: Custom query' })
 
@@ -171,7 +160,10 @@ if not is_vscode then
     map('t', '<leader>on', function()
      vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<C-\\><C-n>', true, false, true), 'n', false)
      vim.schedule(function()
-      run_opencode 'opencode'
+      if opencode_state.is_open then
+       toggle_opencode()
+      end
+      run_opencode()
      end)
     end, vim.tbl_extend('force', opts, { desc = 'OpenCode: New session' }))
 
