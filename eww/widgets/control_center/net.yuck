@@ -59,25 +59,50 @@
         (label :class "list-tick" :valign "center"
                :text {entry.active ? "󰄬" : ""})))))
 
+;; A small round action at the end of a row. Its own click, never the row's.
+(defwidget row_act [icon tip onclick ?danger ?busy]
+  (eventbox :cursor "hand2" :valign "center"
+    (button :class "row-act ${danger ?: false ? "danger" : ""} ${busy ?: false ? "busy" : ""}"
+            :tooltip tip :onclick onclick
+      icon)))
+
 (defwidget bt_entry [entry]
-  (eventbox :cursor "hand2"
-    (button :class "list-row ${entry.connected ? "on" : ""}"
-            :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-${entry.connected ? "disconnect" : "connect"} ${entry.mac}"
-      ;; The glyph is the device's own kind, from bluetoothctl's Icon property -
-      ;; headphones, a mouse, a keyboard - so a list of five devices stops
-      ;; being five identical runes and a column of names.
+  (box :class "list-row ${entry.connected ? "on" : ""}"
+       :orientation "h" :space-evenly false :spacing 6
+    ;; The glyph is the device's own kind, from bluetoothctl's Icon property -
+    ;; headphones, a mouse, a keyboard - so a list of five devices stops
+    ;; being five identical runes and a column of names.
+    (eventbox :cursor "hand2" :hexpand true
+              :onclick {entry.connected ? "" : "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-connect ${entry.mac}"}
       (box :orientation "h" :space-evenly false :spacing 11
         (box :class "bt-badge ${entry.connected ? "on" : ""}" :valign "center"
           (label :class "bt-badge-icon"
                  :text {net_busy == "bt:${entry.mac}" ? "󰑐" : entry.glyph}))
         (box :orientation "v" :space-evenly false :hexpand true
-          (label :class "list-name" :text {entry.name} :xalign 0 :limit-width 26)
+          (label :class "list-name" :text {entry.name} :xalign 0 :limit-width 20)
           (label :class "list-meta" :xalign 0
-                 :text {net_busy == "bt:${entry.mac}"
-                        ? (entry.connected ? "disconnecting" : "connecting")
-                        : (entry.connected ? "connected" : entry.mac)}))
-        (label :class "list-tick" :valign "center"
-               :text {entry.connected ? "󰄬" : ""})))))
+                 :text {bt_arm == entry.mac ? "remove this device?"
+                        : net_busy == "bt:${entry.mac}" ? "working"
+                        : entry.connected ? (entry.battery != "" ? "connected · battery ${entry.battery}%" : "connected")
+                        : entry.paired ? "not connected" : "new device, click to pair"}))))
+    ;; Removing asks once more in the same place: it forgets the pairing.
+    (box :orientation "h" :space-evenly false :spacing 4 :visible {bt_arm == entry.mac}
+      (row_act :icon "󰄬" :tip "Yes, remove it" :danger true
+               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-forget ${entry.mac}")
+      (row_act :icon "󰅖" :tip "Keep it" :onclick "eww update bt_arm=''"))
+    (box :orientation "h" :space-evenly false :spacing 4 :visible {bt_arm != entry.mac}
+      (box :visible {!entry.connected}
+        (row_act :icon "󰌘" :tip {entry.paired ? "Connect" : "Pair and connect"}
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-connect ${entry.mac}"))
+      (box :visible {entry.connected}
+        (row_act :icon "󰑐" :tip "Reconnect: disconnects, then connects again"
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-reconnect ${entry.mac}"))
+      (box :visible {entry.connected}
+        (row_act :icon "󰌙" :tip "Disconnect"
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui bt-disconnect ${entry.mac}"))
+      (box :visible {entry.paired}
+        (row_act :icon "󰆴" :tip "Remove this device" :danger true
+                 :onclick "eww update bt_arm=${entry.mac}")))))
 
 (defwidget net_back [title]
   (box :class "net-back-row" :orientation "h" :space-evenly false :spacing 8
@@ -117,10 +142,9 @@
       (net_row :icon "vpn"
                :title {vpn_status.ts.up && vpn_status.ts.tailnet != ""
                        ? vpn_status.ts.tailnet : "vpn"}
-               :subtitle {vpn_status.ts.up
-                          ? "${vpn_status.ts.ip} · ${vpn_status.ts.online}/${vpn_status.ts.peers} peers"
-                          : "off"}
-               :active {vpn_status.ts.up}
+               :subtitle {(vpn_status.ts.up ? "tailscale ${vpn_status.ts.online}/${vpn_status.ts.peers}" : "tailscale off")
+                          + (vpn_status.wg.up ? " · wireguard ${vpn_status.wg.names}" : "")}
+               :active {vpn_status.ts.up || vpn_status.wg.up}
                :section "vpn")
 
       (net_row :icon "bt"

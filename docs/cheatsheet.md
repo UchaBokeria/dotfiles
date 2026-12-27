@@ -495,8 +495,9 @@ memory, and the glass disappeared at the next reboot, three days later.
 It fixes itself now: `blackwall-glass.path` notices the update and runs
 `blackwall-glass keep`, which rebuilds the plugin right away, so the next login
 already has one that fits. Login checks again in case that did not happen. It
-stays on the same plugin release while that release fits, because a newer one
-draws a little differently. By hand it is `blackwall-glass install`, and
+builds only the plugin commit listed for that Hyprland in
+`hypr/hyprglass.pins`. When a new Hyprland is not listed there, it asks you to
+run `blackwall-glass install`, which takes the newest release and lists it. By hand it is `blackwall-glass install`, and
 `blackwall-glass status` says whether the plugin fits.
 
 ### If the glass stops working (a trap)

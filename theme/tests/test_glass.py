@@ -55,6 +55,12 @@ def test_an_updated_library_means_a_rebuild(machine):
     assert machine()
 
 
+def test_an_unlisted_hyprland_builds_nothing_by_itself(machine):
+    tool(machine.bin, "pacman", "echo hyprland 9.9.9-1")
+    machine.stamp.write_text("old\n")
+    assert not machine()
+
+
 def test_a_missing_library_means_a_rebuild(machine):
     tool(machine.bin, "ldd", "echo 'libaquamarine.so.13 => not found'")
     assert machine()

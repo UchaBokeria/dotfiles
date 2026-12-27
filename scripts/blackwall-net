@@ -125,9 +125,10 @@ bt_list() {
         timeout 5 bluetoothctl devices 2>/dev/null
         timeout 5 bluetoothctl devices Connected 2>/dev/null | sed 's/^/CONNECTED /'
         for m in $(timeout 5 bluetoothctl devices 2>/dev/null | awk '{print $2}'); do
-            printf 'ICON %s %s\n' "$m" \
-                "$(timeout 3 bluetoothctl info "$m" 2>/dev/null |
-                   grep -oP 'Icon:\s*\K\S+' | head -1)"
+            timeout 3 bluetoothctl info "$m" 2>/dev/null | awk -v m="$m" '
+                $1 == "Icon:"   { print "ICON", m, $2 }
+                $1 == "Paired:" { print "PAIRED", m, $2 }
+                /Battery Percentage:/ { gsub(/[()]/, "", $NF); print "BATTERY", m, $NF }'
         done
     } | python3 -c '
 import json, sys
@@ -149,7 +150,7 @@ GLYPHS = {
 }
 FALLBACK = "\U000f00af"          # the bluetooth rune
 
-devices, connected, icons = {}, set(), {}
+devices, connected, icons, paired, battery = {}, set(), {}, set(), {}
 for line in sys.stdin:
     line = line.strip()
     if line.startswith("CONNECTED Device "):
@@ -158,6 +159,10 @@ for line in sys.stdin:
         parts = line.split(None, 2)
         if len(parts) >= 3:
             icons[parts[1]] = parts[2]
+    elif line.startswith("PAIRED ") and line.endswith(" yes"):
+        paired.add(line.split()[1])
+    elif line.startswith("BATTERY "):
+        battery[line.split()[1]] = line.split()[2]
     elif line.startswith("Device "):
         parts = line.split(None, 2)
         if len(parts) >= 3:
@@ -165,10 +170,11 @@ for line in sys.stdin:
 for mac in connected:
     devices.setdefault(mac, mac)
 out = [{"mac": m, "name": n, "connected": m in connected,
+        "paired": m in paired, "battery": battery.get(m, ""),
         "icon": icons.get(m, ""),
         "glyph": GLYPHS.get(icons.get(m, ""), FALLBACK)}
        for m, n in devices.items()]
-out.sort(key=lambda d: (not d["connected"], d["name"].lower()))
+out.sort(key=lambda d: (not d["connected"], not d["paired"], d["name"].lower()))
 print(json.dumps(out))'
 }
 
@@ -393,6 +399,7 @@ wifi_qr() {
             && bluetoothctl power off >/dev/null || bluetoothctl power on >/dev/null
         ;;
     bt-connect)    bt_connect "${2:-}" & ;;
+    bt-connect-wait) bt_connect "${2:-}" ;;
     bt-pair)       bt_connect "${2:-}" & ;;
     bt-disconnect) bluetoothctl disconnect "${2:-}" >/dev/null 2>&1 & ;;
     bt-forget)     bluetoothctl remove "${2:-}"     >/dev/null 2>&1 & ;;

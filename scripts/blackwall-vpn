@@ -7,8 +7,13 @@
     blackwall-vpn ts-exit NODE|none   route through an exit node
     blackwall-vpn ts-dns on|off       use the tailnet's DNS
     blackwall-vpn ts-routes on|off    accept subnet routes
+    blackwall-vpn ts-add              sign in to one more tailnet
     blackwall-vpn forti-toggle        openfortivpn, from /etc/openfortivpn/config
-    blackwall-vpn wg-toggle IFACE     wireguard
+    blackwall-vpn wg-toggle NAME      a WireGuard tunnel up / down
+    blackwall-vpn wg-restart NAME     down and up again
+    blackwall-vpn wg-test ADDRESS     is that machine answering, and how fast
+    blackwall-vpn wg-hub              everybody on the WireGuard hub, as JSON
+    blackwall-vpn copy TEXT           put an address on the clipboard
 
 Tailscale supports several accounts at once and only one is live; the panel
 used to show "tailscale, 3 peers" without saying *whose* tailnet, which is the
@@ -107,6 +112,24 @@ def as_root(reason: str, cmd: list[str]) -> None:
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+HELPER = Path("/usr/local/lib/blackwall/net-helper")
+HELPER_SOURCE = Path(__file__).resolve().parent / "root/blackwall-net-helper"
+# The machine every tunnel of the owner ends at.
+HUB = os.environ.get("BW_WG_HUB", "blackwall")
+
+
+def as_helper(*args: str, timeout=45):
+    """One of the few root actions that need no password (see the helper)."""
+    return run(["sudo", "-n", str(HELPER), *args], timeout=timeout)
+
+
+def keep_operator() -> None:
+    """Tailscale stores "may use it without root" per account, so every new
+    account starts without it, and then there is no way back but sudo."""
+    if HELPER.exists():
+        as_helper("ts-operator", timeout=10)
+
+
 def read_config(path: str) -> None:
     """Print a root-owned config as JSON so a widget can render its fields.
 
@@ -203,22 +226,15 @@ def edit_file(path: str) -> None:
 # ------------------------------------------------------------- tailscale ---
 
 def ts_can_switch() -> bool:
-    """Whether this user may change profiles without root.
-
-    `tailscale set --operator=$USER` grants it, but the grant belongs to the
-    profile it was made on - switching away loses it, and then you cannot
-    switch back. That is exactly how this machine ended up logged out with
-    `tailscale switch` refusing to run. The panel must know before it offers
-    the button.
-    """
+    """Whether this user may change accounts without root."""
     code, out, err = run(["tailscale", "switch", "--list"], timeout=6)
     return code == 0 and "access denied" not in (out + err).lower()
 
 
-def ts_profiles(current_tailnet: str) -> list[dict]:
+def ts_profiles() -> list[dict]:
     """`tailscale switch --list` is a table; the header and any warning lines
     have to be skipped. Warnings appear on stdout when the client and daemon
-    versions disagree, which they currently do on this machine."""
+    versions disagree."""
     code, out, _ = run(["tailscale", "switch", "--list"])
     if code != 0:
         return []
@@ -250,18 +266,40 @@ def ts_profiles(current_tailnet: str) -> list[dict]:
     return profiles
 
 
+# Every key the panel reads, for the moments Tailscale does not answer.
+TS_EMPTY = {"present": True, "up": False, "logged_out": False, "login_url": "",
+            "can_switch": True, "host": "", "ip": "", "tailnet": "",
+            "peers": 0, "online": 0, "tx": "0B", "rx": "0B", "exit_node": "",
+            "dns": False, "routes": False, "profiles": [], "exits": [], "devices": []}
+
+
+def ts_devices(peers: dict) -> tuple[list[dict], list[dict]]:
+    """The other machines, online ones first, and those that offer an exit."""
+    devices, exits = [], []
+    for p in peers.values():
+        name = (p.get("DNSName") or p.get("HostName") or "").split(".")[0]
+        ip = (p.get("TailscaleIPs") or [""])[0]
+        online = bool(p.get("Online"))
+        devices.append({"name": name, "ip": ip, "online": online,
+                        "sub": f"{ip} · {p.get('OS') or 'unknown'}" + ("" if online else " · offline")})
+        if p.get("ExitNodeOption"):
+            exits.append({"name": name, "ip": ip, "online": online,
+                          "active": bool(p.get("ExitNode"))})
+    order = lambda d: (not d["online"], d["name"].lower())
+    return sorted(devices, key=order), sorted(exits, key=order)
+
+
 def tailscale_state() -> dict:
     if not have("tailscale"):
         return {"present": False}
     code, out, _ = run(["tailscale", "status", "--json"], timeout=6)
     if code != 0 or not out.strip():
-        return {"present": True, "up": False, "logged_out": True,
-                "can_switch": ts_can_switch(), "login_url": "",
-                "profiles": ts_profiles("")}
+        return {**TS_EMPTY, "logged_out": True,
+                "can_switch": ts_can_switch(), "profiles": ts_profiles()}
     try:
         d = json.loads(out)
     except json.JSONDecodeError:
-        return {"present": True, "up": False, "profiles": ts_profiles("")}
+        return {**TS_EMPTY, "profiles": ts_profiles()}
 
     me = d.get("Self") or {}
     peers = d.get("Peer") or {}
@@ -286,12 +324,14 @@ def tailscale_state() -> dict:
         except json.JSONDecodeError:
             pass
 
+    profiles = ts_profiles()
+    devices, exits = ts_devices(peers)
     return {
         "present": True,
         "up": d.get("BackendState") == "Running",
         "logged_out": d.get("BackendState") == "NeedsLogin",
         "login_url": d.get("AuthURL", ""),
-        "can_switch": ts_can_switch(),
+        "can_switch": bool(profiles),
         "host": me.get("HostName", ""),
         "ip": (me.get("TailscaleIPs") or [""])[0],
         "tailnet": tailnet,
@@ -302,7 +342,9 @@ def tailscale_state() -> dict:
         "exit_node": exit_node,
         "dns": dns_on,
         "routes": routes_on,
-        "profiles": ts_profiles(tailnet),
+        "profiles": profiles,
+        "exits": exits,
+        "devices": devices,
     }
 
 
@@ -351,27 +393,82 @@ def forti_state() -> dict:
             "configured": cfg.exists()}
 
 
+def ago(seconds: int) -> str:
+    if seconds < 0:
+        return "never seen"
+    # A tunnel in use shakes hands about every two minutes.
+    if seconds < 185:
+        return "online"
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "min")):
+        if seconds >= size:
+            return f"{seconds // size} {unit} ago"
+    return "just now"
+
+
+def for_panel(tunnel: dict) -> dict:
+    peers = [{"name": p["name"], "ip": p["allowed"].split("/")[0].split(",")[0],
+              "online": 0 <= p["age"] < 185, "seen": ago(p["age"]),
+              "endpoint": p["endpoint"], "rx": human(p["rx"]), "tx": human(p["tx"])}
+             for p in tunnel["peers"]]
+    peers.sort(key=lambda p: (not p["online"], p["name"].lower()))
+    return {"name": tunnel["name"], "up": tunnel["up"], "port": tunnel["port"],
+            "address": tunnel["address"].split("/")[0],
+            "online": sum(p["online"] for p in peers), "peers": peers}
+
+
 def wg_state() -> dict:
-    if not have("wg"):
-        return {"present": False}
-    code, out, _ = run(["wg", "show", "interfaces"], timeout=4)
-    ifaces = out.split() if code == 0 else []
-    peers = []
-    for iface in ifaces:
-        code, out, _ = run(["wg", "show", iface, "dump"], timeout=4)
-        if code != 0:
-            continue
-        for line in out.splitlines()[1:]:
-            cols = line.split("\t")
-            if len(cols) < 6:
-                continue
-            pub, _, _, _, latest, _ = cols[:6]
-            peers.append({
-                "iface": iface,
-                "key": pub[:8],
-                "connected": latest != "0",
-            })
-    return {"present": True, "up": bool(ifaces), "ifaces": ifaces, "peers": peers}
+    """The tunnels of this machine. Running ones first."""
+    empty = {"present": have("wg"), "up": False, "readable": False, "tunnels": [], "names": ""}
+    if not empty["present"]:
+        return empty
+    code, out, _ = as_helper("wg-show", timeout=6)
+    try:
+        tunnels = [for_panel(x) for x in json.loads(out)] if code == 0 else None
+    except (ValueError, KeyError):
+        tunnels = None
+    if tunnels is None:
+        return empty
+    tunnels.sort(key=lambda x: (not x["up"], x["name"]))
+    # The other end of the owner's tunnel is the hub, which its config here
+    # does not name.
+    for tunnel in tunnels:
+        for peer in tunnel["peers"]:
+            if len(tunnel["peers"]) == 1 and not peer["name"].count(" ") and len(peer["name"]) == 8:
+                peer["name"] = HUB
+    up = [x["name"] for x in tunnels if x["up"]]
+    return {"present": True, "readable": True, "up": bool(up), "names": ", ".join(up), "tunnels": tunnels}
+
+
+def wg_hub() -> dict:
+    """Ask the hub who is connected. The helper travels over ssh, so nothing
+    has to be installed there, and it never sends a key."""
+    empty = {"ok": False, "host": HUB, "address": "", "port": "", "online": 0, "peers": []}
+    try:
+        with HELPER_SOURCE.open() as source:
+            r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", HUB,
+                                "sudo -n python3 -I - wg-show"], stdin=source,
+                               capture_output=True, text=True, timeout=10)
+        tunnels = [for_panel(x) for x in json.loads(r.stdout) if x["up"]]
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return empty
+    if not tunnels:
+        return empty
+    hub = max(tunnels, key=lambda x: len(x["peers"]))
+    mine = {x["address"] for x in wg_state()["tunnels"] if x["up"]}
+    for peer in hub["peers"]:
+        peer["me"] = peer["ip"] in mine
+    return {**empty, **hub, "ok": True}
+
+
+def wg_change(name: str, up: bool) -> bool:
+    code, _, err = as_helper("wg-up" if up else "wg-down", name)
+    if code and ("password" in err or "not found" in err):
+        # The helper is not installed here: ask, as before.
+        as_root(f"wireguard {name}", ["wg-quick", "up" if up else "down", name])
+        return True
+    if code:
+        notify(f"wireguard {name}", err.strip() or "it did not work", urgent=True)
+    return code == 0
 
 
 def main() -> int:
@@ -382,7 +479,7 @@ def main() -> int:
     # eww waits for a handler to finish, so either would hold the daemon for
     # as long as a person takes to type or a tunnel takes to come up; detach
     # and let the click return immediately.
-    if (cmd.endswith("-prompt") or cmd.endswith("-toggle")) \
+    if cmd.endswith(("-prompt", "-toggle", "-restart", "-test")) \
             and os.environ.get("BW_DETACHED") != "1":
         env = dict(os.environ, BW_DETACHED="1")
         subprocess.Popen([sys.executable, str(Path(__file__).resolve())] + argv,
@@ -402,14 +499,28 @@ def main() -> int:
         run(["tailscale", "down" if up else "up"], timeout=25)
         confirm("tailscale", not up, lambda: tailscale_state().get("up"), busy="vpn")
     elif cmd == "ts-switch":
-        if ts_can_switch():
-            run(["tailscale", "switch", rest[0]], timeout=30)
-        else:
-            # Without operator rights the switch silently fails and can leave
-            # the machine logged out, so it is handed to a terminal where the
-            # password prompt is visible and the error is readable.
+        keep_operator()
+        code, _, err = run(["tailscale", "switch", rest[0]], timeout=30)
+        if code == 0:
+            keep_operator()
+        elif "denied" in err.lower():
             as_root("switch tailnet", ["tailscale", "switch", rest[0]])
-    elif cmd == "ts-login":
+        else:
+            notify("tailscale", err.strip() or "could not switch", urgent=True)
+    elif cmd in ("ts-dns", "ts-routes", "ts-exit"):
+        if cmd == "ts-exit":
+            flags = ["--exit-node=" + ("" if rest[0] == "none" else rest[0]),
+                     "--exit-node-allow-lan-access=true"]
+        else:
+            flag = "--accept-dns" if cmd == "ts-dns" else "--accept-routes"
+            flags = [f"{flag}={'true' if rest[0] == 'on' else 'false'}"]
+        code, _, err = run(["tailscale", "set", *flags], timeout=15)
+        if code and "denied" in err.lower():
+            keep_operator()
+            code, _, err = run(["tailscale", "set", *flags], timeout=15)
+        if code:
+            notify("tailscale", err.strip() or "could not change it", urgent=True)
+    elif cmd in ("ts-login", "ts-add"):
         # `tailscale status` prints the URL of the *existing* auth request,
         # and once that request has been consumed or has aged out the browser
         # gets "403: user is not authorized to view this auth request".
@@ -441,29 +552,41 @@ def main() -> int:
             as_root("fortinet vpn password",
                     ["openfortivpn", "-c", "/etc/openfortivpn/config"])
         confirm("fortinet vpn", not up, lambda: forti_state().get("up"), busy="forti")
-    elif cmd == "wg-toggle":
-        iface = rest[0] if rest else "wg0"
-        up = iface in wg_state().get("ifaces", [])
-        eww(net_busy="wg")
-        as_root(f"wireguard {iface}", ["wg-quick", "down" if up else "up", iface])
-        confirm(f"wireguard {iface}", not up,
-                lambda: iface in wg_state().get("ifaces", []), busy="wg")
+    elif cmd in ("wg-toggle", "wg-restart"):
+        name = rest[0]
+        is_up = lambda: name in wg_state()["names"].split(", ")
+        up = is_up()
+        eww(net_busy=f"wg:{name}")
+        if cmd == "wg-restart" and up:
+            wg_change(name, False)
+        if wg_change(name, cmd == "wg-restart" or not up):
+            confirm(f"wireguard {name}", cmd == "wg-restart" or not up, is_up)
+        else:
+            eww(net_busy="")
+            push_status()
+    elif cmd == "wg-test":
+        eww(net_busy=f"ping:{rest[0]}")
+        code, out, _ = run(["ping", "-c", "3", "-i", "0.3", "-W", "2", rest[0]], timeout=10)
+        eww(net_busy="")
+        if code == 0:
+            notify(rest[0], f"answers in {out.rsplit('/', 3)[-3]} ms")
+        else:
+            notify(rest[0], "does not answer", urgent=True)
+    elif cmd == "wg-hub":
+        print(json.dumps(wg_hub()))
+    elif cmd == "copy":
+        subprocess.run(["wl-copy", "--", rest[0]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        notify("Copied", rest[0])
     elif cmd == "forti-config":
         read_config("/etc/openfortivpn/config")
-    elif cmd == "wg-config":
-        read_config("/etc/wireguard/wg0.conf")
     elif cmd == "forti-set":
         write_config("/etc/openfortivpn/config", rest[0], " ".join(rest[1:]))
-    elif cmd == "wg-set":
-        write_config("/etc/wireguard/wg0.conf", rest[0], " ".join(rest[1:]))
     elif cmd == "forti-prompt":
         prompt_set("/etc/openfortivpn/config", rest[0])
-    elif cmd == "wg-prompt":
-        prompt_set("/etc/wireguard/wg0.conf", rest[0])
     elif cmd == "forti-edit":
         edit_file("/etc/openfortivpn/config")
     elif cmd == "wg-edit":
-        edit_file("/etc/wireguard/wg0.conf")
+        edit_file(f"/etc/wireguard/{Path(rest[0]).name}.conf")
     elif cmd in ("-h", "--help"):
         print(__doc__.strip())
     else:

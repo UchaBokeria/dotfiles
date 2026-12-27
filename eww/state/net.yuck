@@ -44,7 +44,7 @@
   ;; Every key the widget reads must exist here. A missing key reads as null,
   ;; and eww cannot turn null into a bool - which is 28 errors on the first
   ;; frame, before the poll has ever run.
-  :initial `{"ts":{"present":false,"up":false,"logged_out":false,"can_switch":false,"tailnet":"","host":"","ip":"","peers":0,"online":0,"tx":"0B","rx":"0B","exit_node":"","dns":false,"routes":false,"login_url":"","profiles":[]},"forti":{"present":false,"up":false,"host":"","configured":false},"wg":{"present":false,"up":false,"ifaces":[]}}`
+  :initial `{"ts":{"present":false,"up":false,"logged_out":false,"can_switch":false,"tailnet":"","host":"","ip":"","peers":0,"online":0,"tx":"0B","rx":"0B","exit_node":"","dns":false,"routes":false,"login_url":"","profiles":[],"exits":[],"devices":[]},"forti":{"present":false,"up":false,"host":"","configured":false},"wg":{"present":false,"readable":true,"up":false,"names":"","tunnels":[]}}`
   :interval "8s"
   :run-while {is_network_open || is_control_center_open}
   `~/.config/.dotfiles/blackwall/scripts/blackwall-vpn status`)
@@ -57,8 +57,14 @@
   :run-while {is_network_open || is_control_center_open}
   `~/.config/.dotfiles/blackwall/scripts/blackwall-vpn forti-config`)
 
-(defpoll vpn_wg_config
-  :initial `{"readable":false,"path":"","fields":[]}`
-  :interval "30s"
-  :run-while {is_network_open || is_control_center_open}
-  `~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-config`)
+;; Which list inside the VPN pane is open: "exit", "devices", or neither.
+(defvar vpn_more "")
+;; The bluetooth device whose removal waits for a second click.
+(defvar bt_arm "")
+
+;; Asked over ssh, so only while the WireGuard tab is in view.
+(defpoll wg_hub
+  :initial `{"ok":false,"host":"blackwall","address":"","port":"","online":0,"peers":[]}`
+  :interval "20s"
+  :run-while {is_network_open && net_view == "vpn" && vpn_tab == "wg"}
+  `~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-hub`)

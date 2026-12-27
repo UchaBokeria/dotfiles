@@ -63,11 +63,24 @@ case "$action" in
         ;;
     bt-connect)
         busy "bt:$1"
-        # bt-connect in blackwall-net backgrounds itself so the panel stays
-        # responsive; here we want to wait, because the whole point is to
-        # report when it finished.
-        timeout 25 bluetoothctl connect "$1" >/dev/null 2>&1
+        # Waits, pairs a device it does not know yet, and says how it went.
+        "$NET" bt-connect-wait "$1"
         refresh bt; clear_busy
+        ;;
+    bt-reconnect)
+        busy "bt:$1"
+        timeout 15 bluetoothctl disconnect "$1" >/dev/null 2>&1; sleep 2
+        "$NET" bt-connect-wait "$1"
+        refresh bt; clear_busy
+        ;;
+    bt-forget)
+        busy "bt:$1"; "$EWW" update bt_arm="" >/dev/null 2>&1
+        if timeout 10 bluetoothctl remove "$1" >/dev/null 2>&1; then
+            notify-send -a blackwall "bluetooth" "removed"
+        else
+            notify-send -a blackwall -u critical "bluetooth" "could not remove $1"
+        fi
+        sleep 0.5; refresh bt; clear_busy
         ;;
     bt-disconnect)
         busy "bt:$1"
@@ -95,6 +108,10 @@ case "$action" in
         ;;
     vpn-dns)
         busy vpn; "$(dirname "$NET")/blackwall-vpn" ts-dns "$1"
+        sleep 1; refresh_vpn; clear_busy
+        ;;
+    vpn-exit)
+        busy vpn; "$(dirname "$NET")/blackwall-vpn" ts-exit "$1"
         sleep 1; refresh_vpn; clear_busy
         ;;
     vpn-routes)

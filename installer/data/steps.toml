@@ -315,6 +315,27 @@ here, which is why this is a step and not a [[link]].
 """
 
 [[step]]
+id = "net-helper"
+title = "Let the network panel work without a password"
+run = [
+  "sudo install -D -o root -g root -m 755 scripts/root/blackwall-net-helper /usr/local/lib/blackwall/net-helper",
+  "printf '%s ALL=(root) NOPASSWD: /usr/local/lib/blackwall/net-helper\\n' \"${SUDO_USER:-$(id -un)}\" | sudo tee /etc/sudoers.d/.blackwall-net.new >/dev/null",
+  "sudo visudo -cqf /etc/sudoers.d/.blackwall-net.new && sudo chmod 440 /etc/sudoers.d/.blackwall-net.new && sudo mv /etc/sudoers.d/.blackwall-net.new /etc/sudoers.d/blackwall-net",
+]
+check = "cmp -s scripts/root/blackwall-net-helper /usr/local/lib/blackwall/net-helper && sudo -n -l /usr/local/lib/blackwall/net-helper >/dev/null 2>&1"
+root = true
+needs_session = false
+optional = true
+slow = false
+after = []
+note = """
+The helper can do four things: list WireGuard tunnels without their keys, turn
+a tunnel that has a config in /etc/wireguard on or off, and make the user the
+Tailscale operator. It is a root-owned copy, not a link: a link into the home
+folder would let any program running as the user become root by editing it.
+"""
+
+[[step]]
 id = "tmux-tpm"
 title = "Clone tpm, which .gitmodules mentions but the index does not carry"
 run = ["test -d tmux/plugins/tpm/.git || git clone --depth 1 https://github.com/tmux-plugins/tpm tmux/plugins/tpm"]

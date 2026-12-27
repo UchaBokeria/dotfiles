@@ -1,0 +1,115 @@
+#!/usr/bin/python3 -I
+"""The few root actions behind the network panel, and nothing else.
+
+    wg-show          tunnels, their peers and traffic, as JSON; never a key
+    wg-up NAME       wg-quick up, for a tunnel that has a config
+    wg-down NAME
+    ts-operator      let the calling user control Tailscale
+
+Installed as /usr/local/lib/blackwall/net-helper, owned by root, and allowed
+without a password by /etc/sudoers.d/blackwall-net. It must stay a copy: a link
+into the home folder would let any program there become root.
+"""
+import json
+import os
+import pwd
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+CONFIGS = Path("/etc/wireguard")
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_=+.-]{0,14}")
+ENV = {"PATH": "/usr/bin:/usr/sbin", "LANG": "C.UTF-8"}
+
+
+def run(*argv):
+    r = subprocess.run(argv, capture_output=True, text=True, env=ENV, timeout=40)
+    return r.returncode, r.stdout, (r.stderr or r.stdout).strip()
+
+
+def label(comment):
+    """'# Hermes PC peer, owner D023; ...' is called 'Hermes PC'."""
+    text = re.split(r"[,;(]", comment.lstrip("# "))[0].strip()
+    return re.sub(r"\s+((userspace )?wireguard )?peer$", "", text, flags=re.I)
+
+
+def read_config(name):
+    """Address, listening port and a name per public key. No secrets."""
+    info, names, comment, section, key = {"address": "", "port": ""}, {}, "", "", ""
+    try:
+        lines = (CONFIGS / f"{name}.conf").read_text().splitlines()
+    except OSError:
+        return info, names
+    for line in map(str.strip, lines):
+        if line.startswith("#"):
+            comment = line
+            if section == "peer" and not key:
+                pending = label(comment)
+                names[""] = pending
+            continue
+        if line.startswith("["):
+            section, key = line.strip("[]").lower(), ""
+            names[""] = label(comment) if section == "peer" else ""
+            comment = ""
+            continue
+        field, _, value = (p.strip() for p in line.partition("="))
+        if section == "interface" and field == "Address":
+            info["address"] = value
+        elif section == "interface" and field == "ListenPort":
+            info["port"] = value
+        elif section == "peer" and field == "PublicKey":
+            key, comment = value, ""
+            names[key] = names.get("", "")
+    names.pop("", None)
+    return info, names
+
+
+def tunnels():
+    _, up, _ = run("wg", "show", "interfaces")
+    up = up.split()
+    configured = sorted(p.stem for p in CONFIGS.glob("*.conf") if NAME.fullmatch(p.stem))
+    found = []
+    for name in dict.fromkeys(up + configured):
+        info, names = read_config(name)
+        peers = []
+        if name in up:
+            _, dump, _ = run("wg", "show", name, "dump")
+            for line in dump.splitlines()[1:]:
+                public, _psk, endpoint, allowed, seen, rx, tx, _keep = line.split("\t")
+                peers.append({
+                    "id": public[:8], "name": names.get(public) or public[:8],
+                    "endpoint": "" if endpoint == "(none)" else endpoint,
+                    "allowed": "" if allowed == "(none)" else allowed,
+                    "age": int(time.time()) - int(seen) if int(seen) else -1,
+                    "rx": int(rx), "tx": int(tx)})
+        found.append({"name": name, "up": name in up, **info, "peers": peers})
+    return found
+
+
+def main(argv):
+    action, rest = (argv[0] if argv else ""), argv[1:]
+    if action == "wg-show" and not rest:
+        print(json.dumps(tunnels()))
+        return 0
+    if action in ("wg-up", "wg-down") and len(rest) == 1:
+        if not NAME.fullmatch(rest[0]) or not (CONFIGS / f"{rest[0]}.conf").is_file():
+            print("no such tunnel", file=sys.stderr)
+            return 2
+        code, _, err = run("wg-quick", action[3:], rest[0])
+        if code:
+            print(err.splitlines()[-1] if err else "failed", file=sys.stderr)
+        return code
+    if action == "ts-operator" and not rest:
+        user = pwd.getpwuid(int(os.environ.get("SUDO_UID", "0"))).pw_name
+        code, _, err = run("tailscale", "set", f"--operator={user}")
+        if code:
+            print(err, file=sys.stderr)
+        return code
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

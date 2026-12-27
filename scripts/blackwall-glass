@@ -50,19 +50,16 @@ stale() {
 
 loaded() { hyprctl plugin list 2>/dev/null | grep -q '^Plugin hyprglass'; }
 
-# The newest release built for the Hyprland running now. Every tag records its
-# target in .hyprland-version, which is sturdier than the commit pins in
-# hyprpm.toml: those lag a release behind, because each pin is written by the
-# release that follows it.
-pick_tag() {
+PINS="$(dirname "$(readlink -f "$0")")/../hypr/hyprglass.pins"
+
+pinned() { awk -v want="$1" '$1 == want {print $2; exit}' "$PINS" 2>/dev/null; }
+
+# The newest release built for this Hyprland. Every tag records its target in
+# .hyprland-version, which is sturdier than the commit pins in hyprpm.toml:
+# those lag a release behind, because each pin is written by the release that
+# follows it.
+newest_tag() {
     local want="$1" tag
-    # Stay on the release already in use while it still fits. A newer one draws
-    # a little differently, and a repair must not change how the desktop looks.
-    tag="$(git -C "$SRC" describe --tags --exact-match 2>/dev/null)" || tag=""
-    if [[ -n $tag && "$(git -C "$SRC" show "$tag:.hyprland-version" 2>/dev/null)" == "$want" ]]; then
-        echo "$tag"
-        return 0
-    fi
     for tag in $(git -C "$SRC" tag --sort=-v:refname); do
         if [[ "$(git -C "$SRC" show "$tag:.hyprland-version" 2>/dev/null)" == "$want" ]]; then
             echo "$tag"
@@ -72,20 +69,26 @@ pick_tag() {
     return 1
 }
 
+# The plugin is somebody else's code running inside the compositor. So the
+# commit in hyprglass.pins is what gets built: a repair neither changes how the
+# desktop looks nor runs code nobody chose. Only `install`, typed by a person,
+# may take a release that is not pinned yet, and it records which.
 cmd_install() {
-    local want tag
+    local want commit tag=""
     want="$(hypr_version)"
-    if [[ -d "$SRC/.git" ]]; then
-        # Offline is fine when a fitting release is already here.
-        git -C "$SRC" fetch -q --tags origin 2>/dev/null || true
-    else
-        git clone -q "$REPO" "$SRC"
+    commit="$(pinned "$want")"
+    [[ -d "$SRC/.git" ]] || git clone -q "$REPO" "$SRC"
+    if [[ -z $commit ]] || ! git -C "$SRC" cat-file -e "$commit^{commit}" 2>/dev/null; then
+        git -C "$SRC" fetch -q --tags origin
     fi
-    tag="$(pick_tag "$want")" || {
-        echo "no hyprglass release targets Hyprland $want yet - keeping what is installed" >&2
-        exit 1
-    }
-    git -C "$SRC" checkout -q "$tag"
+    if [[ -z $commit ]]; then
+        tag="$(newest_tag "$want")" || {
+            echo "no hyprglass release targets Hyprland $want yet - keeping what is installed" >&2
+            exit 1
+        }
+        commit="$(git -C "$SRC" rev-parse "$tag^{commit}")"
+    fi
+    git -C "$SRC" checkout -q "$commit"
     # `make clean` first, always. A plugin has to be rebuilt when the LIBRARIES
     # change, not only its own source - and make only tracks the source. On
     # 2026-09-18 pacman moved aquamarine from libaquamarine.so.13 to .so.14 and
@@ -106,7 +109,8 @@ cmd_install() {
     install -Dm755 "$SRC/hyprglass.so" "$SO.new"
     mv -f "$SO.new" "$SO"
     built_against > "$STAMP"
-    echo "hyprglass $tag, built for Hyprland $want -> $SO"
+    if [[ -n $tag ]]; then echo "$want $commit $tag" >> "$PINS"; fi
+    echo "hyprglass ${tag:-$commit}, built for Hyprland $want -> $SO"
     if [[ "$(running_version)" != "$want" ]]; then
         echo "Hyprland $want starts at the next login, and the glass with it"
         return 0
@@ -125,6 +129,11 @@ cmd_keep() {
     flock -n 8 || return 0
     if ! stale; then
         [[ -f "$SO" && ! -f "$STAMP" ]] && built_against > "$STAMP"
+        return 0
+    fi
+    if [[ -z "$(pinned "$(hypr_version)")" ]]; then
+        say_so -u critical "The glass needs a new version" \
+            "Hyprland was updated to $(hypr_version). Run: blackwall-glass install. Until then the desktop shows plain blur after the next login."
         return 0
     fi
     # At login the network can be a minute behind.

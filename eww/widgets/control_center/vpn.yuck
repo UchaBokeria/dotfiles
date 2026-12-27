@@ -89,6 +89,54 @@
         (label :class "cal-empty-hint" :xalign 0 :hexpand true :wrap true :show-truncated false
                :text "click a field to set it; the file is root-owned so you will be asked for your password")))))
 
+(defwidget vpn_more_row [label value id]
+  (eventbox :cursor "hand2" :onclick "eww update vpn_more=${vpn_more == id ? "-" : id}"
+            :tooltip {vpn_more == id ? "Hide the list" : "Show the list"}
+    (vpn_value_row :label label :value "${value}  ${vpn_more == id ? "󰅃" : "󰅀"}")))
+
+(defwidget vpn_exit [name sub active target]
+  (eventbox :cursor "hand2"
+    (button :class "list-row ${active ? "on" : ""}"
+            :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-exit ${target}"
+      (box :orientation "h" :space-evenly false :spacing 11
+        (box :orientation "v" :space-evenly false :hexpand true
+          (label :class "list-name" :text name :xalign 0 :limit-width 28)
+          (label :class "list-meta" :text sub :xalign 0 :limit-width 36))
+        (label :class "list-tick" :valign "center" :text {active ? "󰄬" : ""})))))
+
+;; Another machine, on either network: is it there, and its address.
+(defwidget vpn_machine [name sub ip online]
+  (box :class "list-row" :orientation "h" :space-evenly false :spacing 10
+    (box :class "net-dot ${online ? "on" : ""}" :valign "center")
+    (box :orientation "v" :space-evenly false :hexpand true
+      (label :class "list-name" :text name :xalign 0 :limit-width 24)
+      (label :class "list-meta" :text sub :xalign 0 :limit-width 40))
+    (row_act :icon "󰓅" :tip "Test the connection" :busy {net_busy == "ping:${ip}"}
+             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-test ${ip}")
+    (row_act :icon "󰆏" :tip "Copy ${ip}"
+             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn copy ${ip} &")))
+
+(defwidget wg_tunnel [tunnel]
+  (box :class "vpn-settings wg-card ${tunnel.up ? "on" : ""}" :orientation "v" :space-evenly false :spacing 4
+    (box :orientation "h" :space-evenly false :spacing 6
+      (box :orientation "v" :space-evenly false :hexpand true
+        (label :class "net-title" :text {tunnel.name} :xalign 0 :limit-width 18)
+        (label :class "net-sub" :xalign 0 :limit-width 30
+               :text "${tunnel.address}${tunnel.up ? "" : " · off"}"))
+      (box :visible {tunnel.up}
+        (row_act :icon "󰑐" :tip "Restart the tunnel" :busy {net_busy == "wg:${tunnel.name}"}
+                 :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-restart ${tunnel.name}"))
+      (row_act :icon "󰏫" :tip "Edit its config in a terminal"
+               :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-edit ${tunnel.name} &")
+      (eventbox :cursor "hand2" :valign "center"
+        (button :class "vpn-power ${tunnel.up ? "on" : ""} ${net_busy == "wg:${tunnel.name}" ? "busy" : ""}"
+                :tooltip {tunnel.up ? "Turn the tunnel off" : "Turn the tunnel on"}
+                :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-toggle ${tunnel.name}"
+          {net_busy == "wg:${tunnel.name}" ? "···" : (tunnel.up ? "on" : "off")})))
+    (for peer in {tunnel.up ? tunnel.peers : []}
+      (vpn_machine :name {peer.name} :ip {peer.ip} :online {peer.online}
+                   :sub "${peer.seen} · 󰁅 ${peer.rx} 󰁝 ${peer.tx}"))))
+
 (defwidget vpn_panel []
   (box :orientation "v" :space-evenly false :spacing 10
 
@@ -149,23 +197,32 @@
                         :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-dns ${vpn_status.ts.dns ? "off" : "on"}")
         (vpn_toggle_row :label "accept subnet routes" :state {vpn_status.ts.routes}
                         :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-net-ui vpn-routes ${vpn_status.ts.routes ? "off" : "on"}")
-        (vpn_value_row :label "exit node"
-                       :value {vpn_status.ts.exit_node != "" ? vpn_status.ts.exit_node : "none"}))
+        (vpn_more_row :label "exit node" :id "exit"
+                      :value {vpn_status.ts.exit_node != "" ? vpn_status.ts.exit_node : "none"})
+        (for _ in {vpn_more == "exit" ? [1] : []}
+          (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
+            (vpn_exit :name "none" :sub "use this network directly" :active {vpn_status.ts.exit_node == ""} :target "none")
+            (for node in {vpn_status.ts.exits}
+              (vpn_exit :name {node.name} :active {node.active} :target {node.ip}
+                        :sub {node.online ? "all internet traffic goes through it" : "offline"}))))
+        (vpn_more_row :label "machines" :id "devices"
+                      :value "${vpn_status.ts.online} online")
+        (for _ in {vpn_more == "devices" ? [1] : []}
+          (scroll :height 190 :vscroll true :hscroll false
+            (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
+              (for d in {vpn_status.ts.devices}
+                (vpn_machine :name {d.name} :sub {d.sub} :ip {d.ip} :online {d.online}))))))
 
       (label :class "section-title" :xalign 0 :text "Tailnets" :hexpand true
              :visible {arraylength(vpn_status.ts.profiles) > 0})
       (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
-        (for entry in {vpn_status.ts.profiles} (vpn_profile :entry entry)))
-
-      ;; Switching profiles needs operator rights, and the grant belongs to
-      ;; the profile it was made on - so switching away can lose it and leave
-      ;; you unable to switch back. Saying so beats a button that fails.
-      (box :class "vpn-notice" :orientation "v" :space-evenly false :spacing 6
-           :visible {!vpn_status.ts.can_switch}
-        (label :class "net-sub" :xalign 0 :hexpand true :wrap true :show-truncated false
-               :text "changing tailnet needs root on this machine - the switch opens a terminal")
-        (label :class "cal-empty-hint" :xalign 0 :hexpand true :wrap true :show-truncated false
-               :text "run  sudo tailscale set --operator=$USER  once per profile to avoid that")))
+        (for entry in {vpn_status.ts.profiles} (vpn_profile :entry entry))
+        (eventbox :cursor "hand2"
+          (button :class "list-row" :tooltip "Opens the sign-in page in the browser"
+                  :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn ts-add &"
+            (box :orientation "h" :space-evenly false :spacing 11
+              (box :class "ts-badge" :valign "center" (label :class "ts-badge-text" :text "+"))
+              (label :class "list-name" :xalign 0 :hexpand true :text "add an account"))))))
 
     ;; ---- openfortivpn ----
     (box :orientation "v" :space-evenly false :spacing 8
@@ -189,29 +246,28 @@
       (vpn_config :cfg vpn_forti_config :backend "forti"))
 
     ;; ---- wireguard ----
-    (box :orientation "v" :space-evenly false :spacing 8
+    ;; Two views of one thing: the tunnels of this machine, then the hub they
+    ;; end at with everybody on it.
+    (box :orientation "v" :space-evenly false :spacing 10
          :visible {vpn_tab == "wg" && vpn_status.wg.present}
-      (label :class "net-sub" :xalign 0
-             :text {arraylength(vpn_status.wg.ifaces) > 0
-                    ? "up: ${vpn_status.wg.ifaces}" : "no interface is up"})
-      (label :class "net-sub" :xalign 0 :hexpand true :wrap true :show-truncated false
-             :text "wg-quick needs root, so this opens a terminal")
-      ;; Peers per interface: who is connected right now (blackwall, phone…).
-      ;; Empty peers list = interface up but nobody on the other end.
-      (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
-        (for peer in {vpn_status.wg.peers}
-          (box :class "list-row ${peer.connected ? "on" : ""}"
-            (box :orientation "h" :space-evenly false :spacing 10
-              (label :class "list-mark" :text {peer.connected ? "●" : "○"})
-              (label :class "list-name" :text "${peer.iface} · ${peer.key}…" :xalign 0 :hexpand true)
-              (label :class "list-meta" :text {peer.connected ? "connected" : "stale"})))))
-      (box :orientation "v" :space-evenly false :spacing 2 :class "net-list flush"
-        (for iface in {vpn_status.wg.ifaces}
-          (eventbox :cursor "hand2"
-            (button :class "list-row on"
-                    :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-vpn wg-toggle ${iface}"
-              (box :orientation "h" :space-evenly false :spacing 10
-                (label :class "list-mark" :text "●")
-                (label :class "list-name" :text iface :xalign 0 :hexpand true)
-                (label :class "list-meta" :text "up"))))))
-      (vpn_config :cfg vpn_wg_config :backend "wg"))))
+
+      (label :class "section-title" :xalign 0 :text "This machine")
+      (label :class "net-sub" :xalign 0 :visible {vpn_status.wg.readable && arraylength(vpn_status.wg.tunnels) == 0}
+             :text "no tunnel is set up here yet")
+      (label :class "net-sub" :xalign 0 :wrap true :show-truncated false :visible {!vpn_status.wg.readable}
+             :text "the small root helper is missing: run the installer step net-helper")
+      (box :orientation "v" :space-evenly false :spacing 6
+        (for tunnel in {vpn_status.wg.tunnels} (wg_tunnel :tunnel tunnel)))
+
+      (box :orientation "h" :space-evenly false :spacing 6
+        (label :class "section-title" :xalign 0 :hexpand true :text "Hub · ${wg_hub.host}")
+        (label :class "list-meta" :valign "center"
+               :text {wg_hub.ok ? "${wg_hub.online} online" : "asking"}))
+      (box :class "vpn-settings" :orientation "v" :space-evenly false :spacing 2
+        (label :class "net-sub" :xalign 0 :visible {!wg_hub.ok} :text "no answer from the hub yet")
+        (label :class "list-meta mono" :xalign 0 :visible {wg_hub.ok}
+               :text "${wg_hub.address} · port ${wg_hub.port}")
+        (for peer in {wg_hub.peers}
+          (vpn_machine :name {peer.me ? "${peer.name} (this one)" : peer.name}
+                       :sub "${peer.ip} · ${peer.seen}${peer.online ? " · 󰁅 ${peer.tx} 󰁝 ${peer.rx}" : ""}"
+                       :ip {peer.ip} :online {peer.online}))))))
