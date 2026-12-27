@@ -1,0 +1,9 @@
+#!/bin/bash
+# Fails when more than one eww daemon runs. Commands to eww are processes of the
+# same name but gone in a moment, so only what is still there counts.
+two() { (($(pgrep -xc eww) > 1)); }
+two || exit 0
+first="$(pgrep -x eww | sort)"
+sleep 0.4
+two || exit 0
+(($(comm -12 <(echo "$first") <(pgrep -x eww | sort) | wc -l) < 2))

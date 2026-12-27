@@ -5,9 +5,10 @@
 #  - eww answers slowly while it starts a panel's scripts, and no answer was read
 #    as "not open". The question is asked again until eww answers.
 #  - a second click ran beside the first. A click during a change is ignored.
-#  - one `eww open` waited for ever and kept the lock, so every later click was
-#    ignored. No command here may take longer than a few seconds, and none of
-#    them inherits the lock.
+#  - `eww open` became a second eww (see scripts/open) that also kept the lock,
+#    so every later click was ignored. Two of them are taken for what they are,
+#    no command here may take longer than a few seconds, and none of them
+#    inherits the lock.
 #  - eww forgot a window that was still drawn. A panel on the screen that eww
 #    does not know is taken away by starting eww again.
 name="${1:?window name}"
@@ -37,7 +38,13 @@ restart() {
     for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.2; E ping >/dev/null 2>&1 && break; done
 }
 
-if ! now="$(windows)"; then
+if ! "$here/count" 9>&-; then
+    # Two of them: what is on the screen belongs to the one nobody can reach.
+    on_screen; shown=$?
+    restart
+    ((shown == 0)) && exit 0
+    now=""
+elif ! now="$(windows)"; then
     # Not answering at all. A panel on the screen means the click was to close it.
     on_screen; shown=$?
     restart
@@ -58,9 +65,9 @@ if is_open "$now"; then
     sleep 0.5; [[ -z "$(windows)" ]] && on_screen && restart
 else
     "$here/../../scripts/blackwall-panels" close 9>&-
-    if ! E open "$name" >/dev/null 2>&1 && now="$(windows)" && ! is_open "$now"; then
+    if ! "$here/open" "$name" 9>&-; then
         restart
-        E open "$name" >/dev/null 2>&1
+        "$here/open" "$name" 9>&-
     fi
     high="$(timeout 2 hyprctl monitors -j 2>/dev/null 9>&- | jq -r '[.[]|select(.id==0)][0] // .[0] | (if .transform % 2 == 1 then .width else .height end) / .scale | floor' 2>/dev/null)"
     E update "is_${name}_open=true" ${high:+"screen_height=$high"}
