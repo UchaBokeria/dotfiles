@@ -571,7 +571,7 @@ fn main() -> Result<()> {
     let missing_sources = probe::missing_sources(&catalogue, &repo);
     let wallpapers = list_wallpapers(&repo);
     let mut app = App::new(repo, catalogue, system, dry_run, missing_sources);
-    // --profile desktop|server (default desktop; desktop is unchanged).
+    // --profile desktop|server|laptop (default desktop; desktop is unchanged).
     if let Some(at) = args.iter().position(|a| *a == "--profile") {
         let name = args
             .get(at + 1)

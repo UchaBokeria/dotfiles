@@ -18,7 +18,7 @@ def machine_text(existing, mod, driver, profile=None, headless_mode=None):
     if mod not in ('SUPER', 'ALT', 'CTRL') or driver not in ('none', 'iHD', 'i965', 'radeonsi', 'nvidia'):
         raise ValueError('Invalid modifier or VA-API driver')
     profile = profile or os.environ.get('BLACKWALL_PROFILE', 'desktop')
-    if profile not in ('desktop', 'server'):
+    if profile not in ('desktop', 'server', 'laptop'):
         raise ValueError('Invalid profile')
     headless_mode = headless_mode or os.environ.get('BLACKWALL_HEADLESS_MODE', '1920x1080@60')
     if BEGIN not in existing:

@@ -69,7 +69,8 @@ fi
 [[ -f /etc/arch-release ]] || die 'this installer targets an installed Arch Linux system.'
 command -v sudo >/dev/null || die 'sudo is missing. Configure sudo access for your normal user before running ./install.'
 command -v pacman >/dev/null || die 'pacman is missing.'
-sudo -v || die 'sudo access is required for packages and system services.'
+# `sudo -v` asks for a password even when sudo itself needs none, so try first.
+sudo -n true 2>/dev/null || sudo -v || die 'sudo access is required for packages and system services.'
 
 # Keep sudo alive while THIS process owns the installation. Do not exec the
 # binary: exec bypasses the EXIT trap and used to leave this loop behind.
