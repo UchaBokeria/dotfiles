@@ -24,12 +24,12 @@ gain.
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 
 from ..color import Colour
 from ..tokens import Tokens
 from . import header
+from .recolour import recolour
 
 #: Base to derive from. Ships with the `kvantum` package.
 KV_BASE = Path("/usr/share/Kvantum/KvMojave")
@@ -116,9 +116,10 @@ def qt6ct(tokens: Tokens) -> str:
 color_scheme_path=~/.config/qt6ct/colors/{KV_NAME}.conf
 custom_palette=true
 standard_dialogs=default
-# kvantum-dark rather than Fusion: Fusion would take the palette above but draw
+# Not kvantum-dark: that looks for a "blackwallDark" theme and, finding none,
+# draws the stock one. Not Fusion: Fusion would take the palette above but draw
 # stock Qt shapes, with no translucency and none of the rice's radii.
-style=kvantum-dark
+style=kvantum
 icon_theme=breeze
 
 [Interface]
@@ -188,15 +189,14 @@ link.visited.color={t.link.mix(t.bg, 0.35).hex6}
     body = re.sub(r"\[GeneralColors\].*?(?=\n\[)", colours.rstrip("\n"),
                   body, count=1, flags=re.S)
 
-    # KvMojave makes whole windows translucent. That is one step past this
-    # rice's model: chrome is glass, content is solid. A translucent Dolphin
-    # would also sit visibly apart from Thunar, which is opaque. Menus,
-    # tooltips and popups stay blurred - those *are* chrome.
+    # Whole windows are glass like Thunar and the file dialogs. The compositor
+    # does the blur, so Kvantum's own request for it stays off.
     for key, value in (
-        ("translucent_windows", "false"),
+        ("translucent_windows", "true"),
         ("blurring", "false"),
         ("popup_blurring", "true"),
         ("reduce_menu_opacity", "0"),
+        ("reduce_window_opacity", "38"),
     ):
         body = re.sub(rf"^{key}=.*$", f"{key}={value}", body, count=1,
                       flags=re.M)
@@ -208,19 +208,17 @@ link.visited.color={t.link.mix(t.bg, 0.35).hex6}
     return banner + body
 
 
-def prepare(destination: Path) -> str | None:
-    """Copy the base theme's SVG next to the generated kvconfig.
+def prepare(destination: Path, tokens: Tokens) -> str | None:
+    """Write the base theme's artwork, recoloured, next to the generated kvconfig.
 
     Kvantum needs `<name>.svg` beside `<name>.kvconfig` - the config carries
-    colours and metrics, the SVG carries every widget shape. Only the config is
-    generated, so the artwork is copied once and left alone.
+    colours and metrics, the SVG carries every widget shape, with KvMojave's
+    blue and greys drawn into it.
     """
     svg = KV_BASE / f"{KV_BASE.name}.svg"
     target = destination.parent / f"{KV_NAME}.svg"
-    if target.exists():
-        return None
     if not svg.is_file():
         return f"{svg} not found - install kvantum for the widget artwork"
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(svg, target)
-    return f"copied widget artwork from {KV_BASE.name}.svg"
+    target.write_text(recolour(svg.read_text(), tokens))
+    return None

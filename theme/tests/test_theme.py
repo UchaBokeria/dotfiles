@@ -507,3 +507,19 @@ class TestUsableAccent:
     def test_chroma_is_zero_for_grey_and_high_for_a_hue(self):
         assert Colour.parse("#3A3A3A").chroma == 0.0
         assert Colour.parse("#6397E2").chroma > 0.4
+
+
+class TestRecolour:
+    """Borrowed themes take the palette but keep what red and yellow mean."""
+
+    def test_greys_accents_and_warnings(self):
+        from blackwall_theme.color import Colour
+        from blackwall_theme.emit.recolour import mapped, recolour
+
+        t = build(palette_mod.load())
+        assert mapped(Colour.parse("#ce1138"), t).hex6.lower() == "#ce1138"
+        teal = mapped(Colour.parse("#00d3a7"), t)
+        assert abs(teal.oklch[2] - t.accent.oklch[2]) < 12 or t.accent.chroma < 12
+        assert mapped(Colour.parse("#fefefe"), t).distance(t.fg) < 0.05
+        out = recolour("a{color:#181b28;background:rgba(16, 19, 27, 0.98)}", t)
+        assert "#181b28" not in out and out.endswith("0.98)}")

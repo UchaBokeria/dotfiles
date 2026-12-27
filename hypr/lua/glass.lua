@@ -211,7 +211,8 @@ end
 -- ---- windows --------------------------------------------------------------
 -- Only windows that are actually translucent get glass. kitty draws its
 -- background at 40%; Thunar and ArchPilot draw theirs from the glass tokens.
-for _, class in ipairs({ "kitty", "[Tt]hunar", "dev\\.archpilot\\.ui" }) do
+for _, class in ipairs({ "kitty", "[Tt]hunar", "dev\\.archpilot\\.ui", "[Xx]dg-desktop-portal-gtk",
+    "org\\.kde\\.polkit-kde-authentication-agent-1", "qt[56]ct" }) do
     hl.window_rule({ match = { class = "^(" .. class .. ")$" }, tag = "+hyprglass_enabled" })
 end
 

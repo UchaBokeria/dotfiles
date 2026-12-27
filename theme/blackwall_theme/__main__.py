@@ -43,6 +43,10 @@ TARGETS: dict[str, tuple] = {
                 "colours for the power menu"),
     "gtk3": (gtk.gtk3, ROOT / ".themes" / "wallust" / "gtk-3.0" / "colors.css",
              "GTK3 app theme (Thunar)"),
+    "sweet": (gtk.sweet, ROOT / ".themes" / "wallust" / "gtk-3.0" / "colors.sweet.css",
+              "every GTK3 widget in this palette (loaded by gtk-dark.css)"),
+    "dialogs": (gtk.dialogs, ROOT / ".themes" / "wallust" / "gtk-3.0" / "colors.dialogs.css",
+                "file dialogs as glass (imported by ~/.config/gtk-3.0/gtk.css)"),
     "gtk4": (gtk.gtk4, CONFIG / "gtk-4.0" / "colors.css",
              "GTK4 / libadwaita app theme"),
     "thunar": (gtk.thunar, ROOT / ".themes" / "wallust" / "gtk-3.0" / "thunar.css",
@@ -257,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {name}: {error}", file=sys.stderr)
             continue
         if name == "kvantum":
-            note = qt.prepare(path)
+            note = qt.prepare(path, tokens)
             if note and not args.quiet:
                 print(f"  {'':<8} {note}")
         written += 1

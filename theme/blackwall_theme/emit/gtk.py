@@ -13,8 +13,13 @@ failing if a stylesheet uses a radius outside the scale.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ..tokens import Tokens
 from . import header
+from .recolour import recolour
+
+SWEET = Path(__file__).resolve().parents[3] / ".themes" / "wallust" / "gtk-3.0" / "sweet.css"
 
 #: (name, attribute) pairs. Order is grouped for readability in the output.
 COLOURS = (
@@ -167,6 +172,107 @@ def gtk3(tokens: Tokens) -> str:
     return header(tokens=tokens) + body
 
 
+def sweet(tokens: Tokens) -> str:
+    """~/.themes/wallust/gtk-3.0/colors.sweet.css - Sweet's widgets, our colours.
+
+    What gtk-dark.css loads, so every GTK3 window follows the wallpaper."""
+    return header(tokens=tokens) + recolour(SWEET.read_text(), tokens)
+
+
+def dialogs(tokens: Tokens) -> str:
+    """~/.themes/wallust/gtk-3.0/dialogs.css - file dialogs and questions as glass.
+
+    This is the window every browser and Electron app opens for an upload. Only
+    dialogs are see-through here: an application's own window may draw a canvas
+    that expects a solid background.
+    """
+    t = tokens
+    return header(tokens=tokens) + f"""
+dialog, window.dialog, messagedialog, window.messagedialog,
+dialog.background, messagedialog.background {{
+    background-color: {t.bg.alpha(48).css};
+    background-image: none;
+    color: {t.fg.css};
+    font-family: {t.font_ui};
+}}
+dialog headerbar, dialog .titlebar, messagedialog headerbar, messagedialog .titlebar,
+dialog box, dialog stack, dialog paned, dialog scrolledwindow, dialog viewport,
+dialog actionbar, dialog actionbar > revealer > box, dialog .dialog-action-area, dialog .dialog-action-box,
+messagedialog box, filechooser, filechooser box, filechooser stack, filechooser paned,
+filechooser scrolledwindow, filechooser viewport, filechooser actionbar > revealer > box,
+filechooser placessidebar, filechooser placessidebar list, filechooser .sidebar {{
+    background-color: transparent;
+    background-image: none;
+    border-color: transparent;
+    box-shadow: none;
+}}
+filechooser treeview.view, filechooser .view {{
+    background-color: {t.bg.alpha(34).css};
+    color: {t.fg.css};
+}}
+filechooser treeview.view header button {{
+    background: transparent;
+    color: {t.muted.css};
+    border: none;
+    box-shadow: inset 0 -1px 0 {t.edge.css};
+    padding: 6px 12px;
+}}
+filechooser treeview.view:selected, filechooser .view:selected {{
+    background-color: {t.accent.css};
+    color: {t.on_accent.css};
+}}
+filechooser placessidebar row {{
+    background: transparent;
+    color: {t.muted.css};
+    border: none;
+    border-radius: {t.r_md};
+    margin: 1px 6px;
+    padding: 4px 6px;
+}}
+filechooser placessidebar row image, filechooser placessidebar row label,
+filechooser placessidebar row > revealer, filechooser placessidebar row box {{
+    background: transparent;
+    color: inherit;
+}}
+filechooser placessidebar row:hover {{ background-color: {t.hover.css}; color: {t.fg.css}; }}
+filechooser placessidebar row:selected {{
+    background-color: {t.accent_lo.css};
+    color: {t.fg.css};
+    box-shadow: inset 0 0 0 1px {t.accent_edge.css};
+}}
+dialog button, messagedialog button {{
+    background: {t.raised_lo.css};
+    color: {t.fg.css};
+    border: none;
+    border-radius: {t.r_md};
+    box-shadow: inset 0 0 0 1px {t.rim.css};
+    padding: 6px 14px;
+}}
+dialog button:hover, messagedialog button:hover {{ background: {t.hover.css}; }}
+dialog button:disabled, messagedialog button:disabled {{ color: {t.faint.css}; box-shadow: none; }}
+dialog button.suggested-action, dialog button.default,
+messagedialog button.suggested-action, messagedialog button.default {{
+    background: {t.accent.css};
+    color: {t.on_accent.css};
+    box-shadow: none;
+}}
+dialog button.suggested-action:disabled, dialog button.default:disabled {{
+    background: {t.accent_lo.css};
+    color: {t.muted.css};
+}}
+dialog button.suggested-action label, messagedialog button.suggested-action label {{ color: inherit; }}
+dialog entry, messagedialog entry {{
+    background: {t.sunken.css};
+    color: {t.fg.css};
+    border: none;
+    border-radius: {t.r_md};
+    box-shadow: inset 0 0 0 1px {t.edge.css};
+}}
+dialog entry:focus, messagedialog entry:focus {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+dialog separator, filechooser paned > separator {{ background: {t.edge.css}; }}
+"""
+
+
 def gtk4(tokens: Tokens) -> str:
     """~/.config/gtk-4.0/colors.css - libadwaita's named colour set.
 
@@ -252,6 +358,8 @@ window.thunar.background {{
     color: {t.fg.css};
     font-family: {t.font_ui};
 }}
+window.thunar headerbar,
+window.thunar .titlebar,
 window.thunar menubar,
 window.thunar toolbar,
 window.thunar .toolbar,
