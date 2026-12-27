@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-MOST = 400          # suggestions shown at once
+MOST = 60           # suggestions shown at once; drawing more is what takes time
 
 
 def available(listing: str, names: str) -> dict[str, tuple[str, str]]:

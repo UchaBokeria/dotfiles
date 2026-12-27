@@ -248,7 +248,7 @@ class Programs(Gtk.Box):
             pool = {n: v for n, v in self.everything.items() if n not in self.here}
         else:
             pool = self.everything
-        names = suggest(pool, text) if text else [] if self.which == "new" else list(pool)
+        names = suggest(pool, text, MOST if self.which in ("all", "new") else 1000) if text else [] if self.which == "new" else list(pool)
         found = []
         for n in names:
             mine, new = self.mine.get(n, {}), self.updates.get(n)
