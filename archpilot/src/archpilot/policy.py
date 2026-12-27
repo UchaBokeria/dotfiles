@@ -435,10 +435,14 @@ def _hyprctl_problem(segment: str) -> str:
         if args == ["dispatch"] and _safe_dispatch([quoted]):
             return ""
         return "this hyprctl call can run a program"
+    if any("/" in word for word in args):       # `/--batch` is a flag to hyprctl
+        return "what this hyprctl call does is not clear"
     command, rest = (args[0] if args else ""), args[1:]
     if command == "dispatch":
         return "" if _safe_dispatch(rest) else "this hyprctl dispatch can run a program"
-    if command in HYPRCTL_HARMLESS or (command == "plugin" and rest == ["list"]):
+    if command == "plugin" and rest == ["list"]:
+        return ""
+    if command in HYPRCTL_HARMLESS and all(re.fullmatch(r"[\w:.,\-]+", word) for word in rest):
         return ""
     return f"hyprctl {command} can change or run something"
 
@@ -456,15 +460,22 @@ def _pacman_is_reversible(tokens: list[str]) -> bool:
     return not (seen & {"R", "D"}) and bool(seen & {"S", "Q", "F", "U"})
 
 
-def _hidden_flag(segment: str) -> bool:
-    """True when braces outside quotes could become a flag no check has seen:
-    `git diff {--output=x,}`, `sort -{o,u}`. `*.{png,jpg}` cannot."""
+def _hidden_words(segment: str) -> str:
+    """Why the shell could make words of this that no check has seen, or "".
+
+    `git diff {--output=x,}`, `find . {,}-delete`, `git diff a${IFS}--output=x`.
+    Works on the text with every quoted part blanked out. An unquoted `$` always
+    counts, which also covers $'...', whose quoting shlex does not know.
+    """
     bare = re.sub(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", "\0", segment, flags=re.S)
+    if "$" in re.sub(r"\$(?:HOME|USER)\b", "", bare):
+        return "a variable outside quotes can turn into options"
     for word in bare.split():
-        if "{" in word and word != "{}" and not re.fullmatch(
-                r"[\w.,/*?+=:@%](?:[^{}]|\{[\w.,/]+\})*|\{[\w.,/]+\}(?:[^{}]|\{[\w.,/]+\})*", word):
-            return True
-    return False
+        # `*.{png,jpg}` starts with something that is no dash and so stays a name.
+        if ("{" in word or "}" in word) and word != "{}" and not re.fullmatch(
+                r"[\w./*](?:[^{}]|\{[\w.,/]+\})*", word):
+            return "braces here can turn into options"
+    return ""
 
 
 def _segment_is_reversible(segment: str) -> tuple[bool, str]:
@@ -472,8 +483,8 @@ def _segment_is_reversible(segment: str) -> tuple[bool, str]:
         tokens = shlex.split(segment)
     except ValueError as exc:
         return False, f"could not parse the command safely ({exc})"
-    if _hidden_flag(segment):
-        return False, "braces here can turn into options"
+    if hidden := _hidden_words(segment):
+        return False, hidden
     if name := _risky_assignment(tokens):
         return False, f"setting {name} can change which program runs"
     tokens = _strip_prefixes(tokens)
