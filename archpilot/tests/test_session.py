@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from archpilot import paths
@@ -22,7 +23,7 @@ def test_resume_hint_is_a_runnable_command():
 def test_transcript_path_matches_the_cli_slug_scheme():
     s = make()
     assert s.transcript.name == f"{s.id}.jsonl"
-    slug = str(paths.BASE_DIR.resolve()).replace("/", "-").replace(".", "-")
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(paths.BASE_DIR.resolve()))
     assert slug.endswith("--config--dotfiles-blackwall-archpilot")
     assert s.transcript.parent.name == slug
 
