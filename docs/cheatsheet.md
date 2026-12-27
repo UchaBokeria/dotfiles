@@ -723,6 +723,15 @@ It opens full screen and every shortcut works on the other machine. Swipe with f
 fingers to leave it running and come back; `SUPER+SHIFT+Escape` leaves full screen.
 Only the brightness keys stay with the laptop.
 
+## Pinned folders in file dialogs
+
+```sh
+blackwall-pins
+```
+
+Pins projects, the shared folder, screenshots, wallpapers and this repository in every
+upload and save dialog and in Thunar. Drag a folder into Thunar's side pane for your own.
+
 ## Tailscale without sudo
 
 `tailscale up`, `down`, `login`, `switch` and `set --exit-node=/--accept-dns=/--accept-routes=`

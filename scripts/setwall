@@ -107,6 +107,12 @@ hyprctl reload >/dev/null 2>&1 &
 } &
 
 eww reload >/dev/null 2>&1 &
+
+# The file dialog of browsers lives in a process that reads its colours once.
+# It starts again by itself at the next upload; not while one is open.
+if ! hyprctl clients -j 2>/dev/null | grep -qi '"class": "xdg-desktop-portal-gtk"'; then
+    systemctl --user stop xdg-desktop-portal-gtk.service >/dev/null 2>&1 &
+fi
 makoctl reload >/dev/null 2>&1 &
 
 # Every live kitty. kitty appends its pid to the `listen_on` in kitty.conf, so

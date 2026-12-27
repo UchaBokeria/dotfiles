@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Pin the useful folders in every file dialog and file manager.
+
+    blackwall-pins            pin what exists and is not pinned yet
+    blackwall-pins --list     what would be pinned
+
+Three lists cover everything: GTK bookmarks (Thunar, and the upload dialog of
+browsers and Electron apps), KDE places, and Qt's own dialog. Pins already
+there stay, in their order; a pin whose folder is gone is left alone too.
+"""
+import os
+import re
+import subprocess
+import sys
+from html import escape
+from pathlib import Path
+from urllib.parse import quote
+
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+
+PINS = [
+    ("Projects", HOME / "dev", "folder-code"),
+    ("aico", HOME / "dev/aico", "folder-code"),
+    ("Shared", HOME / "Downloads/shared", "folder-cloud"),
+    ("Screenshots", HOME / "Pictures/Screenshots", "folder-pictures"),
+    ("Wallpapers", CONFIG / "wallpapers", "folder-pictures"),
+    ("Rice", CONFIG / ".dotfiles/blackwall", "folder-development"),
+]
+
+
+def url(path):
+    return "file://" + quote(str(path))
+
+
+def wanted():
+    return [(name, path, icon) for name, path, icon in PINS if path.is_dir()]
+
+
+def gtk(pins):
+    """GTK shows the ordinary folders itself; these come below them."""
+    file = CONFIG / "gtk-3.0/bookmarks"
+    lines = file.read_text().splitlines() if file.exists() else []
+    have = {line.split(" ", 1)[0] for line in lines}
+    new = [f"{url(path)} {name}" for name, path, _ in pins if url(path) not in have]
+    if new:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("\n".join(lines + new) + "\n")
+    return len(new)
+
+
+def kde(pins):
+    file = DATA / "user-places.xbel"
+    text = file.read_text() if file.exists() else (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xbel>\n'
+        '<xbel xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks">\n</xbel>\n')
+    new = [f' <bookmark href="{escape(url(path))}">\n  <title>{escape(name)}</title>\n  <info>\n'
+           f'   <metadata owner="http://freedesktop.org">\n    <bookmark:icon name="{icon}"/>\n'
+           '   </metadata>\n  </info>\n </bookmark>\n'
+           for name, path, icon in pins if f'href="{escape(url(path))}"' not in text]
+    if new and "</xbel>" in text:
+        head, tail = text.rsplit("</xbel>", 1)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(head + "".join(new) + "</xbel>" + tail)
+        return len(new)
+    return 0
+
+
+def qt(pins):
+    file = CONFIG / "QtProject.conf"
+    text = file.read_text() if file.exists() else ""
+    if "[FileDialog]" not in text:
+        text = text.rstrip() + "\n\n[FileDialog]\n" if text.strip() else "[FileDialog]\n"
+    line = re.search(r"^shortcuts=(.*)$", text, re.M)
+    have = [s.strip() for s in line[1].split(",") if s.strip()] if line else [url(HOME), url(HOME / "Downloads")]
+    new = [url(path) for _, path, _ in pins if url(path) not in have]
+    if not new and line:
+        return 0
+    entry = "shortcuts=" + ", ".join(have + new)
+    text = text.replace(line[0], entry) if line else text.replace("[FileDialog]\n", f"[FileDialog]\n{entry}\n", 1)
+    file.write_text(text)
+    return len(new)
+
+
+def main():
+    pins = wanted()
+    if sys.argv[1:] == ["--list"]:
+        for name, path, _ in pins:
+            print(f"{name:<12} {path}")
+        return 0
+    print(f"pinned: {gtk(pins)} for GTK, {kde(pins)} for KDE, {qt(pins)} for Qt")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

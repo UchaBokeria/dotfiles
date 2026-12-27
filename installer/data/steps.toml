@@ -677,8 +677,8 @@ permanently failed.'
 [[step]]
 id = "xdg-user-dirs"
 title = "Create the XDG user directories"
-run = ["xdg-user-dirs-update", "mkdir -p \"$HOME/Pictures/Screenshots\" \"$HOME/Downloads\""]
-check = "test -f \"$HOME/.config/user-dirs.dirs\" && test -d \"$HOME/Pictures/Screenshots\""
+run = ["mkdir -p \"$HOME/Pictures/Screenshots\" \"$HOME/Downloads\" \"$HOME/Desktop\" \"$HOME/Documents\" \"$HOME/Music\" \"$HOME/Videos\"", "xdg-user-dirs-update", "scripts/blackwall-pins"]
+check = "test -f \"$HOME/.config/user-dirs.dirs\" && test -d \"$HOME/Pictures/Screenshots\" && test -d \"$HOME/Documents\""
 root = false
 needs_session = false
 optional = false
@@ -689,6 +689,9 @@ scripts/blackwall-shot saves every capture to ~/Pictures/Screenshots as
 YYYY-MM-DD_HH-MM-SS.png (docs/cheatsheet.md 'Screen capture'), and
 scripts/blackwall-watch's `downloads` check watches ~/Downloads.
 xdg-user-dirs.service is already enabled by package preset on this machine.
+The folders come first: a folder that is missing when the tool runs is written
+to user-dirs.dirs as the home folder itself, and vanishes from file dialogs.
+blackwall-pins then adds the project and screenshot folders to those dialogs.
 """
 
 [[step]]
