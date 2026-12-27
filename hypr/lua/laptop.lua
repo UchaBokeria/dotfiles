@@ -21,11 +21,11 @@ hl.config({
 -- leaves the workspace. Up and down change workspace.
 if require("hardware").windows == "scroll" then
     hl.gesture({ fingers = 3, direction = "horizontal", action = "scroll_move", scale = 2.2 })
-    hl.gesture({ fingers = 3, direction = "vertical",   action = "workspace" })
+    hl.gesture({ fingers = 3, direction = "vertical",   action = "workspace", disable_inhibit = true })
 else
-    hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+    hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace", disable_inhibit = true })
 end
-hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
+hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace", disable_inhibit = true })
 hl.gesture({ fingers = 4, direction = "up",   action = function() hl.exec_cmd("~/.config/rofi/blackwall/launch grid") end })
 hl.gesture({ fingers = 4, direction = "down", action = function() hl.exec_cmd("~/.config/eww/scripts/toggle control_center") end })
 -- Pinch: fullscreen, and out again.

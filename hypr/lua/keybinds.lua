@@ -222,8 +222,8 @@ for _, event in ipairs({ "window.active", "window.fullscreen", "window.title", "
 end
 
 hl.define_submap("Remote", function()
-    hl.bind(SUPER .. " + SHIFT + Escape", hl.dsp.window.fullscreen({ action = "unset" }))
+    hl.bind(SUPER .. " + SHIFT + Escape", hl.dsp.window.fullscreen({ action = "unset" }), { dont_inhibit = true })
     -- This screen is the one being looked at.
-    hl.bind("XF86MonBrightnessUp",   run(panel .. " set 5%+"), { locked = true, repeating = true })
-    hl.bind("XF86MonBrightnessDown", run(panel .. " set 5%-"), { locked = true, repeating = true })
+    hl.bind("XF86MonBrightnessUp",   run(panel .. " set 5%+"), { locked = true, repeating = true, dont_inhibit = true })
+    hl.bind("XF86MonBrightnessDown", run(panel .. " set 5%-"), { locked = true, repeating = true, dont_inhibit = true })
 end)
