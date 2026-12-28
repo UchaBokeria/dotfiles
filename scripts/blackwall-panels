@@ -14,9 +14,15 @@ close_day() { timeout 2 hyprctl dispatch 'hl.dsp.window.close({window="title:^Re
 UNCOUNTED='processes={"ready":false,"cpu":0,"cores":[],"heat":0,"mem":0,"used":"","total":"","many":0,"list":[]}'
 close_eww() {
     local open name flags=()
-    open="$(timeout 2 eww active-windows 2>/dev/null)" || return 0
+    # A panel that has just opened is busy with its first answers and may not
+    # reply in time. Giving up there left it over the window that came.
+    local _
+    for _ in 1 2 3; do open="$(timeout 2 eww active-windows 2>/dev/null)" && break; done
     [[ -n "$open" ]] || return 0
-    timeout 2 eww close-all >/dev/null 2>&1
+    for _ in 1 2 3; do
+        timeout 2 eww close-all >/dev/null 2>&1
+        [[ -n "$(timeout 2 eww active-windows 2>/dev/null)" ]] || break
+    done
     [[ "$open" == *calendar* ]] && close_day
     # Their polls run while the flag is up, so a flag left behind costs battery.
     while IFS=: read -r name _; do

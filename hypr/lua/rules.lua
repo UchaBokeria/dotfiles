@@ -192,6 +192,10 @@ hl.window_rule({
     float = true, center = true, pin = true, stay_focused = true, tag = "+hyprglass_enabled",
 })
 
+-- Steam: only its main window takes a place in the row. Settings, friends,
+-- sign-in, properties and offers are small windows in the middle.
+hl.window_rule({ match = { class = "^(steam)$", title = "negative:^(Steam|Steam Big Picture Mode)$" }, float = true, center = true })
+
 -- The Settings app: a window of its own size, on glass like the panels.
 hl.window_rule({
     match = { class = "^(dev\\.blackwall\\.(settings|system))$" },

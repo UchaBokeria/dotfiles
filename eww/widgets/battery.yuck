@@ -11,11 +11,10 @@
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
       label)))
 
-;; A temperature, memory or the fans: its picture, the number and how serious it is.
+;; A temperature, memory or the fans: the number and how serious it is.
 ;; Pointing at it says what is normal and what helps.
-(defwidget heat_cell [picture label value about ?level]
+(defwidget heat_cell [label value about ?level]
   (box :class "heat ${level}" :orientation "v" :space-evenly false :spacing 2 :tooltip about
-    (image :class "heat-picture" :path "${EWW_CONFIG_DIR}/../settings/icons/hicolor/scalable/apps/blackwall-${picture}.svg" :image-width 28 :image-height 28)
     (label :class "heat-value num ${level}" :text value)
     (label :class "stat-label" :text {level == "" ? label : level == "critical" ? "Critical" : "High"})))
 
@@ -67,7 +66,11 @@
         (label :class "cc-about" :valign "center"
                :text {power.battery.watts > 0 ? "${power.battery.watts} W" : ""}))
       (image :visible {battery_history.chart != ""} :path {battery_history.chart}
-             :image-width 350 :image-height 122))
+             :image-width 350 :image-height 101)
+      (box :orientation "h" :space-evenly false :visible {arraylength(battery_history.sleeps) > 0}
+           :tooltip {battery_history.sleeps[0].when ?: ""}
+        (label :class "cc-about" :xalign 0 :hexpand true :text "Last sleep: ${battery_history.sleeps[0].text ?: ""}")
+        (label :class "cc-about" :text {battery_history.sleeps[0].rate ?: ""})))
 
     (box :class "cc-card" :orientation "v" :space-evenly false :spacing 8
       (box :orientation "h" :space-evenly true :spacing 8
@@ -102,11 +105,11 @@
             (label :class "link" :text "Show all")
             (label :class "arrow" :valign "center" :text "󰅂"))
           (box :orientation "h" :space-evenly true :spacing 6
-            (heat_cell :picture "processor" :label "CPU" :value "${power.heat.cpu}°" :level {power.heat.level.cpu} :about {power.heat.about.cpu})
-            (heat_cell :picture "graphics" :label "GPU" :value {power.heat.gpu > 0 ? "${power.heat.gpu}°" : "–"} :level {power.heat.level.gpu} :about {power.heat.about.gpu})
-            (heat_cell :picture "disk" :label "SSD" :value {power.heat.ssd > 0 ? "${power.heat.ssd}°" : "–"} :level {power.heat.level.ssd} :about {power.heat.about.ssd})
-            (heat_cell :picture "memory" :label "Memory" :value "${power.heat.mem}%" :level {power.heat.level.mem} :about {power.heat.about.mem})
-            (heat_cell :picture "fan" :label "Fans" :value {power.heat.fan > 0 ? power.heat.fan : "Off"} :level "" :about {power.heat.about.fan})))))
+            (heat_cell :label "CPU" :value "${power.heat.cpu}°" :level {power.heat.level.cpu} :about {power.heat.about.cpu})
+            (heat_cell :label "GPU" :value {power.heat.gpu > 0 ? "${power.heat.gpu}°" : "–"} :level {power.heat.level.gpu} :about {power.heat.about.gpu})
+            (heat_cell :label "SSD" :value {power.heat.ssd > 0 ? "${power.heat.ssd}°" : "–"} :level {power.heat.level.ssd} :about {power.heat.about.ssd})
+            (heat_cell :label "Memory" :value "${power.heat.mem}%" :level {power.heat.level.mem} :about {power.heat.about.mem})
+            (heat_cell :label "Fans" :value {power.heat.fan > 0 ? power.heat.fan : "Off"} :level "" :about {power.heat.about.fan})))))
 
     ;; The whole card is a button to the full list.
     (eventbox :cursor "hand2"
@@ -127,17 +130,6 @@
                     (label :class "cc-name" :xalign 0 :hexpand true :limit-width 28 :text {one.name})
                     (label :class "cc-name num" :text "${one.cpu < 10 ? round(one.cpu, 1) : round(one.cpu, 0)}%"))
                   (progress :class "user-bar" :value {one.bar} :orientation "h" :hexpand true))))))))
-
-    (box :class "cc-card" :orientation "v" :space-evenly false :spacing 7
-         :visible {arraylength(battery_history.sleeps) > 0}
-      (label :class "cc-title" :xalign 0 :text "Used while asleep")
-      (box :orientation "v" :space-evenly false :spacing 7
-        (for one in {battery_history.sleeps}
-          (box :orientation "h" :space-evenly false :spacing 9
-            (box :orientation "v" :space-evenly false :hexpand true
-              (label :class "cc-name" :xalign 0 :text {one.when})
-              (label :class "cc-about" :xalign 0 :text {one.text}))
-            (label :class "cc-about" :valign "center" :text {one.rate})))))
 
     (box :class "cc-card" :orientation "h" :space-evenly true :spacing 6
       (shortcut :icon "󰅶" :label "Keep awake" :more "~/.config/.dotfiles/blackwall/scripts/blackwall-settings power:When &" :tip "No black screen or sleep, even with the lid closed. It dims after 15 minutes and still locks"

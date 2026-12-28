@@ -243,6 +243,7 @@ class Composer(Gtk.Box):
 
         self.hows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["block"])
         self.append(self.hows)
+        self.way_rows()
         self.go = Gtk.Button(css_classes=["save"], sensitive=False, can_focus=False, tooltip_text="Ctrl Enter")
         self.go.connect("clicked", lambda *_: self.finish())
         self.append(self.go)
@@ -355,25 +356,30 @@ class Composer(Gtk.Box):
         return soon if not self.day or soon.date() == self.day else now.replace(hour=23, minute=59, second=0, microsecond=0)
 
     # ---- how it tells
-    def show_way(self) -> None:
-        way = self.line.way
-        while child := self.hows.get_first_child():
-            self.hows.remove(child)
-        alarm, stay = way.get("alarm", False), way.get("stay", True)
-
-        def turn(on: bool, act) -> Gtk.Switch:
-            switch = Gtk.Switch(active=on, valign=Gtk.Align.CENTER, can_focus=False)
-            switch.connect("notify::active", lambda w, _p: GLib.idle_add(lambda: act(w.get_active()) and False))
+    def way_rows(self) -> None:
+        """Made once: a row that is replaced while it is being clicked loses the click."""
+        def turn(key: str) -> Gtk.Switch:
+            switch = Gtk.Switch(valign=Gtk.Align.CENTER, can_focus=False)
+            switch.connect("notify::active", lambda w, _p: self.showing or self.set_way(**{key: w.get_active()}))
             return switch
-        self.hows.append(self.setting("bell", "Alarm", turn(alarm, lambda on: self.set_way(alarm=on)), "Rings until stopped, also in Do Not Disturb")[0])
-        if alarm:
-            sound = way.get("sound") or {}
-            button = Gtk.Button(label="Choose", css_classes=["chip"], valign=Gtk.Align.CENTER, can_focus=False)
-            button.connect("clicked", self.sounds)
-            self.hows.append(self.setting("music", "Sound", button, sound.get("title") or "Bell")[0])
-        else:
-            self.hows.append(self.setting("panels", "Stay on the screen", turn(stay, lambda on: self.set_way(stay=on)),
-                                          "Until it is answered" if stay else "The card goes away by itself")[0])
+        self.showing = True
+        self.alarm, self.stay = turn("alarm"), turn("stay")
+        button = Gtk.Button(label="Choose", css_classes=["chip"], valign=Gtk.Align.CENTER, can_focus=False)
+        button.connect("clicked", self.sounds)
+        self.stays, _name, self.stay_hint = self.setting("panels", "Stay on the screen", self.stay)
+        sound, _name, self.sound_name = self.setting("music", "Sound of the alarm", button)
+        for row in (self.setting("bell", "Alarm", self.alarm, "Rings until stopped, also in Do Not Disturb")[0], sound, self.stays):
+            self.hows.append(row)
+
+    def show_way(self) -> None:
+        way, self.showing = self.line.way, True
+        alarm, stay = bool(way.get("alarm")), way.get("stay", True)
+        self.alarm.set_active(alarm)
+        self.stay.set_active(stay)
+        self.showing = False
+        self.sound_name.set_label((way.get("sound") or {}).get("title") or "Bell")
+        self.stay_hint.set_label("Until it is answered" if stay else "The card goes away by itself")
+        self.stays.set_visible(not alarm)           # an alarm always stays
 
     def set_way(self, **what) -> None:
         way = self.line.way | what
@@ -387,7 +393,7 @@ class Composer(Gtk.Box):
         folder = self.tools.STATE / "reminders-how"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "last-sound").write_text(json.dumps(sound, ensure_ascii=False))
-        self.set_way(sound=sound)
+        self.set_way(sound=sound, alarm=True)            # nobody chooses a sound for silence
 
     def sounds(self, button: Gtk.Widget) -> None:
         """Bell, the song that plays now, one from Spotify, or a file."""

@@ -1,6 +1,8 @@
 """Pieces every window of the rice shares: a wheel that glides, icons, small widgets."""
 from __future__ import annotations
 
+import math
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -20,39 +22,134 @@ def tone(title: str) -> list[str]:
     return ["neg"] if first in TAKES or title == "Go back" else ["pos"] if first in GIVES else []
 
 
+class Way:
+    """Where one direction of a page is going. Time is in seconds, places in pixels.
+
+    A wheel sets a goal and the page eases to it. Fingers move the page along
+    with them, a touch softened, and when they leave it the page runs on and
+    slows down over about a second, as on a phone."""
+    WHEEL, FINGERS, FREE = 13.0, 45.0, 2.6       # how fast the rest of the way shrinks, per second
+
+    def __init__(self):
+        self.goal, self.rate, self.set, self.lately = None, self.WHEEL, None, []
+
+    def wheel(self, at: float, by: float) -> None:
+        self.goal, self.rate = (self.goal if self.goal is not None else at) + by, self.WHEEL
+        self.lately = []
+
+    def fingers(self, at: float, by: float, now: float) -> None:
+        if self.rate != self.FINGERS or self.goal is None:
+            self.goal = at                      # they catch a page that is still running
+            self.rate = self.FINGERS
+        self.goal += by
+        self.lately = [(t, d) for t, d in self.lately if now - t < 0.09] + [(now, by)]
+
+    def leave(self, at: float, now: float) -> None:
+        """The fingers are gone: go on as fast as they were, unless they rested first."""
+        last, self.lately = [(t, d) for t, d in self.lately if now - t < 0.09], []
+        if self.rate != self.FINGERS or len(last) < 3:
+            return
+        speed = sum(d for _t, d in last[1:]) / max(0.008, last[-1][0] - last[0][0])
+        speed = max(-6000.0, min(6000.0, speed))
+        if abs(speed) > 60:
+            self.goal, self.rate = at + speed / self.FREE, self.FREE
+
+    def step(self, at: float, low: float, high: float, passed: float) -> float | None:
+        """The next place; None when there is nothing left to do."""
+        if self.goal is None or (self.set is not None and abs(at - self.set) > 2):      # somebody else moved the page
+            self.goal = self.set = None
+            return None
+        goal = min(high, max(low, self.goal))
+        if self.rate != self.FREE:
+            self.goal = goal
+        spot = min(high, max(low, at + (self.goal - at) * (1 - math.exp(-passed * self.rate))))
+        if abs(goal - spot) < 0.4:
+            self.goal, spot = None, goal
+        self.set = None if self.goal is None else spot
+        return spot
+
+
 def glide(scroller: Gtk.ScrolledWindow, step: float = 110) -> None:
-    """Let a mouse wheel move the page smoothly. GTK jumps a whole step per
-    notch; a touchpad already moves by the pixel and keeps GTK's own handling."""
-    aim = {"to": None, "tick": 0, "last": 0}
+    """Move a page smoothly under a wheel and under fingers, both ways. GTK jumps
+    a whole step per notch, and stops soon after the fingers do."""
+    ways = {"x": Way(), "y": Way()}
+    spots = {"x": scroller.get_hadjustment, "y": scroller.get_vadjustment}
+    run = {"tick": 0, "last": 0, "axis": None, "over": (0.0, 0.0)}
+
+    def room(widget: Gtk.ScrolledWindow, axis: str) -> bool:
+        spot = widget.get_hadjustment() if axis == "x" else widget.get_vadjustment()
+        policy = widget.get_policy()[0 if axis == "x" else 1]
+        return policy != Gtk.PolicyType.NEVER and spot.get_upper() - spot.get_page_size() > 1
+
+    def inside(axis: str) -> bool:
+        """Is there a smaller list under the pointer that scrolls this way itself?"""
+        one = scroller.pick(*run["over"], Gtk.PickFlags.DEFAULT)
+        while one and one is not scroller:
+            if isinstance(one, Gtk.ScrolledWindow) and room(one, axis):
+                return True
+            one = one.get_parent()
+        return False
 
     def tick(_widget, clock) -> bool:
-        spot = scroller.get_vadjustment()
         now = clock.get_frame_time()
-        passed = min(0.05, (now - aim["last"]) / 1e6) if aim["last"] else 0.016
-        aim["last"] = now
-        left = aim["to"] - spot.get_value()
-        if abs(left) < 0.6:
-            spot.set_value(aim["to"])
-            aim.update(to=None, tick=0, last=0)
+        passed = min(0.05, (now - run["last"]) / 1e6) if run["last"] else 0.008
+        run["last"], going = now, False
+        for axis, way in ways.items():
+            spot = spots[axis]()
+            low = spot.get_lower()
+            place = way.step(spot.get_value(), low, max(low, spot.get_upper() - spot.get_page_size()), passed)
+            if place is not None:
+                spot.set_value(place)
+                way.set = way.set if way.set is None else spot.get_value()
+                going = going or way.goal is not None
+        if not going:
+            run.update(tick=0, last=0)
+        return going
+
+    def go() -> None:
+        if not run["tick"]:
+            run["tick"] = scroller.add_tick_callback(tick)
+
+    def turned(control, dx, dy) -> bool:
+        keys = control.get_current_event_state()
+        if keys & Gdk.ModifierType.CONTROL_MASK:
             return False
-        spot.set_value(spot.get_value() + left * (1 - 2.718 ** (-passed * 16)))
+        wheel = control.get_unit() == Gdk.ScrollUnit.WHEEL
+        if wheel and keys & Gdk.ModifierType.SHIFT_MASK and not dx:
+            dx, dy = dy, 0.0
+        # Fingers never move in a straight line: the way they start is the way it goes.
+        axis = run["axis"] if run["axis"] and not wheel else "x" if abs(dx) > abs(dy) else "y"
+        if not wheel and (dx or dy):
+            run["axis"] = axis
+        by = dx if axis == "x" else dy
+        if not room(scroller, axis) or inside(axis):
+            return False
+        at = spots[axis]().get_value()
+        if wheel:
+            ways[axis].wheel(at, by * step)
+        else:
+            ways[axis].fingers(at, by, GLib.get_monotonic_time() / 1e6)
+        go()
         return True
 
-    def turned(control, _dx, dy) -> bool:
-        if control.get_unit() != Gdk.ScrollUnit.WHEEL or control.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
-            return False
-        spot = scroller.get_vadjustment()
-        top = max(spot.get_lower(), spot.get_upper() - spot.get_page_size())
-        start = aim["to"] if aim["to"] is not None else spot.get_value()
-        aim["to"] = min(top, max(spot.get_lower(), start + dy * step))
-        if not aim["tick"]:
-            aim["tick"] = scroller.add_tick_callback(tick)
-        return True
+    def left(_control) -> None:
+        axis, run["axis"] = run["axis"], None
+        if axis and ways[axis].goal is not None:
+            ways[axis].leave(spots[axis]().get_value(), GLib.get_monotonic_time() / 1e6)
+        elif axis and ways[axis].lately:
+            ways[axis].leave(spots[axis]().get_value(), GLib.get_monotonic_time() / 1e6)
+            go()
 
-    control = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL,
+    control = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES,
                                         propagation_phase=Gtk.PropagationPhase.CAPTURE)
+    control.connect("scroll-begin", lambda *_: run.update(axis=None))
     control.connect("scroll", turned)
+    control.connect("scroll-end", left)
     scroller.add_controller(control)
+    pointer = Gtk.EventControllerMotion(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+    for name in ("enter", "motion"):
+        pointer.connect(name, lambda _c, x, y: run.update(over=(x, y)))
+    scroller.add_controller(pointer)
 
 
 def on_click(widget: Gtk.Widget, act) -> None:

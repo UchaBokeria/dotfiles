@@ -703,7 +703,7 @@ def token(name: str, default: str) -> str:
     return m[1] if m else default
 
 
-def chart(points: list[tuple[float, int, str]], now: float, wide: int = 430, high: int = 150) -> str:
+def chart(points: list[tuple[float, int, str]], now: float, wide: int = 430, high: int = 124) -> str:
     """The last day as a picture: eww can only draw what it saw itself."""
     left, low = 34, high - 20
     line, good, words = token("accent", "#c56b3d"), token("good", "#7fb88a"), token("muted", "#aaa")
@@ -748,7 +748,8 @@ def history() -> dict:
         sleeps.append({"when": time.strftime("%a %d %b, %H:%M", time.localtime(int(when))),
                        "text": f"{long:.1f} hours, {before}% to {after}%",
                        "rate": f"{lost / long:.1f}%/h" if long >= 0.5 and lost > 0 else ""})
-    return {"chart": str(picture), "sleeps": sleeps, "users": shown_users([one for one in users() if one["cpu"] > 0][:4])}
+    # The panel has to fit a laptop's screen whatever it has to tell.
+    return {"chart": str(picture), "sleeps": sleeps, "users": shown_users([one for one in users() if one["cpu"] > 0][:2 if sleeps else 3])}
 
 
 # ---- idle -----------------------------------------------------------------
