@@ -80,7 +80,7 @@ scale trough {{ background: {t.sunken_deep.css}; border: none; border-radius: 99
 scale highlight {{ background: {t.accent.css}; border: none; border-radius: 999px; min-height: 6px; min-width: 2px; }}
 scale slider {{ background: {t.fg.css}; border: none; border-radius: 999px; min-width: 18px; min-height: 18px;
                 margin: -6px 0; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }}
-.pills {{ background: {t.sunken_deep.css}; border-radius: 999px; padding: 3px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
+.pills {{ background: {t.sunken_deep.css}; border-radius: 999px; padding: 5px 6px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .pill {{ background: transparent; border: none; box-shadow: none; border-radius: 999px; padding: 4px 14px; min-height: 22px;
          color: {t.muted.css}; font-weight: 500; transition: background 200ms {move}, color 200ms; }}
 .pill.tight {{ padding: 4px 8px; font-size: {t.size(12)}; }}
@@ -118,7 +118,7 @@ popover row:hover, popover row:selected {{ background: {t.accent_lo.css}; }}
 .reset.neg:hover {{ background: {t.neg_lo.css}; }}
 .search.here {{ min-width: 170px; margin: 0; }}
 .pills.parts {{ margin: 12px 0 2px 0; }}
-.pills.wrap {{ border-radius: 20px; }}
+.pills.wrap {{ border-radius: 22px; padding: 6px 7px; }}
 .reset:hover {{ background: {t.accent_lo.css}; }}
 .toast {{ background: {t.bg.css}; color: {t.fg.css}; border-radius: 999px; padding: 9px 20px; margin: 18px;
           box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
@@ -817,7 +817,7 @@ class Window(Gtk.ApplicationWindow):
         return box
 
     def make_choice(self, row, value):
-        box = Gtk.Box(spacing=2, css_classes=["pills"])
+        box = Gtk.Box(spacing=4, css_classes=["pills"])
         for one, name in row.options:
             pill = Gtk.Button(label=name, css_classes=["pill"] + (["on"] if str(one) == str(value) else []))
 

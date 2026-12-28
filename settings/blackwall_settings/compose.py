@@ -1,7 +1,7 @@
 """Writing a task: its words, a state, a checklist, and for each line a time and an alarm.
 
-Every line works the same way. The one that has the cursor is the one the times and
-the alarm below belong to.
+Every line works the same way. The one that has the cursor is the one the time and
+the alarm below belong to. The picker is always there: choosing in it gives the line a time.
 """
 from __future__ import annotations
 
@@ -21,8 +21,12 @@ from . import timepick  # noqa: E402
 from .due import said, spotify_uri  # noqa: E402
 from .kit import EASE, glyph, pick  # noqa: E402
 
-SOON = [("10 min", 10), ("30 min", 30), ("1 hour", 60), ("2 hours", 120), ("4 hours", 240)]
-PARTS = [("Night", 0), ("Morning", 6), ("Afternoon", 12), ("Evening", 18)]
+ART = Path(__file__).resolve().parents[1] / "icons/hicolor/scalable/apps"
+
+
+def art(name: str, size: int) -> Gtk.Image:
+    """One of the rice's own pictures."""
+    return Gtk.Image(file=str(ART / f"blackwall-{name}.svg"), pixel_size=size, valign=Gtk.Align.CENTER)
 
 
 def css(t) -> str:
@@ -32,6 +36,7 @@ def css(t) -> str:
           box-shadow: inset 0 0 0 1px {t.edge.css}; transition: box-shadow 200ms {EASE}; }}
 .write:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .write text {{ min-height: 30px; }}
+.head-title {{ font-size: {t.size(18)}; font-weight: 700; }}
 .write .first text {{ font-size: {t.size(16)}; }}
 .write placeholder {{ color: {t.faint.css}; }}
 .line {{ border-radius: 12px; padding: 0 0 0 10px; min-height: 34px; transition: background 160ms; }}
@@ -43,20 +48,26 @@ def css(t) -> str:
 .when-badge.over {{ background: {t.bad_hi.css}; color: {t.bad.css}; }}
 .more {{ background: transparent; border: none; box-shadow: none; border-radius: 999px; padding: 4px 10px; min-height: 0; color: {t.muted.css}; font-size: {t.size(13)}; font-weight: 500; }}
 .more:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
-.add {{ font-family: {t.font_icon}; font-size: {t.size(17)}; border: none; box-shadow: none; border-radius: 999px; min-width: 32px; min-height: 32px; padding: 0;
-        background: {t.accent.css}; color: {t.on_accent.css}; transition: opacity 200ms, transform 200ms {EASE}; }}
-.add:disabled {{ opacity: 0.25; transform: scale(0.86); }}
 .state {{ border: none; box-shadow: none; border-radius: 999px; padding: 3px 10px; min-height: 0; font-size: {t.size(12)}; font-weight: 600;
           background: transparent; color: {t.faint.css}; transition: background 180ms {EASE}, color 180ms; }}
 .state:hover {{ background: {t.hover.css}; }}
 {"".join(f".state.{name}.on {{ color: {fg.css}; background: {bg.css}; }}" for name, (fg, bg) in states.items())}
-.part {{ font-size: {t.size(11)}; font-weight: 600; color: {t.faint.css}; margin-left: 4px; }}
-.hour, .weekday-chip {{ background: {t.sunken.css}; color: {t.fg.css}; border: none; box-shadow: none; border-radius: 9px; padding: 4px 0; min-height: 0; min-width: 0;
-         font-size: {t.size(12)}; font-weight: 500; font-feature-settings: "tnum"; transition: background 160ms {EASE}, color 160ms; }}
-.hour:hover, .weekday-chip:hover {{ background: {t.accent_lo.css}; }}
-.hour:disabled {{ opacity: 0.32; }}
-.weekday-chip.on {{ background: {t.accent_lo.css}; color: {t.accent.css}; font-weight: 600; }}
-.hour.on {{ background: {t.accent.css}; color: {t.on_accent.css}; font-weight: 700; }}
+.block {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: 18px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
+.setting {{ padding: 10px 14px; min-height: 30px; }}
+.block > .setting + .setting {{ box-shadow: inset 0 1px 0 {t.edge.css}; }}
+.setting .about {{ font-size: {t.size(14)}; }}
+.setting .at.good {{ color: {t.accent.css}; font-weight: 600; }}
+.setting .at.over {{ color: {t.bad.css}; font-weight: 600; }}
+.block .when {{ padding: 0 14px 14px 14px; }}
+.save {{ background: {t.accent.css}; color: {t.on_accent.css}; border: none; box-shadow: none; border-radius: 14px; padding: 9px; min-height: 0; font-weight: 700;
+         font-size: {t.size(15)}; transition: opacity 200ms {EASE}; }}
+.save:hover {{ opacity: 0.88; }}
+.save:disabled {{ opacity: 0.3; }}
+switch {{ background: {t.sunken_deep.css}; border: none; border-radius: 999px; min-width: 42px; min-height: 22px; box-shadow: inset 0 0 0 1px {t.edge.css};
+          transition: background 220ms {EASE}; }}
+switch:checked {{ background: {t.accent.css}; }}
+switch slider {{ background: {t.fg.css}; border: none; box-shadow: none; border-radius: 999px; min-width: 18px; min-height: 18px; margin: 2px; }}
+switch image {{ color: transparent; }}
 """
 
 
@@ -114,7 +125,6 @@ class Line(Gtk.Box):
         super().__init__(css_classes=["line", "first" if first else "step"], spacing=8)
         self.whole, self.first = whole, first
         self.at: datetime | None = None
-        self.soon = 0               # minutes from now, counted when it is saved
         self.way: dict = {}
         self.ident, self.done = "", False
         if not first:
@@ -125,7 +135,8 @@ class Line(Gtk.Box):
         self.text.connect("activate", lambda *_: whole.entered(self))
         self.text.connect("notify::has-focus", lambda *_: self.text.has_focus() and whole.turn_to(self))
         self.append(self.text)
-        self.bell = Gtk.Label(css_classes=["glyph"], visible=False)
+        self.bell = art("bell", 18)
+        self.bell.set_visible(False)
         self.append(self.bell)
         self.badge = Gtk.Button(css_classes=["when-badge"], valign=Gtk.Align.CENTER, visible=False, can_focus=False, tooltip_text="Take the time away")
         self.badge.connect("clicked", lambda *_: self.put(None))
@@ -161,16 +172,14 @@ class Line(Gtk.Box):
 
     def meaning(self) -> tuple[datetime | None, str]:
         at, about = self.typed()
-        if not at:
-            at = datetime.now() + timedelta(minutes=self.soon) if self.soon else self.at
-        return at, about
+        return at or self.at, about
 
-    def put(self, at: datetime | None, soon: int = 0) -> None:
+    def put(self, at: datetime | None) -> None:
         about = self.typed()[1]
         if about != self.text.get_text().strip():
             self.text.set_text(about)
             self.text.set_position(-1)
-        self.at, self.soon = at, soon
+        self.at = at
         self.whole.read()
 
     def show(self) -> None:
@@ -180,27 +189,31 @@ class Line(Gtk.Box):
             self.badge.set_label(brief(at, now))
             (self.badge.add_css_class if at < now else self.badge.remove_css_class)("over")
         self.bell.set_visible(bool(self.way.get("alarm")))
-        self.bell.set_label("󰀠")
 
 
 class Composer(Gtk.Box):
     """`save(fields)` gets text, status, day, at, way and steps; `songs()` opens the page with Spotify's songs."""
 
     def __init__(self, tools, save, songs, day: date | None = None):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.tools, self.save, self.from_spotify, self.day = tools, save, songs, day
-        self.hint = "15:30 call, or just what to do" if day else "What is there to do?"
-        self.status, self.changing = "todo", ""
-        self.pick_day = day or date.today()
+        self.hint = "What is there to do?"
+        self.status, self.changing, self.quiet = "todo", "", True
+
+        head = Gtk.Box(spacing=11)
+        head.append(art("reminders", 28))
+        self.title = Gtk.Label(css_classes=["head-title"], xalign=0, hexpand=True)
+        head.append(self.title)
+        self.cancel = Gtk.Button(label="Cancel", css_classes=["more"], can_focus=False, visible=False, tooltip_text="Forget what is written here  (Esc)")
+        self.cancel.connect("clicked", lambda *_: self.clear())
+        head.append(self.cancel)
+        self.append(head)
 
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=["write"])
         self.main = Line(self, True)
-        self.go = Gtk.Button(label="󰁝", css_classes=["add"], valign=Gtk.Align.CENTER, sensitive=False, can_focus=False, tooltip_text="Save  (Ctrl Enter)")
-        self.go.connect("clicked", lambda *_: self.finish())
-        self.main.append(self.go)
         card.append(self.main)
         self.steps = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        self.roll = Gtk.ScrolledWindow(child=self.steps, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=150, visible=False)
+        self.roll = Gtk.ScrolledWindow(child=self.steps, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=114, visible=False)
         card.append(self.roll)
         foot = Gtk.Box(spacing=2, margin_top=2)
         self.states = {}
@@ -219,15 +232,39 @@ class Composer(Gtk.Box):
         card.append(foot)
         self.append(card)
 
-        self.meant = Gtk.Label(css_classes=["meant"], xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        self.append(self.meant)
-        self.append(self.times())
-        self.hows = Gtk.Box(spacing=6)
+        when = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["block"])
+        self.timed = Gtk.Switch(valign=Gtk.Align.CENTER, can_focus=False)
+        self.timed.connect("notify::active", lambda *_: self.quiet or self.line.put(self.picker.chosen() if self.timed.get_active() else None))
+        row, self.whose, self.meant = self.setting("clock", "", self.timed)
+        when.append(row)
+        self.picker = timepick.Picker(tools, lambda at: self.line.put(at), self.finish, day)
+        when.append(self.picker)
+        self.append(when)
+
+        self.hows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["block"])
         self.append(self.hows)
-        self.line = self.main
+        self.go = Gtk.Button(css_classes=["save"], sensitive=False, can_focus=False, tooltip_text="Ctrl Enter")
+        self.go.connect("clicked", lambda *_: self.finish())
+        self.append(self.go)
+        self.line, self.quiet = self.main, False
         self.set_status("todo")
         self.show_way()
         self.read()
+
+    @staticmethod
+    def setting(picture: str, title: str, end: Gtk.Widget, about: str = "") -> tuple[Gtk.Box, Gtk.Label, Gtk.Label]:
+        """A row as in the Settings: a picture, what it is, and its control."""
+        row = Gtk.Box(spacing=12, css_classes=["setting"])
+        row.append(art(picture, 28))
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True, valign=Gtk.Align.CENTER)
+        # They take the room there is and ask for none: no choice may change the width of the window.
+        name, hint = (Gtk.Label(label=text, css_classes=[style], xalign=0, ellipsize=Pango.EllipsizeMode.END, width_chars=1, max_width_chars=1, hexpand=True)
+                      for text, style in ((title, "about"), (about, "at")))
+        words.append(name)
+        words.append(hint)
+        row.append(words)
+        row.append(end)
+        return row, name, hint
 
     # ---- lines
     def lines(self) -> list[Line]:
@@ -243,13 +280,19 @@ class Composer(Gtk.Box):
             self.steps.insert_child_after(step, after)
         else:
             self.steps.append(step)
-        self.roll.set_visible(True)
+        self.fit()
         return step
+
+    def fit(self) -> None:
+        """Three steps are always in view, more of them scroll."""
+        many = len(self.lines())
+        self.roll.set_visible(bool(many))
+        self.roll.set_min_content_height(min(many, 3) * 38)
 
     def drop(self, step: Line) -> None:
         self.walk(step, -1)
         self.steps.remove(step)
-        self.roll.set_visible(bool(self.lines()))
+        self.fit()
         self.read()
 
     def walk(self, line: Line, by: int) -> None:
@@ -264,6 +307,8 @@ class Composer(Gtk.Box):
             self.add_step(line).text.grab_focus()
 
     def turn_to(self, line: Line) -> None:
+        if line is not self.line:
+            self.picker.forget()
         self.line = line
         for one in (self.main, *self.lines()):
             (one.add_css_class if one is line else one.remove_css_class)("here")
@@ -277,128 +322,58 @@ class Composer(Gtk.Box):
         self.states["done"].set_visible(bool(self.changing))
 
     def read(self) -> None:
-        if not hasattr(self, "hours"):
+        """Everything that follows from what is written and chosen."""
+        if self.quiet:
             return
-        now = datetime.now()
+        now, line = datetime.now(), self.line
         for one in (self.main, *self.lines()):
             one.show()
-        at, about = self.line.meaning()
-        self.go.set_sensitive(bool(self.main.meaning()[1] or at and self.line.first))
-        (self.meant.add_css_class if at else self.meant.remove_css_class)("good")
-        whose = "" if self.line.first else f"Step “{short(about, 22)}”: " if about else "This step: "
-        if at:
-            self.meant.set_text(f"{whose}{day_of(at, now)} at {at:%H:%M}, {left(at, now)}")
-        elif not self.line.first:
-            self.meant.set_text(f"{whose}no time of its own")
-        elif about:
-            self.meant.set_text("A plan for the day, without a time" if self.day else "Without a time it waits in the list and does not remind you")
-        else:
-            self.meant.set_text("15:30 call   ·   buy milk" if self.day else "20m tea   ·   fri 10:00 bank   ·   or choose a time below")
-        if at and not self.day:
-            self.pick_day = at.date()
-        self.show_times(at)
+        at, about = line.meaning()
+        self.title.set_label("Change it" if self.changing else "New for this day" if self.day else "New reminder")
+        self.cancel.set_visible(not self.empty())
+        self.whose.set_label("Time" if line.first else f"Time of “{short(about, 24)}”" if about else "Time of this step")
+        over = bool(at and at <= now)
+        for style, on in (("good", at and not over), ("over", over)):
+            (self.meant.add_css_class if on else self.meant.remove_css_class)(style)
+        self.meant.set_label(f"{day_of(at, now)} at {at:%H:%M}, " + ("already over" if over else left(at, now)) if at else
+                             "None. It waits in the list" if line.first else "None of its own")
+        self.quiet = True
+        self.timed.set_active(bool(at))
+        self.quiet = False
+        self.picker.put(at or self.proposal(now), bool(at))
+        if line.typed()[0]:
+            self.picker.forget()
+        every = [self.main.meaning(), *(step.meaning() for step in self.lines())]
+        self.go.set_sensitive(bool(every[0][1] or every[0][0]) and (bool(self.changing) or not any(when and when <= now for when, _about in every)))
+        self.go.set_label("Save" if self.changing else "Add, and remind me" if any(when for when, _about in every) else "Add to the list")
 
-    # ---- times
-    def times(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        soon = Gtk.Box(spacing=6)
-        for name, minutes in SOON:
-            chip = Gtk.Button(label=name, css_classes=["chip"], can_focus=False)
-            chip.connect("clicked", lambda _b, m=minutes: self.line.put(None, m))
-            soon.append(chip)
-        soon.append(Gtk.Box(hexpand=True))
-        inside = Gtk.Box(spacing=5)
-        inside.append(glyph("󰥔"))
-        inside.append(Gtk.Label(label="Pick"))
-        other = Gtk.Button(child=inside, css_classes=["chip"], can_focus=False, tooltip_text="Any time" if self.day else "Any day and time")
-        other.connect("clicked", self.pick_time)
-        soon.append(other)
-        box.append(soon)
-        self.days = Gtk.Box(spacing=4, homogeneous=True)
-        if not self.day:
-            box.append(self.days)
-        self.hours = {}
-        for pair in (PARTS[:2], PARTS[2:]):
-            row = Gtk.Box(spacing=12, homogeneous=True)
-            for name, first in pair:
-                part = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                part.append(Gtk.Label(label=name, css_classes=["part"], xalign=0))
-                six = Gtk.Box(spacing=3, homogeneous=True)
-                for hour in range(first, first + 6):
-                    button = Gtk.Button(label=f"{hour}:00", css_classes=["hour"], can_focus=False)
-                    button.connect("clicked", lambda _b, h=hour: self.line.put(datetime.combine(self.pick_day, datetime.min.time()).replace(hour=h)))
-                    self.hours[hour] = button
-                    six.append(button)
-                part.append(six)
-                row.append(part)
-            box.append(row)
-        return box
-
-    def show_times(self, at: datetime | None) -> None:
-        now = datetime.now()
-        if not self.day:
-            if self.pick_day < now.date() or not at and self.pick_day == now.date() and now.hour == 23:
-                self.pick_day = now.date() + timedelta(days=now.hour == 23)
-            while child := self.days.get_first_child():
-                self.days.remove(child)
-            for n in range(7):
-                day = now.date() + timedelta(days=n)
-                button = Gtk.Button(label="Today" if n == 0 else "Tomorrow" if n == 1 else f"{day:%a} {day.day}", can_focus=False,
-                                    css_classes=["weekday-chip"] + ["on"] * (day == self.pick_day))
-                button.connect("clicked", lambda _b, d=day: self.turn_day(d))
-                self.days.append(button)
-        for hour, button in self.hours.items():
-            button.set_sensitive(datetime.combine(self.pick_day, datetime.min.time()).replace(hour=hour) > now)
-            on = at and at.date() == self.pick_day and (at.hour, at.minute) == (hour, 0) and not self.line.soon
-            (button.add_css_class if on else button.remove_css_class)("on")
-
-    def turn_day(self, day: date) -> None:
-        """Another day for the time that is there, or for the hour that comes next."""
-        self.pick_day = day
-        at = self.line.meaning()[0]
-        moved = datetime.combine(day, at.time().replace(second=0, microsecond=0)) if at else None
-        if moved and moved > datetime.now():
-            self.line.put(moved)
-        else:
-            self.show_times(None)
-
-    def pick_time(self, button: Gtk.Widget) -> None:
-        now, line = datetime.now(), self.line
-        found = line.meaning()[0]
-        start = found or now + timedelta(minutes=65 - now.minute % 5)
-        if not found and self.pick_day != now.date():
-            start = datetime.combine(self.pick_day, datetime.min.time()).replace(hour=9)
-
-        def done(at: datetime) -> None:
-            pop.popdown()
-            line.put(at)
-            line.text.grab_focus()
-        box = timepick.Picker(start, done, lambda at: f"{day_of(at, datetime.now())} at {at:%H:%M}, {left(at, datetime.now())}", self.day)
-        pop = Gtk.Popover(child=box, has_arrow=False, position=Gtk.PositionType.BOTTOM, halign=Gtk.Align.END)
-        hang(pop, button.get_parent(), button)
-        box.hour.grab_focus()
+    def proposal(self, now: datetime) -> datetime:
+        """What the picker shows before anything is chosen."""
+        if self.day and self.day != now.date():
+            return datetime.combine(self.day, datetime.min.time()).replace(hour=9)
+        soon = now.replace(second=0, microsecond=0) + timedelta(minutes=65 - now.minute % 5)
+        return soon if not self.day or soon.date() == self.day else now.replace(hour=23, minute=59, second=0, microsecond=0)
 
     # ---- how it tells
     def show_way(self) -> None:
         way = self.line.way
         while child := self.hows.get_first_child():
             self.hows.remove(child)
-
-        def chip(sign: str, title: str, on: bool, act, tip: str) -> None:
-            inside = Gtk.Box(spacing=6)
-            inside.append(glyph(sign))
-            inside.append(Gtk.Label(label=title, ellipsize=Pango.EllipsizeMode.END, max_width_chars=26))
-            button = Gtk.Button(child=inside, css_classes=["chip"] + (["on"] if on else []), can_focus=False, tooltip_text=tip)
-            button.connect("clicked", lambda b: act(b))
-            self.hows.append(button)
         alarm, stay = way.get("alarm", False), way.get("stay", True)
-        chip("󰀠", "Alarm", alarm, lambda _b: self.set_way(alarm=not alarm), "Rings until it is stopped, also in Do Not Disturb")
+
+        def turn(on: bool, act) -> Gtk.Switch:
+            switch = Gtk.Switch(active=on, valign=Gtk.Align.CENTER, can_focus=False)
+            switch.connect("notify::active", lambda w, _p: GLib.idle_add(lambda: act(w.get_active()) and False))
+            return switch
+        self.hows.append(self.setting("bell", "Alarm", turn(alarm, lambda on: self.set_way(alarm=on)), "Rings until stopped, also in Do Not Disturb")[0])
         if alarm:
             sound = way.get("sound") or {}
-            chip("󰎈", sound.get("title") or "Bell", bool(sound), self.sounds, "What it plays")
+            button = Gtk.Button(label="Choose", css_classes=["chip"], valign=Gtk.Align.CENTER, can_focus=False)
+            button.connect("clicked", self.sounds)
+            self.hows.append(self.setting("music", "Sound", button, sound.get("title") or "Bell")[0])
         else:
-            chip("󰐃" if stay else "󰤱", "Stays until answered" if stay else "Goes away by itself", False,
-                 lambda _b: self.set_way(stay=not stay), "How long the card is on the screen")
+            self.hows.append(self.setting("panels", "Stay on the screen", turn(stay, lambda on: self.set_way(stay=on)),
+                                          "Until it is answered" if stay else "The card goes away by itself")[0])
 
     def set_way(self, **what) -> None:
         way = self.line.way | what
@@ -447,16 +422,17 @@ class Composer(Gtk.Box):
 
     # ---- all of it
     def empty(self) -> bool:
-        return not (self.main.text.get_text() or self.main.at or self.main.soon or self.lines() or self.changing)
+        return not (self.main.text.get_text() or self.main.at or self.lines() or self.changing)
 
     def clear(self) -> None:
         self.changing = ""
         for step in self.lines():
             self.steps.remove(step)
-        self.roll.set_visible(False)
-        self.main.way, self.main.at, self.main.soon = {}, None, 0
+        self.fit()
+        self.main.way, self.main.at = {}, None
         self.main.text.set_text("")
-        self.pick_day = self.day or date.today()
+        self.picker.fixed = self.day
+        self.picker.forget()
         self.set_status("todo")
         self.main.text.grab_focus()
         self.turn_to(self.main)

@@ -200,7 +200,7 @@ hl.window_rule({
 
 hl.window_rule({
     match = { class = "^(dev\\.blackwall\\.reminders)$" },
-    float = true, center = true, size = "600 800", tag = "+hyprglass_enabled",
+    float = true, center = true, size = "1020 840", tag = "+hyprglass_enabled",
 })
 hl.window_rule({
     match = { class = "^(dev\\.blackwall\\.recorder)$" },
@@ -209,7 +209,7 @@ hl.window_rule({
 -- Opened from a day of the calendar: beside that panel.
 hl.window_rule({
     match = { class = "^(dev\\.blackwall\\.reminders)$", title = "^Reminders beside the calendar$" },
-    size = "600 740", move = "monitor_w-1042 79",
+    size = "900 680", move = "monitor_w-1342 79",
 })
 
 -- flameshot's selection overlay has to BE the screen. The blanket rule above

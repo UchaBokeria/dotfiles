@@ -135,7 +135,7 @@ blackwall-clip --wipe     # clear everything
 | Keys | Does |
 |---|---|
 | `SUPER+R` | app grid, full screen; type to search, the most used come first |
-| `SUPER+F` | the same as a list, with tabs for apps, files and windows |
+| `SUPER+F` | the same as a list, on the SSH servers, with tabs for apps, files (from your home folder) and windows |
 | `SUPER+U` | wallpaper picker — 3×3 previews, applies and re-themes the rice |
 
 These two, the clipboard, emoji and every small list are windows of the rice
@@ -1010,8 +1010,9 @@ The **i** beside a value says what is normal, from where on it is critical and w
 
 The laptop's fans follow the processor and graphics chips only. While it charges and does
 little, the chips stay cool, the fans stay off and the case still gets warm from the battery
-and the charging electronics. Settings, Performance, Fans, **Soft** keeps the two outer fans
+and the charging electronics. Settings, Sensors, Fans (or Performance), **Soft** keeps the two outer fans
 turning at their slowest instead (2400 rpm); it is remembered for the mode it was set in.
+Pointing at the fans in the battery panel says which one is on.
 
 ### Network
 
@@ -1254,7 +1255,7 @@ kernel is not part of a snapshot, so that needs the boot menu.
 |---|---|
 | `SUPER+E` | emoji, copied and pasted |
 | `SUPER+C` | colour of a point on the screen, copied as #rrggbb |
-| `SUPER+T` | Reminders: tasks with states, steps, times and alarms. Type `20m tea`, `15:30 call`, `fri 10:00 dentist`, or click the time; survives a restart |
+| `SUPER+T` | Reminders: tasks with states, steps, times and alarms. Type `20m tea`, `15:30 call`, `fri 10:00 dentist`, or choose in the picker; survives a restart |
 | `SUPER+O` | text from the screen, or what a QR code says |
 
 ```
@@ -1263,7 +1264,7 @@ blackwall-tools webapp URL NAME        # a website in its own window, in the lau
 blackwall-tools webapp-remove
 ```
 
-`SUPER+F` has four tabs: Apps, Files, SSH, Windows. `ALT+H` and `ALT+L` change the tab.
+`SUPER+F` opens on SSH and has four tabs: Apps, Files, SSH, Windows. Files starts in the home folder. `ALT+H` and `ALT+L` change the tab.
 Files: `../` is the first row, typing searches every file (`CTRL+G`: only this folder).
 SSH: the servers of `~/.ssh/config`; Enter connects in a terminal without tmux, `CTRL+N`
 adds one, a right click changes or deletes it. `ssh ALIAS` with Tab works in any terminal,
@@ -1277,15 +1278,17 @@ A right click on a button of the control center opens its settings.
 
 Without a time it is a task that waits in the list. A task has a state (To do, Doing, Waiting,
 Done; click the badge to change it) and can have steps: **Add a step**, Enter for the next one,
-Ctrl+Enter saves. The times and the alarm below belong to the line with the cursor, so every
-step can have its own. Below are times from now, the next seven days and every hour. Finished
+Ctrl+Enter saves. The picker and the alarm below belong to the line with the cursor, so every
+step can have its own. The picker is a month and two wheels; choosing in it gives the line a
+time, the switch above takes it away. The field under it takes the time as text: `14:30`, `1430`,
+`9`, `20m`, `fri 10:00`. On the right is the list, with All, Today, Doing and Waiting. Finished
 ones stay under Done for a week. Tasks are in `~/.local/state/blackwall/tasks.json`.
 
 A reminder that is due is a card at the bottom right, and stays in the notifications.
-Under the text field: **Alarm** rings until it is stopped, also in Do Not Disturb, with
+**Alarm** rings until it is stopped, also in Do Not Disturb, with
 the bell, a Spotify song (the one playing, or a copied link) or a music file; without it,
 the card stays until it is answered, or goes away by itself. In Do Not Disturb a plain
-reminder is only in the list. The **Pick** chip has a month and two wheels for any day and time (typing the numbers works too). "Choose from Spotify" opens a page with Spotify's own search and what you played and liked; a click takes the song.
+reminder is only in the list. "Choose from Spotify" opens a page with Spotify's own search and what you played and liked; a click takes the song.
 
 A click on the notification of a screenshot opens it for drawing.
 

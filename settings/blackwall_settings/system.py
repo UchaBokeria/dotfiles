@@ -149,7 +149,7 @@ def problems(f):
 
 
 def tool(title, hint, *cmd, words="", picture=""):
-    return Row("button", title, hint, set=opens(*cmd), options="Start", words=words, leave=True, picture=picture and f"blackwall-{picture}")
+    return Row("button", title, hint, set=opens(*cmd), options="Start", words=words, picture=picture and f"blackwall-{picture}")
 
 
 def programs(window):
@@ -202,7 +202,7 @@ def build(laptop: bool) -> list[Page]:
                 Row("info", "Packages", get=lambda f: f["machine"]["packages"]),
             ]),
             ("More", [
-                Row("button", "Settings", "Look, windows, sound, network and shortcuts", options="Open", leave=True,
+                Row("button", "Settings", "Look, windows, sound, network and shortcuts", options="Open",
                     set=opens(S / "blackwall-settings")),
                 Row("button", "How everything works", "The guide to this desktop", options="Read",
                     set=terminal(HOME / ".local/bin/leaf", S.parent / "docs/cheatsheet.md")),

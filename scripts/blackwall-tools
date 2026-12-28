@@ -79,7 +79,8 @@ def emoji() -> None:
     STATE.mkdir(parents=True, exist_ok=True)
     recent.write_text("\n".join([chosen] + [e for e in last if e != chosen][:23]) + "\n")
     copy(chosen.split("  ", 1)[0])
-    if address := window.get("address"):
+    # Not into the rice's own windows: it was started from one, and the emoji is for elsewhere.
+    if (address := window.get("address")) and not window.get("class", "").startswith("dev.blackwall."):
         mods = "CTRL SHIFT" if window.get("class", "").lower() in ("kitty", "foot", "alacritty") else "CTRL"
         run("hyprctl", "dispatch",
             f'hl.dsp.send_shortcut({{ mods = "{mods}", key = "V", window = "address:{address}" }})')

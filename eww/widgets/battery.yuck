@@ -11,14 +11,13 @@
             :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-power ${command} ${value} &"
       label)))
 
-;; A temperature, memory or the fans, with what is normal and what helps behind the i.
-(defwidget heat_cell [label value about ?level]
-  (box :orientation "v" :space-evenly false :spacing 1 :tooltip about
-    (label :class "heat-value num ${level}" :xalign 0 :text value)
-    (box :orientation "h" :space-evenly false :spacing 4
-      (label :class "stat-label" :xalign 0 :text label)
-      (label :class "about-i" :text "󰋽"))
-    (label :class "level ${level}" :halign "start" :visible {level != ""} :text {level == "critical" ? "Critical" : "High"})))
+;; A temperature, memory or the fans: its picture, the number and how serious it is.
+;; Pointing at it says what is normal and what helps.
+(defwidget heat_cell [picture label value about ?level]
+  (box :class "heat ${level}" :orientation "v" :space-evenly false :spacing 2 :tooltip about
+    (image :class "heat-picture" :path "${EWW_CONFIG_DIR}/../settings/icons/hicolor/scalable/apps/blackwall-${picture}.svg" :image-width 28 :image-height 28)
+    (label :class "heat-value num ${level}" :text value)
+    (label :class "stat-label" :text {level == "" ? label : level == "critical" ? "Critical" : "High"})))
 
 ;; The one that matters most, so it is the size of a button, not of a word.
 (defwidget power_mode [value icon label about tip]
@@ -96,14 +95,18 @@
 
     (eventbox :cursor "hand2"
       (button :class "cc-card press" :onclick "~/.config/.dotfiles/blackwall/scripts/blackwall-settings sensors &"
-        (box :orientation "h" :space-evenly false :spacing 4
-          (box :orientation "h" :space-evenly true :hexpand true
-            (heat_cell :label "CPU" :value "${power.heat.cpu}°" :level {power.heat.level.cpu} :about {power.heat.about.cpu})
-            (heat_cell :label "GPU" :value {power.heat.gpu > 0 ? "${power.heat.gpu}°" : "–"} :level {power.heat.level.gpu} :about {power.heat.about.gpu})
-            (heat_cell :label "SSD" :value {power.heat.ssd > 0 ? "${power.heat.ssd}°" : "–"} :level {power.heat.level.ssd} :about {power.heat.about.ssd})
-            (heat_cell :label "Memory" :value "${power.heat.mem}%" :level {power.heat.level.mem} :about {power.heat.about.mem})
-            (heat_cell :label "Fans" :value {power.heat.fan > 0 ? power.heat.fan : "Off"} :level "" :about {power.heat.about.fan}))
-          (label :class "arrow" :valign "center" :text "󰅂"))))
+        (box :orientation "v" :space-evenly false :spacing 9
+          (box :orientation "h" :space-evenly false :spacing 5
+            (label :class "cc-title" :xalign 0 :text "Sensors")
+            (label :class "about-i" :hexpand true :xalign 0 :text "󰋽" :tooltip "Point at a value: what is normal, what is critical, what to try")
+            (label :class "link" :text "Show all")
+            (label :class "arrow" :valign "center" :text "󰅂"))
+          (box :orientation "h" :space-evenly true :spacing 6
+            (heat_cell :picture "processor" :label "CPU" :value "${power.heat.cpu}°" :level {power.heat.level.cpu} :about {power.heat.about.cpu})
+            (heat_cell :picture "graphics" :label "GPU" :value {power.heat.gpu > 0 ? "${power.heat.gpu}°" : "–"} :level {power.heat.level.gpu} :about {power.heat.about.gpu})
+            (heat_cell :picture "disk" :label "SSD" :value {power.heat.ssd > 0 ? "${power.heat.ssd}°" : "–"} :level {power.heat.level.ssd} :about {power.heat.about.ssd})
+            (heat_cell :picture "memory" :label "Memory" :value "${power.heat.mem}%" :level {power.heat.level.mem} :about {power.heat.about.mem})
+            (heat_cell :picture "fan" :label "Fans" :value {power.heat.fan > 0 ? power.heat.fan : "Off"} :level "" :about {power.heat.about.fan})))))
 
     ;; The whole card is a button to the full list.
     (eventbox :cursor "hand2"

@@ -34,7 +34,7 @@ local function tows(v)  return hl.dsp.window.move({ workspace = tostring(v) }) e
 hl.bind(SUPER .. " + return",         run(terminal))
 hl.bind(SUPER .. " + SHIFT + return", run("env START_TMUX=0 " .. terminal))
 hl.bind(SUPER .. " + R", run(rofi .. " grid"))
-hl.bind(SUPER .. " + F", run(rofi .. " list -show filebrowser -filebrowser-directory ~/.config"))
+hl.bind(SUPER .. " + F", run(rofi .. " list -show ssh -filebrowser-directory ~"))
 hl.bind(SUPER .. " + SHIFT + F", run(fileManager))
 hl.bind(SUPER .. " + U", run(bw .. "/scripts/rofi-paper"))
 hl.bind(SUPER .. " + SHIFT + Q", run(home .. "/.config/wlogout/launch"))

@@ -75,3 +75,16 @@ def test_an_alarm_is_said_once(machine):
     assert alarms.look(50, [hot, full]) == [full]       # memory does not wait
     assert alarms.look(1800, [hot]) == []
     assert alarms.look(1840, [hot]) == [hot]            # half an hour later it is still too hot
+
+
+def test_which_fan_curve_is_on(tmp_path, monkeypatch):
+    chip = tmp_path / "hwmon9"
+    chip.mkdir()
+    monkeypatch.setattr(sensors, "chips", lambda: {})
+    assert sensors.fans_now() == ""                     # a machine without such fans says nothing
+    monkeypatch.setattr(sensors, "chips", lambda: {"asus_custom_fan_curve": [chip]})
+    (chip / "pwm1_auto_point1_temp").write_text("30\n")
+    (chip / "pwm1_enable").write_text("1\n")
+    assert sensors.fans_now().startswith("Soft")
+    (chip / "pwm1_enable").write_text("2\n")
+    assert sensors.fans_now().startswith("As shipped")

@@ -192,6 +192,18 @@ def free_memory() -> float:
     return 100 * size["MemAvailable"] / size["MemTotal"] if size.get("MemTotal") else 100.0
 
 
+#: The rice's fan curves in blackwall-perf, by the temperature of their first point.
+FANS = {30: "Soft, never off", 40: "Cooler", 48: "Quieter"}
+
+
+def fans_now() -> str:
+    """The curve the fans follow; nothing on a machine that has none."""
+    for chip in chips().get("asus_custom_fan_curve", []):
+        own = number(chip / "pwm1_enable") == 1
+        return FANS.get(number(chip / "pwm1_auto_point1_temp"), "Your own") if own else "As shipped, off while cool"
+    return ""
+
+
 def brief() -> dict:
     """The few numbers the battery panel has room for."""
     found = chips()
@@ -199,8 +211,10 @@ def brief() -> dict:
     fans = [number(f) or 0 for c in found.get("asus", []) for f in c.glob("fan*_input")]
     out = {"cpu": round(first(CPUS)), "gpu": round(first(["amdgpu"])), "ssd": round(first(["nvme"])), "fan": round(max(fans, default=0)),
            "mem": round(100 - free_memory())}
+    curve = fans_now()
     return out | {"level": {k: BOUNDS[f"{k}.{'load' if k == 'mem' else 'heat'}"].level(out[k]) for k in ("cpu", "gpu", "ssd", "mem")},
-                  "about": {k: advice(key) for k, key in (("cpu", "cpu.heat"), ("gpu", "gpu.heat"), ("ssd", "ssd.heat"), ("mem", "mem.load"), ("fan", "fan."))}}
+                  "about": {k: advice(key) for k, key in (("cpu", "cpu.heat"), ("gpu", "gpu.heat"), ("ssd", "ssd.heat"), ("mem", "mem.load"), ("fan", "fan."))} | (
+                      {"fan": f"Fans now: {curve}\n{advice('fan.')}"} if curve else {})}
 
 
 class Reader:

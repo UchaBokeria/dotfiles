@@ -40,7 +40,7 @@ window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(
 .all {{ padding: 24px 24px 10px 24px; }}
 .title {{ font-size: {t.size(28)}; font-weight: 700; }}
 .glyph {{ font-family: {t.font_icon}; }}
-.pills {{ background: {t.sunken.css}; border-radius: 999px; padding: 3px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
+.pills {{ background: {t.sunken.css}; border-radius: 999px; padding: 5px 6px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
 .pill {{ background: transparent; border: none; box-shadow: none; border-radius: 999px; padding: 5px 13px; min-height: 0; color: {t.muted.css}; font-weight: 500;
          font-size: {t.size(13)}; transition: background 200ms {EASE}, color 200ms; }}
 .pill:hover {{ color: {t.fg.css}; }}

@@ -1,10 +1,11 @@
-"""Any day and any time: a month to click in and two wheels to turn."""
+"""Any day and any time: a month to click in, two wheels to turn, and a field to type it."""
 from __future__ import annotations
 
 import math
+import re
 from datetime import date, datetime, timedelta
 
-from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo
+from gi.repository import Gdk, GLib, Gtk, PangoCairo
 
 from .kit import EASE
 
@@ -14,7 +15,7 @@ SHOWN = 5
 
 def css(t) -> str:
     return f"""
-.when {{ padding: 10px; }}
+.when {{ padding: 2px; }}
 .when .month {{ font-size: {t.size(15)}; font-weight: 700; }}
 .when .turn {{ font-family: {t.font_icon}; font-size: {t.size(16)}; min-width: 30px; min-height: 30px; padding: 0; border: none; box-shadow: none;
               background: transparent; color: {t.muted.css}; border-radius: 999px; }}
@@ -31,12 +32,13 @@ def css(t) -> str:
 .when .wheel {{ color: {t.fg.css}; font-size: {t.size(24)}; font-weight: 600; border-radius: 14px; }}
 .when .band {{ background: {t.accent_lo.css}; border-radius: 12px; box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
 .when .dots {{ font-size: {t.size(24)}; font-weight: 700; color: {t.accent.css}; margin-bottom: 4px; }}
-.when .means {{ font-size: {t.size(13)}; font-weight: 600; color: {t.accent.css}; }}
-.when .means.over {{ color: {t.muted.css}; }}
-.when .set {{ background: {t.accent.css}; color: {t.on_accent.css}; border: none; box-shadow: none; border-radius: 12px; padding: 8px 20px; min-height: 0;
-             font-weight: 600; transition: opacity 160ms; }}
-.when .set:hover {{ opacity: 0.88; }}
-.when .set:disabled {{ opacity: 0.3; }}
+.when.off .wheels, .when.off .date.on {{ opacity: 0.55; }}
+.typing {{ background: {t.sunken.css}; border-radius: 14px; padding: 3px 14px; box-shadow: inset 0 0 0 1px {t.edge.css}; transition: box-shadow 200ms {EASE}; }}
+.typing:focus-within {{ box-shadow: inset 0 0 0 1px {t.accent_edge.css}; }}
+.typing.wrong {{ box-shadow: inset 0 0 0 1px {t.bad_edge.css}; }}
+.typing .glyph {{ font-size: {t.size(17)}; color: {t.muted.css}; }}
+.typing text {{ min-height: 32px; font-size: {t.size(16)}; font-weight: 600; font-feature-settings: "tnum"; }}
+.typing placeholder {{ font-size: {t.size(14)}; font-weight: 400; color: {t.faint.css}; }}
 """
 
 
@@ -87,6 +89,11 @@ class Wheel(Gtk.DrawingArea):
             self.frame = 0
             self.tick = self.add_tick_callback(self.step)
 
+    def turn_to(self, value: int) -> None:
+        """The short way round."""
+        now = round(self.to)
+        self.glide(now + (value - now + self.many // 2) % self.many - self.many // 2)
+
     def step(self, _w, clock) -> bool:
         now = clock.get_frame_time()
         passed = min(0.05, (now - self.frame) / 1e6) if self.frame else 0.016
@@ -132,10 +139,7 @@ class Wheel(Gtk.DrawingArea):
             self.glide(round(self.to) + by)
         elif digit in "0123456789":
             self.typed = self.typed + digit if len(self.typed) == 1 and int(self.typed + digit) < self.many else digit
-            aim = int(self.typed)
-            now = round(self.to)
-            away = (aim - now + self.many // 2) % self.many - self.many // 2       # the short way round
-            self.glide(now + away)
+            self.turn_to(int(self.typed))
         else:
             return False
         return True
@@ -160,37 +164,88 @@ class Wheel(Gtk.DrawingArea):
             cr.restore()
 
 
-class Picker(Gtk.Box):
-    """`done(datetime)` is called with the choice. With a `day` only the time is asked."""
+def read(words: str, day: date, fixed: bool, tools, now: datetime) -> datetime | None:
+    """14:30, 1430, 930 or 9 on the chosen day; 20m, tomorrow 9:00 or fri 10:00 name their own."""
+    words = words.strip().lower()
+    m = re.fullmatch(r"(\d{1,2})[:. ]?(\d\d)", words) or re.fullmatch(r"(\d{1,2})()", words)
+    if not m:
+        try:
+            at = tools.when(words, now)[0].replace(second=0, microsecond=0)
+        except (ValueError, OverflowError):
+            return None
+        return at if not fixed or at.date() == day else None
+    hour, minute = int(m[1]), int(m[2] or 0)
+    if hour > 23 or minute > 59:
+        return None
+    at = datetime(day.year, day.month, day.day, hour, minute)
+    return at + timedelta(days=1) if at <= now and day == now.date() and not fixed else at      # the next time it is that late
 
-    def __init__(self, start: datetime, done, say, day: date | None = None):
+
+class Picker(Gtk.Box):
+    """`changed(datetime)` is called when the reader chooses, `done()` for Enter. With a `day` only the time is asked."""
+
+    def __init__(self, tools, changed, done, day: date | None = None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, css_classes=["when"])
-        self.fixed, self.done, self.say = day, done, say
-        self.day = day or start.date()
+        self.tools, self.fixed, self.changed, self.done = tools, day, changed, done
+        self.day = day or date.today()
         self.month = self.day.replace(day=1)
+        self.quiet = True               # the wheels are being set, not turned
         parts = Gtk.Box(spacing=14)
         if not day:
             parts.append(self.calendar())
-        parts.append(self.wheels(start))
+        parts.append(self.wheels(datetime.now()))
         self.append(parts)
-        foot = Gtk.Box(spacing=12)
-        # It takes what is left and asks for nothing, or the window would change its width with every turn.
-        self.means = Gtk.Label(css_classes=["means"], xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END, margin_start=4,
-                               width_chars=1, max_width_chars=1)
-        self.set_size_request(320 if day else -1, -1)
-        self.set = Gtk.Button(label="Set", css_classes=["set"], can_focus=False)
-        self.set.connect("clicked", lambda *_: self.finish())
-        foot.append(self.means)
-        foot.append(self.set)
-        self.append(foot)
+        self.typing = Gtk.Box(css_classes=["typing"], spacing=10)
+        self.typing.append(Gtk.Label(label="󰌌", css_classes=["glyph"]))
+        self.text = Gtk.Text(placeholder_text="Or type it: 14:30, 1430, 20m" if day else "Or type it: 14:30, 1430, 20m, fri 10:00", hexpand=True)
+        self.text.connect("changed", lambda *_: self.typed())
+        self.text.connect("activate", lambda *_: self.done())
+        self.typing.append(self.text)
+        self.append(self.typing)
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.key)
-        self.add_controller(keys)
+        parts.add_controller(keys)
+        self.quiet = False
         self.show()
+
+    def put(self, at: datetime, on: bool) -> None:
+        """Show a time. `on` is off for one that is only a proposal."""
+        if self.chosen() != at.replace(second=0, microsecond=0):
+            self.quiet = True
+            self.day = self.fixed or at.date()
+            self.month = self.day.replace(day=1)
+            for wheel, value in ((self.hour, at.hour), (self.minute, at.minute)):
+                if wheel.value != value:
+                    wheel.turn_to(value)
+            self.quiet = False
+            self.show()
+        (self.remove_css_class if on else self.add_css_class)("off")
+
+    def typed(self) -> None:
+        words = self.text.get_text()
+        if self.quiet or not words.strip():
+            return self.typing.remove_css_class("wrong")
+        at = read(words, self.day, bool(self.fixed), self.tools, datetime.now())
+        (self.typing.remove_css_class if at else self.typing.add_css_class)("wrong")
+        if at:
+            self.put(at, True)
+            self.changed(at)
+
+    def forget(self) -> None:
+        """What was typed, once something else decides the time."""
+        if self.text.get_text():
+            self.quiet, before = True, self.quiet
+            self.text.set_text("")
+            self.quiet = before
+
+    def turned(self) -> None:
+        if not self.quiet:
+            self.forget()
+            self.changed(self.chosen())
 
     def key(self, _c, key, _code, _state) -> bool:
         if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
-            self.finish()
+            self.done()
         elif key in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_colon):
             (self.hour if key == Gdk.KEY_Left else self.minute).grab_focus()
         else:
@@ -198,8 +253,8 @@ class Picker(Gtk.Box):
         return True
 
     def wheels(self, start: datetime) -> Gtk.Widget:
-        self.hour = Wheel(24, start.hour, self.show, "Hour")
-        self.minute = Wheel(60, start.minute, self.show, "Minute")
+        self.hour = Wheel(24, start.hour, self.turned, "Hour")
+        self.minute = Wheel(60, start.minute, self.turned, "Minute")
         row = Gtk.Box(css_classes=["wheels"], halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, hexpand=bool(self.fixed))
         for part in (self.hour, Gtk.Label(label=":", css_classes=["dots"], valign=Gtk.Align.CENTER), self.minute):
             row.append(part)
@@ -234,19 +289,14 @@ class Picker(Gtk.Box):
         self.day = day
         self.month = day.replace(day=1)
         self.show()
+        self.turned()
 
     def chosen(self) -> datetime:
         return datetime(self.day.year, self.day.month, self.day.day, self.hour.value, self.minute.value)
 
     def show(self) -> None:
-        if not hasattr(self, "means"):
-            return
         if not self.fixed:
             self.draw_month()
-        good = self.chosen() > datetime.now()
-        self.set.set_sensitive(good)
-        self.means.set_text(self.say(self.chosen()) if good else "Already over")
-        (self.means.remove_css_class if good else self.means.add_css_class)("over")
 
     def draw_month(self) -> None:
         now = (self.month, self.day, date.today())
@@ -269,7 +319,3 @@ class Picker(Gtk.Box):
                                 can_focus=False, sensitive=day >= date.today(), halign=Gtk.Align.CENTER)
             button.connect("clicked", lambda _b, d=day: self.take(d))
             self.grid.attach(button, n % 7, n // 7 + 1, 1, 1)
-
-    def finish(self) -> None:
-        if self.set.get_sensitive():
-            self.done(self.chosen())

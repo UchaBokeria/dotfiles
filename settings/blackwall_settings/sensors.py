@@ -8,6 +8,7 @@ from pathlib import Path
 
 from gi.repository import GLib, Gtk, Pango
 
+from . import store
 from .kit import glide
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -16,15 +17,21 @@ import blackwall_sensors as sensors  # noqa: E402
 EVERY = 1500            # ms
 KEPT = 80               # points of a line: two minutes
 #: The large ones on top, as far as the machine has them.
-TILES = [("cpu.heat", "Processor"), ("gpu.heat", "Graphics"), ("rtx.heat", "RTX"), ("cpu.load", "Load"), ("bat.watts", "Power"),
-         ("fan", "Fans"), ("mem.load", "Memory"), ("ssd.heat.0", "SSD")]
+TILES = [("cpu.heat", "Processor", "processor"), ("gpu.heat", "Graphics", "graphics"), ("rtx.heat", "RTX", "nvidia"), ("cpu.load", "Load", "speed"),
+         ("bat.watts", "Power", "flash"), ("fan", "Fans", "fan"), ("mem.load", "Memory", "memory"), ("ssd.heat.0", "SSD", "disk")]
+ART = Path(__file__).resolve().parents[1] / "icons/hicolor/scalable/apps"
+GROUPS = {"Processor": "processor", "Graphics": "graphics", "RTX": "nvidia", "Fans": "fan", "Battery": "battery", "Memory": "memory",
+          "Disk and network": "disk", "Elsewhere": "heat"}
+CURVES = [("quiet", "Quieter"), ("default", "As shipped"), ("soft", "Soft"), ("cool", "Cooler")]
 SCALE = {"°C": (25, 100), "%": (0, 100)}
 
 
 def css(t) -> str:
     return f"""
 .live {{ background: linear-gradient(180deg, {t.raised_hi.css}, {t.raised_lo.css}); border-radius: {t.r_lg}; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
-.live .words {{ padding: 13px 16px 34px 16px; }}
+.live .words {{ padding: 13px 14px 34px 14px; }}
+.sensor-group {{ margin: 18px 4px 8px 4px; }}
+.sensor-group label {{ font-size: {t.size(15)}; font-weight: 700; }}
 .live .trace {{ color: {t.accent.css}; }}
 .live.high .trace, .live.high .number, .now.high {{ color: {t.warn.css}; }}
 .live.critical .trace, .live.critical .number, .now.critical {{ color: {t.bad.css}; }}
@@ -52,6 +59,10 @@ def grade(widget: Gtk.Widget, level: str) -> None:
         (widget.add_css_class if one == level else widget.remove_css_class)(one)
 
 
+def art(name: str, size: int) -> Gtk.Image:
+    return Gtk.Image(file=str(ART / f"blackwall-{name}.svg"), pixel_size=size, valign=Gtk.Align.CENTER)
+
+
 def info(key: str) -> Gtk.Label:
     """The i in a circle: what is normal, what is critical, what to try."""
     return Gtk.Label(label="󰋽", css_classes=["i"], tooltip_text=sensors.advice(key), visible=bool(sensors.advice(key)))
@@ -70,19 +81,22 @@ class Badge(Gtk.Label):
 class Tile(Gtk.Overlay):
     """A number, and what it did in the last two minutes below it."""
 
-    def __init__(self, title: str, key: str):
+    def __init__(self, title: str, key: str, picture: str):
         super().__init__(css_classes=["live"], overflow=Gtk.Overflow.HIDDEN, hexpand=True)
         self.points: deque[float] = deque(maxlen=KEPT)
         self.unit = "%"
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, css_classes=["words"])
-        head = Gtk.Box(spacing=6)
+        head = Gtk.Box(spacing=7)
+        head.append(art(picture, 24))
         head.append(Gtk.Label(label=title, css_classes=["hint"], xalign=0))
         head.append(info(key))
-        self.badge = Badge()
-        head.append(self.badge)
         words.append(head)
+        under = Gtk.Box(spacing=8, margin_top=4)
         self.number = Gtk.Label(label="…", css_classes=["number"], xalign=0)
-        words.append(self.number)
+        under.append(self.number)
+        self.badge = Badge()
+        under.append(self.badge)
+        words.append(under)
         self.set_child(words)
         self.line = Gtk.DrawingArea(content_height=34, css_classes=["trace"], valign=Gtk.Align.END, can_target=False)
         self.line.set_draw_func(self.draw)
@@ -222,9 +236,9 @@ class Sensors(Gtk.Box):
         old, self.tiles, self.lines, self.cores = self.tiles, {}, {}, []
         there = {s.key for _title, some in now["groups"] for s in some}
         grid = Gtk.Grid(column_homogeneous=True, column_spacing=10, row_spacing=10)
-        for key, title in TILES:
+        for key, title, picture in TILES:
             if key in there or key == "fan" and any(k.startswith("fan.") for k in there):
-                tile = self.tiles[key] = Tile(title, "fan." if key == "fan" else key)
+                tile = self.tiles[key] = Tile(title, "fan." if key == "fan" else key, picture)
                 if key in old:
                     tile.points = old[key].points
                 many = len(self.tiles) - 1
@@ -232,13 +246,18 @@ class Sensors(Gtk.Box):
                 grid.attach(tile, many % across, many // across, 1, 1)
         self.body.append(grid)
         for title, some in now["groups"]:
-            self.body.append(Gtk.Label(label=title, css_classes=["group"], xalign=0))
+            head = Gtk.Box(spacing=9, css_classes=["sensor-group"])
+            head.append(art(GROUPS.get(title, "services"), 24))
+            head.append(Gtk.Label(label=title, xalign=0))
+            self.body.append(head)
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
             card.append(self.line(("", "Now", "Lowest", "Highest"), "heads"))
             for one in some:
                 line = self.line((one.name, "", "", ""), "sense", one.key)
                 self.lines[one.key] = line.parts
                 card.append(line)
+            if title == "Fans" and sensors.fans_now():
+                card.append(self.curves())
             if title == "Processor":
                 bars = Gtk.Box(spacing=5, homogeneous=True, css_classes=["sense", "cores"])
                 for _core in now["cores"]:
@@ -251,6 +270,33 @@ class Sensors(Gtk.Box):
             self.body.append(Gtk.Label(label="The RTX is asleep. It shows up here while something uses it: asking would wake it.", css_classes=["hint"],
                                        xalign=0, wrap=True, margin_top=14, margin_start=4))
         GLib.idle_add(lambda: self.field.get_vadjustment().set_value(at) and False)
+
+    def curves(self) -> Gtk.Box:
+        """How the fans follow the heat, for the mode in use."""
+        row = Gtk.Box(spacing=12, css_classes=["sense"])
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+        words.append(Gtk.Label(label="How they run", css_classes=["name"], xalign=0))
+        words.append(Gtk.Label(label="Soft never stops them, also while it charges", css_classes=["hint"], xalign=0, wrap=True))
+        row.append(words)
+        pills = Gtk.Box(css_classes=["pills"], spacing=4, valign=Gtk.Align.CENTER)
+        now, buttons = sensors.fans_now(), {}
+
+        def choose(key: str) -> None:
+            for one, button in buttons.items():
+                (button.add_css_class if one == key else button.remove_css_class)("on")
+            pills.set_sensitive(False)
+
+            def work() -> None:
+                ok, said = store.script("perf", "fans", key, timeout=30)
+                GLib.idle_add(lambda: (pills.set_sensitive(True), None if ok else self.why.set_label(f"The fans did not change: {said}")) and False)
+            threading.Thread(target=work, daemon=True).start()
+        for key, title in CURVES:
+            on = now.startswith(title)
+            button = buttons[key] = Gtk.Button(label=title, css_classes=["pill", "tight"] + ["on"] * on, can_focus=False)
+            button.connect("clicked", lambda _b, k=key: choose(k))
+            pills.append(button)
+        row.append(pills)
+        return row
 
     def line(self, words: tuple, style: str, key: str = "") -> Gtk.Box:
         box = Gtk.Box(spacing=8, css_classes=[style])

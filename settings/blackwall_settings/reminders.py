@@ -21,7 +21,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from blackwall_theme.live import follow  # noqa: E402
 
-from .compose import Composer, brief, css as compose_css, day_of, left, tasks  # noqa: E402
+from .compose import Composer, art, brief, css as compose_css, day_of, left, tasks  # noqa: E402
 from .kit import EASE, glide, menu_css, pick  # noqa: E402
 from . import timepick  # noqa: E402
 from .songs import css as song_css  # noqa: E402
@@ -38,7 +38,15 @@ def css(t) -> str:
 * {{ outline: none; }}
 window {{ background: linear-gradient(158deg, {t.bg.alpha(38).css}, {t.bg.alpha(54).css}); color: {t.fg.css};
           font-family: {t.font_ui}; font-size: {t.size(14)}; box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; }}
-.all {{ padding: 24px 24px 10px 24px; }}
+.all {{ padding: 24px 26px 10px 26px; }}
+.aside {{ background: {t.sunken.css}; box-shadow: inset -1px 0 0 {t.edge.css}; }}
+.side {{ padding: 22px 18px 12px 18px; }}
+.save.foot {{ margin: 4px 18px 18px 18px; }}
+.pills {{ background: {t.sunken_deep.css}; border-radius: 999px; padding: 5px 6px; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
+.filter {{ background: transparent; border: none; box-shadow: none; border-radius: 999px; padding: 4px 14px; min-height: 0; color: {t.muted.css}; font-size: {t.size(13)};
+           font-weight: 500; transition: background 200ms {EASE}, color 200ms; }}
+.filter:hover {{ color: {t.fg.css}; }}
+.filter.on {{ background: {t.accent.css}; color: {t.on_accent.css}; }}
 .title {{ font-size: {t.size(28)}; font-weight: 700; }}
 .count {{ font-size: {t.size(28)}; font-weight: 300; color: {t.accent.css}; }}
 .meant {{ font-size: {t.size(13)}; color: {t.muted.css}; margin: 0 6px; }}
@@ -105,7 +113,7 @@ class Window(Gtk.ApplicationWindow):
     """All of it, or one day of the calendar."""
 
     def __init__(self, app, day: date | None = None):
-        super().__init__(application=app, title=BESIDE if day else "Reminders", default_width=600, default_height=740 if day else 800, decorated=False)
+        super().__init__(application=app, title=BESIDE if day else "Reminders", default_width=900 if day else 1020, default_height=680 if day else 840, decorated=False)
         self.day = day
         self.tasks = tasks.Tasks(T)
         self.shown = None
@@ -113,16 +121,35 @@ class Window(Gtk.ApplicationWindow):
         self.gone: set[str] = set()
         self.songs = None           # the page with Spotify's songs, once it was asked for
         self.folded: set[str] = {"Done"}
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["all"])
+        self.only = ""              # one state, or everything
 
-        head = Gtk.Box()
+        self.write = Composer(T, self.save, self.from_spotify, day)
+        self.write.add_css_class("side")
+        writing = Gtk.ScrolledWindow(child=self.write, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        glide(writing)
+        # The button stays in view, however long the rest gets.
+        self.write.remove(self.write.go)
+        self.write.go.add_css_class("foot")
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["aside"], hexpand=False)
+        side.append(writing)
+        side.append(self.write.go)
+
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["all"], hexpand=True)
+        head = Gtk.Box(spacing=12)
         self.name = Gtk.Label(label="Reminders", css_classes=["title"], xalign=0, hexpand=True)
         head.append(self.name)
         self.count = Gtk.Label(css_classes=["count"])
         head.append(self.count)
         page.append(head)
-        self.write = Composer(T, self.save, self.from_spotify, day)
-        page.append(self.write)
+        self.filters = {}
+        pills = Gtk.Box(css_classes=["pills"], spacing=4, halign=Gtk.Align.START)
+        for key, title in (("", "All"), ("today", "Today"), ("doing", "Doing"), ("waiting", "Waiting")):
+            pill = Gtk.Button(label=title, css_classes=["filter"] + ["on"] * (not key), can_focus=False)
+            pill.connect("clicked", lambda _b, k=key: self.sift(k))
+            self.filters[key] = pill
+            pills.append(pill)
+        if not day:
+            page.append(pills)
 
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_bottom=14)
         scroller = Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -144,7 +171,10 @@ class Window(Gtk.ApplicationWindow):
         inside.append(self.said)
         inside.append(back)
         self.toast.set_child(inside)
-        over = Gtk.Overlay(child=page)
+        both = Gtk.Box()
+        both.append(side)
+        both.append(page)
+        over = Gtk.Overlay(child=both)
         over.add_overlay(self.toast)
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=240)
         self.pages.add_named(over, "main")
@@ -263,6 +293,12 @@ class Window(Gtk.ApplicationWindow):
         self.draw()
 
     # ---- the list --------------------------------------------------------
+    def sift(self, only: str) -> None:
+        self.only = only
+        for key, pill in self.filters.items():
+            (pill.add_css_class if key == only else pill.remove_css_class)("on")
+        self.draw()
+
     def next(self, task: dict) -> datetime | None:
         """The first time in it that still matters."""
         return min((at for one in (task, *task["steps"]) if not tasks.over(one) and (at := tasks.due(one))), default=None)
@@ -270,6 +306,11 @@ class Window(Gtk.ApplicationWindow):
     def here(self, task: dict) -> bool:
         if task["id"] in self.gone:
             return False
+        if self.only in tasks.STATES:
+            return task["status"] == self.only
+        if self.only == "today":
+            at = self.next(task)
+            return task["status"] != "done" and bool(at) and at.date() <= date.today()
         iso = self.day and self.day.isoformat()
         return not self.day or iso in (task["day"], *(one["at"][:10] for one in (task, *task["steps"])))
 
@@ -286,7 +327,7 @@ class Window(Gtk.ApplicationWindow):
         if self.day:
             self.name.set_text(f"{self.day:%A} {self.day.day}")
         # The words that change by themselves are part of it, so the list is drawn again only when it looks different.
-        shown = json.dumps([parts, plans, sorted(self.folded), [self.about(t, now) for t in found]])
+        shown = json.dumps([self.only, parts, plans, sorted(self.folded), [self.about(t, now) for t in found]])
         if shown == self.shown:
             return True
         self.shown = shown
@@ -308,16 +349,24 @@ class Window(Gtk.ApplicationWindow):
         """A heading and its card; the finished ones are folded away."""
         if name == "Done":
             away = name in self.folded
-            head = Gtk.Button(label=f"Done  {many}  {'󰅀' if away else '󰅃'}", css_classes=["fold", "day"], halign=Gtk.Align.START, can_focus=False)
+            head = Gtk.Button(child=self.heading("done", f"Done  {many}  {'󰅀' if away else '󰅃'}"), css_classes=["fold", "day"], halign=Gtk.Align.START, can_focus=False)
             head.connect("clicked", lambda *_: self.fold(name))
             self.list.append(head)
             if away:
                 return None
         else:
-            self.list.append(Gtk.Label(label=name, css_classes=["day"] + ["late"] * (name == "Late"), xalign=0))
+            picture = {"Late": "warning", "Any time": "idle", "To do": "reminders"}.get(name, "calendar")
+            self.list.append(self.heading(picture, name, "day", *["late"] * (name == "Late")))
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
         self.list.append(card)
         return card
+
+    @staticmethod
+    def heading(picture: str, title: str, *styles) -> Gtk.Widget:
+        box = Gtk.Box(spacing=9, css_classes=list(styles))
+        box.append(art(picture, 22))
+        box.append(Gtk.Label(label=title, xalign=0))
+        return box
 
     def fold(self, what: str) -> None:
         self.folded ^= {what}
@@ -331,8 +380,6 @@ class Window(Gtk.ApplicationWindow):
             bits.append(f"{day}{at:%H:%M}")
             if task["status"] != "done":
                 bits.append(left(at, now))
-        if task["way"].get("alarm") and at:
-            bits.append("alarm")
         return "  ·  ".join(bits)
 
     def ring(self, about: str, tip: str, act, full: bool = False) -> Gtk.Widget:
@@ -379,7 +426,11 @@ class Window(Gtk.ApplicationWindow):
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, spacing=1, valign=Gtk.Align.CENTER)
         text.append(Gtk.Label(label=task["text"], css_classes=["about"] + ["done"] * done, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
         if words := self.about(task, now):
-            text.append(Gtk.Label(label=words, css_classes=["at"] + ["late"] * bool(at and at < now and not done), xalign=0, ellipsize=Pango.EllipsizeMode.END))
+            under = Gtk.Box(spacing=6)
+            under.append(Gtk.Label(label=words, css_classes=["at"] + ["late"] * bool(at and at < now and not done), xalign=0, ellipsize=Pango.EllipsizeMode.END))
+            if at and task["way"].get("alarm"):
+                under.append(art("bell", 16))
+            text.append(under)
         row.append(text)
         pill = Gtk.Button(label=tasks.STATES[task["status"]], css_classes=["pill", task["status"]], valign=Gtk.Align.CENTER, can_focus=False, tooltip_text="Change the state")
         states = [("󰄬" if name == task["status"] else " ", title, lambda n=name: self.state(task, n)) for name, title in tasks.STATES.items()]
@@ -417,7 +468,7 @@ class Window(Gtk.ApplicationWindow):
             line.append(Gtk.Label(label=one["text"], css_classes=["words"], xalign=0, hexpand=True, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
             if at := tasks.due(one):
                 if one["way"].get("alarm"):
-                    line.append(Gtk.Label(label="󰀠", css_classes=["glyph"]))
+                    line.append(art("bell", 16))
                 late = at < now and not tasks.over(one) and task["status"] != "done"
                 line.append(Gtk.Label(label=brief(at, now), css_classes=["at"] + ["late"] * late))
             button = Gtk.Button(child=line, css_classes=["tick"] + ["done"] * one["done"], can_focus=False)

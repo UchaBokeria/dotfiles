@@ -35,7 +35,7 @@ ICONS = {
     "hidden": (0xF0209, GREY), "plug": (0xF06A5, GREEN), "tests": (0xF0668, TEAL), "mouse": (0xF037D, GREY),
     "off": (0xF0425, RED), "restart": (0xF0709, ORANGE), "logout": (0xF0343, TEAL), "sleep": (0xF0904, PURPLE), "lock": (0xF033E, BLUE),
     "hibernate": (0xF0717, BLUE), "server": (0xF048B, TEAL), "recorder": (0xF036C, RED), "photo": (0xF0100, GREY),
-    "display": (0xF0379, BLUE), "apps": (0xF003B, TEAL), "speed": (0xF04C5, RED), "history": (0xF02DA, GREEN), "health": (0xF05F6, PINK),
+    "memory": (0xF035B, PURPLE), "fan": (0xF0210, TEAL), "done": (0xF012C, GREEN), "flash": (0xF0241, ORANGE), "display": (0xF0379, BLUE), "apps": (0xF003B, TEAL), "speed": (0xF04C5, RED), "history": (0xF02DA, GREEN), "health": (0xF05F6, PINK),
     "tools": (0xF1064, ORANGE), "home": (0xF02DC, BLUE), "picker": (0xF020A, PINK), "emoji": (0xF01F5, ORANGE), "website": (0xF059F, TEAL), "shrink": (0xF0615, PURPLE),
 }
 # picture: (logo in simple-icons, colours; none = the brand's own)

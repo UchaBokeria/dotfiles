@@ -130,7 +130,7 @@ def strip(pills: list[Gtk.Widget], **how) -> Gtk.Widget:
     its style sheet would replace the look of these windows."""
     gi.require_version("Adw", "1")
     from gi.repository import Adw
-    box = Adw.WrapBox(child_spacing=2, line_spacing=2, halign=Gtk.Align.START, css_classes=["pills", "wrap"], **how)
+    box = Adw.WrapBox(child_spacing=4, line_spacing=5, halign=Gtk.Align.START, css_classes=["pills", "wrap"], **how)
     for pill in pills:
         box.append(pill)
     return box
