@@ -52,7 +52,7 @@ NOT_ON_PATH = {
     # workspace module, not something a person types.
     "blackwall-bar-workspaces",
     # Imported by blackwall-notify and blackwall-quiet, not run.
-    "blackwall_glyphs.py",
+    "blackwall_glyphs.py", "blackwall_hush.py",
     "blackwall_sensors.py",
     "blackwall_tasks.py",
 }

@@ -63,7 +63,7 @@ def env(tmp_path):
     )
     write_exe(bindir / "busctl", 'printf "Comm=swaync\\n"\nexit 0\n')
     for name in ("eww", "makoctl", "systemctl", "systemd-run",
-                 "notify-send", "swaync"):
+                 "notify-send", "swaync", "pw-metadata"):
         write_exe(bindir / name, "exit 0\n")
 
     base = {

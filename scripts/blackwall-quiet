@@ -20,6 +20,9 @@ point of the feature:
     muted    - never appears on screen, still lands in the notification centre
     ignored  - dropped on the floor, no record of it at all
 
+Either way the program is silent: a card carries no sound, but WhatsApp and the
+like play their own. blackwall_hush.py and WirePlumber see to those.
+
 "Mute this app for an hour" means the first: you do not want the popup, you do
 want to know later that it happened.
 
@@ -61,12 +64,14 @@ import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 # Shared with blackwall-notify, so the icon beside an application in the
 # silencing list is the one on its notifications.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blackwall_hush  # noqa: E402
 from blackwall_glyphs import glyph_for, icon_for, program_icon, themed  # noqa: E402
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "swaync" / "config.json"
@@ -233,6 +238,8 @@ def silence(app: str, state: str, duration: str) -> None:
         }
         save_state(st)
 
+    blackwall_hush.publish(st, entry_of, again=True)
+
     # A timer from an earlier mute of the same app is still pending and would
     # lift this one early (mute 15m, then 1d: the 1d lasted 15 minutes; mute 1h,
     # then forever: it lasted an hour). Same unit name, so systemd-run would also
@@ -283,6 +290,7 @@ def unmute(app: str, only_if_expired: bool = False) -> None:
         st = load_state()
         st.pop(k, None)
         save_state(st)
+    blackwall_hush.publish(st, entry_of, again=True)
     run(["systemctl", "--user", "stop", f"blackwall-unquiet-{k}.timer"])
     push_eww()
 
@@ -631,6 +639,7 @@ def dnd_watch() -> None:
             print(f"dnd-watch: expire failed: {e}", file=sys.stderr)
 
     delay = 5.0
+    threading.Thread(target=blackwall_hush.follow, args=(load_state, entry_of), daemon=True).start()
     try:
         proc = spawn()
         sweep()
