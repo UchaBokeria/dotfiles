@@ -26,19 +26,27 @@ is_proxy() {
     esac
 }
 
-player=""
+# The one the bar shows: what plays, or else what is paused. Never one that has
+# stopped: chat programs leave such a player behind after a voice message.
+player=""; paused=""
 while read -r p; do
     is_proxy "$p" && continue
-    [[ "$(playerctl -p "$p" status 2>/dev/null)" == Playing ]] && { player="$p"; break; }
+    case "$(playerctl -p "$p" status 2>/dev/null)" in
+        Playing) player="$p"; break ;;
+        Paused)  paused="${paused:-$p}" ;;
+    esac
 done < <(playerctl -l 2>/dev/null)
-
-if [[ -z "$player" ]]; then
-    while read -r p; do
-        is_proxy "$p" && continue
-        player="$p"; break
-    done < <(playerctl -l 2>/dev/null)
-fi
+player="${player:-$paused}"
 [[ -z "$player" ]] && exit 0
+
+# Its process and the ones above it: every Electron program calls itself
+# "chromium", and only the process says whose window it is.
+pids=""
+pid="$(timeout 2 busctl --user call org.freedesktop.DBus / org.freedesktop.DBus GetConnectionUnixProcessID s "org.mpris.MediaPlayer2.$player" 2>/dev/null | awk '{print $2}')"
+while [[ "$pid" =~ ^[0-9]+$ ]] && ((pid > 1)); do
+    pids+=" $pid"
+    pid="$(awk '/^PPid:/ {print $2}' "/proc/$pid/status" 2>/dev/null)"
+done
 
 # playerctl names look like `spotify` or `firefox.instance_1234`; the part
 # before the first dot is what resembles a window class.
@@ -65,20 +73,24 @@ try:
     clients = json.load(sys.stdin)
 except Exception:
     raise SystemExit
+above = [int(p) for p in sys.argv[2].split()]
 best = None
 for c in clients:
-    for field in (c.get("class") or "", c.get("initialClass") or "", c.get("title") or ""):
-        f = field.lower()
-        if want and (want in f or f in want):
-            # A match on class beats a match on title: a browser tab titled
-            # "Spotify - Web Player" should lose to the actual Spotify window.
-            score = 0 if field in (c.get("class"), c.get("initialClass")) else 1
-            if best is None or score < best[0]:
-                best = (score, c["address"], c["workspace"]["id"])
-            break
+    score = above.index(c["pid"]) if c.get("pid") in above else None
+    if score is None:
+        # A match on class beats a match on title: a browser tab titled
+        # "Spotify - Web Player" should lose to the actual Spotify window.
+        for much, field in ((100, "class"), (100, "initialClass"), (200, "title")):
+            f = (c.get(field) or "").lower()
+            if f and want and (want in f or f in want):
+                score = much
+                break
+    # Of several windows the one used last.
+    if score is not None and (best is None or (score, c.get("focusHistoryID", 0)) < best[0]):
+        best = ((score, c.get("focusHistoryID", 0)), c["address"])
 if best:
     print(best[1])
-' "$base")"
+' "$base" "$pids")"
 
 if [[ -n "$address" ]]; then
     hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null 2>&1

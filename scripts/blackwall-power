@@ -282,7 +282,7 @@ def arrange(how: str) -> None:
         # Small ones are dialogs and tools; they float either way, like file pickers and portals.
         if "portal" in c["class"].lower() or any(t.startswith("portal-dialogs") for t in c.get("tags", [])):
             continue
-        if c["floating"] == (how == "scroll") and min(c["size"]) > 420 and c["workspace"]["id"] > 0 and not c["pinned"]:
+        if c["floating"] == (how == "scroll") and min(c["size"]) > 420 and not c["workspace"]["name"].startswith("special") and not c["pinned"]:
             hyprctl("dispatch", f'hl.dsp.window.float({{ action = "{"disable" if how == "scroll" else "enable"}", window = "address:{c["address"]}" }})')
 
 
