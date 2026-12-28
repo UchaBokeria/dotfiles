@@ -19,6 +19,11 @@
 # hyprctl reload" symptom.
 set -uo pipefail
 
+# Started by hand over ssh, all of this still belongs to the desktop. The lock
+# screen inherits its environment from here, and the face sign-in refuses to
+# look when it finds itself in an ssh session.
+unset SSH_CONNECTION SSH_CLIENT SSH_TTY
+
 BW="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 RUN="${XDG_RUNTIME_DIR:-/tmp}/blackwall"
 mkdir -p "$RUN"

@@ -26,7 +26,12 @@ HERE="$(dirname "$(readlink -f "$0")")"
 # together with Allow (root/blackwall-face-confirm); without it the password is
 # asked. Password windows of other programs (polkit) stay with the password:
 # their helper is boxed in too tightly to show what is being allowed.
-PLAIN='auth       sufficient   pam_howdy.so'
+# The camera looks once when the screen locks. Later an empty Enter makes it look
+# again: such a try ends here, before pam_faillock counts it as a wrong password,
+# three of which lock the account for ten minutes. Whatever else happens in this
+# check, the password is asked as always.
+AGAIN='auth       [success=ignore default=1]   pam_exec.so quiet expose_authtok /usr/bin/cmp -s - /dev/null\nauth       requisite    pam_deny.so'
+PLAIN='auth       sufficient   pam_howdy.so\n'"$AGAIN"
 ASKED='auth       [success=ignore default=1]   pam_howdy.so\nauth       [success=done default=ignore]   pam_exec.so quiet '"$CONFIRM"
 SERVICES=(sudo hyprlock)
 
@@ -100,7 +105,7 @@ switch_on() {
 switch_off() {
     local s
     for s in "${SERVICES[@]}" polkit-1; do
-        [[ -e "$PAM_DIR/$s" ]] && $ROOT sed -i -e '/pam_howdy\.so/d' -e '/face-confirm/d' "$PAM_DIR/$s"
+        [[ -e "$PAM_DIR/$s" ]] && $ROOT sed -i -e '/pam_howdy\.so/d' -e '/face-confirm/d' -e '/expose_authtok \/usr\/bin\/cmp/,+1d' "$PAM_DIR/$s"
     done
     return 0
 }

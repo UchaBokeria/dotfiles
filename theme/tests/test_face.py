@@ -1,7 +1,11 @@
 """blackwall-face edits the files that decide who becomes root."""
+import ctypes as C
+import getpass
 import os
 import subprocess
 from pathlib import Path
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/blackwall-face"
 SUDO = "#%PAM-1.0\nauth\t\tinclude\t\tsystem-auth\naccount\t\tinclude\t\tsystem-auth\n"
@@ -51,10 +55,53 @@ def test_on_puts_the_face_first_and_keeps_the_password(tmp_path):
         if name == "sudo":
             assert "[success=ignore default=1]" in rules[0]
             assert "[success=done default=ignore]" in rules[1] and rules[1].endswith("face-confirm")
-        assert len(rules) == len(kept) + (2 if name == "sudo" else 1)
+        assert len(rules) == len(kept) + (2 if name == "sudo" else 3)
         assert text.splitlines()[0] == before.splitlines()[0]
     assert not (tmp_path / "etc/polkit-1").exists()
     assert run(tmp_path, "status").stdout == "on\n"
+
+
+def answer(folder, service, password):
+    """What PAM really says to this password."""
+    class Reply(C.Structure):
+        _fields_ = [("text", C.c_void_p), ("code", C.c_int)]
+    talk = C.CFUNCTYPE(C.c_int, C.c_int, C.c_void_p, C.POINTER(C.c_void_p), C.c_void_p)
+
+    class Conv(C.Structure):
+        _fields_ = [("talk", talk), ("data", C.c_void_p)]
+    pam, libc = C.CDLL("libpam.so.0"), C.CDLL(None)
+    libc.strdup.restype = libc.calloc.restype = C.c_void_p
+
+    def reply(many, _asked, out, _data):
+        room = libc.calloc(many, C.sizeof(Reply))
+        Reply.from_address(room).text = libc.strdup(password)
+        out[0] = room
+        return 0
+    conv, handle = Conv(talk(reply), None), C.c_void_p()
+    if not hasattr(pam, "pam_start_confdir"):
+        pytest.skip("an old PAM")
+    assert pam.pam_start_confdir(service.encode(), getpass.getuser().encode(), C.byref(conv), str(folder).encode(), C.byref(handle)) == 0
+    said = pam.pam_authenticate(handle, 0)
+    pam.pam_end(handle, said)
+    return said
+
+
+def test_only_an_empty_enter_ends_before_the_password_check(tmp_path):
+    if not Path("/usr/lib/security/pam_exec.so").exists():
+        pytest.skip("no PAM modules here")
+    files(tmp_path)
+    run(tmp_path, "on")
+    rules = [l for l in (tmp_path / "etc/hyprlock").read_text().splitlines() if "pam_exec" in l or "pam_deny" in l]
+    assert len(rules) == 2
+    # PAM_CRED_INSUFFICIENT stands in for the password check that follows.
+    end = "auth required pam_debug.so auth=cred_insufficient\n"
+    (tmp_path / "etc/again").write_text("\n".join(rules) + "\n" + end)
+    (tmp_path / "etc/broken").write_text("\n".join(rules).replace("/usr/bin/cmp", "/nowhere/cmp") + "\n" + end)
+    assert answer(tmp_path / "etc", "again", b"") == 7
+    for typed in (b"a", b" ", b"12 34", "გასაღები".encode(), b"^$", b"\xff"):
+        assert answer(tmp_path / "etc", "again", typed) == 8, typed
+    for typed in (b"", b"a"):
+        assert answer(tmp_path / "etc", "broken", typed) == 8
 
 
 def test_twice_on_is_one_line_and_off_restores(tmp_path):

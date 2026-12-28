@@ -22,6 +22,10 @@ if [[ -f "$paper" ]] && magick "${paper}[0]" -resize 960x600^ -gravity center -e
     mv -f "$fresh" "$out/lock.png"
 fi
 
+# With the face sign-in on, an empty Enter lets the camera look again.
+hint="Password"
+grep -qs "pam_howdy" /etc/pam.d/hyprlock && hint="Enter and nod, or password"
+
 high="$(timeout 2 hyprctl monitors -j 2>/dev/null | jq -r '[.[] | if .transform % 2 == 1 then .width else .height end] | min // empty' 2>/dev/null)"
 [[ "$high" =~ ^[0-9]+$ ]] || high=1080
 px() { echo $(($1 * high / 1080)); }
@@ -37,5 +41,6 @@ cat >"$new" <<CONF
 \$lock_say_y = -$(px 122)
 \$lock_field_w = $(px 300)
 \$lock_field_h = $(px 54)
+\$lock_hint = $hint
 CONF
 mv -f "$new" "$out/lock.conf"
