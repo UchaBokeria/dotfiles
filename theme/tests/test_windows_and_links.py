@@ -170,3 +170,15 @@ def test_projects_say_whether_pulling_is_safe(monkeypatch):
     found = {p["name"]: p for p in system.projects()}
     assert set(found) == {"a", "b", "c"}
     assert found["a"]["safe"] and not found["b"]["safe"] and "3 files" in found["c"]["why"]
+
+
+@pytest.mark.skipif(not shutil.which("lua"), reason="no lua here")
+@pytest.mark.parametrize("pid, name, dialog", [
+    (7, "whatsapp-linux-desktop", "true"),      # the file dialog of WhatsApp, pid 7
+    (7, "WhatsApp Desktop", "false"),           # its second window
+    (8, "whatsapp-linux-desktop", "false"),     # another process
+])
+def test_a_dialog_is_known_by_its_process(pid, name, dialog):
+    code = (f'local m = dofile("{ROOT}/hypr/lua/popups.lua"); print(m.is_dialog("b", {pid}, "{name}", '
+            f'{{{{address="a", pid=7, class="WhatsApp Desktop"}}, {{address="b", pid={pid}, class="{name}"}}}}))')
+    assert subprocess.run(["lua", "-e", code], capture_output=True, text=True).stdout.strip() == dialog

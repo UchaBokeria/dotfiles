@@ -93,6 +93,19 @@ function M.opened_by_program(pid, class, windows, process)
     return false
 end
 
+-- A file dialog of an Electron program: the same process, but the window calls
+-- itself after the binary, and on Wayland it does not say whose dialog it is.
+function M.is_dialog(address, pid, class, windows)
+    local beside = false
+    for _, one in ipairs(windows) do
+        if one.address ~= address and one.pid == pid then
+            if one.class == class then return false end
+            beside = true
+        end
+    end
+    return beside
+end
+
 if not hl then return M end
 
 BLACKWALL_SEEN = BLACKWALL_SEEN or {}           -- class: when its first window came; kept over a reload
@@ -129,6 +142,16 @@ end
 local function float_opened(address)
     local w, others = find(address)
     if not w or (tonumber(w.fullscreen) or 0) > 0 then return end
+    if M.is_dialog(w.address, w.pid, w.class, hl.get_windows()) then
+        local who, screen = "address:" .. tostring(w.address), hl.get_active_monitor()
+        if not w.floating then hl.dispatch(hl.dsp.window.float({ action = "enable", window = who })) end
+        if screen then
+            local wide, high = math.floor(screen.width / screen.scale * 0.75), math.floor(screen.height / screen.scale * 0.8)
+            hl.dispatch(hl.dsp.window.resize({ x = math.min(1000, wide), y = math.min(750, high), relative = false, window = who }))
+        end
+        hl.dispatch(hl.dsp.window.center({ window = who }))
+        return
+    end
     local windows = {}
     for _, one in ipairs(hl.get_windows()) do windows[one.pid] = one.class end
     local ran = os.time() - (BLACKWALL_SEEN[w.class] or os.time())

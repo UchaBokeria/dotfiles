@@ -23,6 +23,10 @@ hl.config({
 -- is about GTK alone; games and AI choose their card as before.
 hl.env("GSK_RENDERER", "gl")
 
+-- Electron programs up to version 37 (WhatsApp) choose X11 when nobody asks,
+-- and X11 knows no scale: their file dialog came out tiny.
+hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
+
 -- Three fingers move through windows, four through whole screens. Sideways
 -- scrolls the row inside the workspace and follows the fingers; it never
 -- leaves the workspace. Up and down change workspace.

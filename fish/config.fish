@@ -21,7 +21,8 @@ fish_add_path $BUN_INSTALL/bin
 set --universal nvm_default_version latest
 set -U fish_user_paths /usr/local/bin $fish_user_paths
 
-set -Ux ELECTRON_OZONE_PLATFORM_HINT x11 
+# The desktop decides when it has an opinion (hypr/lua/laptop.lua).
+set -q ELECTRON_OZONE_PLATFORM_HINT; or set -gx ELECTRON_OZONE_PLATFORM_HINT x11
 fish_add_path $HOME/.cargo/bin
 
 # =========================
