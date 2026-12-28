@@ -165,6 +165,13 @@ cmd_on() {
         loaded && { echo "glass on"; return 0; }
         sleep 0.25
     done
+    # A plugin that was unloaded by hand is not on the config's list of changes,
+    # so no reload brings it back. Then it is loaded by name, and configured.
+    if hyprctl plugin load "$SO" >/dev/null && loaded; then
+        hyprctl reload >/dev/null
+        sleep 1
+        loaded && { echo "glass on"; return 0; }
+    fi
     echo "hyprglass did not load - see: hyprctl configerrors" >&2
     ldd "$SO" 2>/dev/null | grep 'not found' >&2 && \
         echo "it links a library this system no longer has: blackwall-glass install" >&2

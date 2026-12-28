@@ -43,6 +43,9 @@ def test_private_popup_and_other_profiles_do_not_get_links():
     ('"google-chrome", "Untitled - Google Chrome", "Some page - Google Chrome", false, 60', True),
     ('"brave-browser", "Log in with X", "Log in with X", false, 60', True),
     ('"google-chrome", "Untitled - Google Chrome", "News - Google Chrome", false, 2', False),       # windows coming back after a start
+    ('"google-chrome", "Untitled - Google Chrome", "Untitled - Google Chrome", false, 60', False),      # not known yet
+    ('"google-chrome", "Untitled - Google Chrome", "Untitled - Google Chrome", false, 60, true', True),
+    ('"google-chrome", "Untitled - Google Chrome", "New Tab - Google Chrome", false, 60, true', False),
     ('"google-chrome", "New Tab - Google Chrome", "New Tab - Google Chrome", false, 60', False),
     ('"google-chrome", "Untitled - Google Chrome", "Sign in - Google Accounts", true, 60', False),    # the only window
     ('"kitty", "Untitled", "sign in", false, 60', False),
@@ -50,6 +53,35 @@ def test_private_popup_and_other_profiles_do_not_get_links():
 def test_sign_in_windows_are_told_apart(args, popup):
     said = subprocess.run(["lua", "-e", f'local m = dofile("{ROOT}/hypr/lua/popups.lua"); print(m.is_popup({args}))'], capture_output=True, text=True)
     assert said.stdout.strip() == str(popup).lower(), said.stderr
+
+
+@pytest.mark.skipif(not shutil.which("lua"), reason="no lua here")
+@pytest.mark.parametrize("chain,klass,floats", [
+    ("kitty,Hyprland", "google-chrome", True),                      # a command in a terminal
+    ("fish,tmux: server,systemd", "google-chrome", True),           # the same inside tmux
+    ("signal-desktop,systemd", "gthumb", True),                     # a program with a window (pid 101 below)
+    ("sh,Hyprland,start-hyprland", "google-chrome", False),         # the launcher or a key
+    ("kitty,Hyprland", "code", False),                              # an editor is a place to work
+    ("kitty,Hyprland", "dev.zed.kitty", False),
+])
+def test_what_a_program_opens_floats(chain, klass, floats):
+    names = ",".join(f'[{101 + i}]="{n}"' for i, n in enumerate(chain.split(",")))
+    code = (f'local m = dofile("{ROOT}/hypr/lua/popups.lua"); local n = {{[100]="x",{names}}};'
+            f'print(m.opened_by_program(100, "{klass}", {{[101]=n[101]=="signal-desktop" and "signal" or nil}},'
+            ' function(p) if n[p] then return n[p], p + 1 end end))')
+    said = subprocess.run(["lua", "-e", code], capture_output=True, text=True)
+    assert said.stdout.strip() == str(floats).lower(), said.stderr
+
+
+@pytest.mark.skipif(not shutil.which("lua"), reason="no lua here")
+@pytest.mark.parametrize("args, floats", [
+    ('"google-chrome", "GitHub - Google Chrome", false, 60', True), ('"google-chrome", "New Tab - Google Chrome", false, 60', False),
+    ('"google-chrome", "GitHub - Google Chrome", true, 60', False), ('"google-chrome", "GitHub - Google Chrome", false, 3', False),
+    ('"google-chrome", "New Incognito Tab - Google Chrome", false, 60', False), ('"signal", "Signal", false, 60', False),
+])
+def test_a_second_browser_window_on_a_page_was_opened_by_something(args, floats):
+    said = subprocess.run(["lua", "-e", f'local m = dofile("{ROOT}/hypr/lua/popups.lua"); print(m.starts_on_a_page({args}))'], capture_output=True, text=True)
+    assert said.stdout.strip() == str(floats).lower(), said.stderr
 
 
 def test_programs_at_login_read_old_and_new_lists():

@@ -451,6 +451,10 @@ blackwall-theme --explain IMG # what a wallpaper does to readability; applies no
 theme/run-tests               # the token system, the scripts, the tmux guard
 ```
 
+**Windows that something opens**: a browser started from a terminal or another program, or a page
+that opens a window, floats in the middle; a sign-in is small and stays on top. What you start
+yourself (launcher, keys) and editors take their place in the row. SUPER+V puts any window there.
+
 **Own colours**: Settings, Look, Colours. "From the wallpaper" is on by default. Choosing any
 colour (accent, background, text, the six of the terminal) switches it off, and that colour
 replaces the wallpaper's in every program; what is not chosen stays the wallpaper's. The next
