@@ -192,6 +192,9 @@ hl.window_rule({
     float = true, center = true, pin = true, stay_focused = true, tag = "+hyprglass_enabled",
 })
 
+-- Drawing on a screenshot, opened from its notification.
+hl.window_rule({ match = { class = "^(com\\.gabm\\.satty)$" }, float = true, center = true, size = "monitor_w*0.75 monitor_h*0.8" })
+
 -- Steam: only its main window takes a place in the row. Settings, friends,
 -- sign-in, properties and offers are small windows in the middle.
 hl.window_rule({ match = { class = "^(steam)$", title = "negative:^(Steam|Steam Big Picture Mode)$" }, float = true, center = true })
