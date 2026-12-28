@@ -69,7 +69,7 @@ APART = 0.045
 _MAX_L = {1: 0.84}
 
 
-def usable_accent(accent: Colour, bg: Colour) -> Colour:
+def usable_accent(accent: Colour, bg: Colour, own: bool = False) -> Colour:
     """Guarantee the accent is actually visible against the background.
 
     An accent has exactly one job: to be obviously different from everything
@@ -83,9 +83,9 @@ def usable_accent(accent: Colour, bg: Colour) -> Colour:
     grey, so a colourless accent is replaced outright. An accent that does have
     a hue but sits too close to the background is brightened instead - keeping
     the wallpaper's colour is the whole point of deriving from it, and only the
-    lightness was wrong.
+    lightness was wrong. An accent the owner chose may be grey on purpose.
     """
-    if accent.chroma < 0.10:
+    if accent.chroma < 0.10 and not own:
         return ACCENT_FALLBACK.readable_on(bg, 3.0)
     if accent.contrast(bg) < 1.6:
         return accent.readable_on(bg, 1.6)
@@ -321,7 +321,7 @@ def repair(palette: Palette) -> Repair:
 
     raw_accent = palette.accent.opaque()
     accent = note("accent", raw_accent,
-                  lift(usable_accent(raw_accent, bg), s.normal()),
+                  lift(usable_accent(raw_accent, bg, palette.own_accent), s.normal()),
                   "accent grey or hard to read")
 
     rich = hue_count(raw[1:7]) >= 3
@@ -330,6 +330,10 @@ def repair(palette: Palette) -> Repair:
     def hue_slot(index: int, slot: int, taken: list[Colour]) -> None:
         name = SLOT_NAMES[slot]
         colour, why = raw[index], "hard to read"
+        if index in palette.own_slots:
+            ansi[index] = note(f"color{index} {name}", colour, lift(colour, s.normal()), why)
+            taken.append(ansi[index])
+            return
         if not _keep_hue(colour, slot, rich, passes(colour, s.normal())):
             colour, why = synth.make(slot), f"did not read as {name}"
         colour = lift(colour, s.normal())

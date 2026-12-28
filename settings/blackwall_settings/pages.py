@@ -20,7 +20,7 @@ from . import store
 
 @dataclass
 class Row:
-    kind: str                       # switch slider choice list text button info keys newkey newrule newstart chart items tiles
+    kind: str                       # switch slider choice list text colour button info keys newkey newrule newstart chart items tiles
     title: str
     hint: str = ""
     opt: str = ""
@@ -66,6 +66,10 @@ def spawn(*cmd):
 def look(part: str, key: str, usual) -> dict:
     """Reads and writes one choice about motion or glass."""
     return {"get": lambda f: f["kept"].get(part, {}).get(key, usual), "set": lambda v: store.set_look(part, key, None if v == usual else v)}
+
+
+def colour(title: str, name: str, hint: str = "") -> Row:
+    return Row("colour", title, hint, get=lambda f: store.colours_now()[name], set=lambda v: store.set_colour(name, v), options=name, words="color theme own custom")
 
 
 def answer(name: str, *args) -> dict:
@@ -497,6 +501,17 @@ def build(laptop: bool) -> list[Page]:
                 Row("switch", "New tab in Chrome and Brave", "The wallpaper behind glass, the time and your sites",
                     get=lambda f: any(Path(p).exists() for p in NEW_TAB),
                     set=lambda on: store.script("newtab", "on" if on else "off", timeout=120), words="browser google page"),
+            ]),
+            ("Colours", [
+                Row("switch", "From the wallpaper", "Off: your own, everywhere, until you choose another wallpaper",
+                    get=lambda f: not store.colours_now()["own"], set=lambda on: store.own_colours(not on), words="color theme automatic custom own"),
+                colour("Accent", "accent", "What is chosen, on or active"),
+                colour("Background", "background", "Always dark; a light colour gives its dark shade"),
+                colour("Text", "text"),
+            ]),
+            ("Terminal colours", [
+                colour("Red", "red"), colour("Green", "green"), colour("Yellow", "yellow"),
+                colour("Blue", "blue"), colour("Magenta", "magenta"), colour("Cyan", "cyan"),
             ]),
             ("Windows", [
                 Row("slider", "Space between windows", opt="general:gaps_in", hi=30, unit=" px"),

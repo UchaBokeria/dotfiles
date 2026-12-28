@@ -79,6 +79,36 @@ def set_text(key: str, value) -> tuple[bool, str]:
     return done
 
 
+# ---- colours -------------------------------------------------------------
+_colours: dict = {}
+
+
+def colours_now() -> dict:
+    """Every colour as it is on screen now, and whether they are the owner's."""
+    from blackwall_theme.palette import HANDOFF, load as palette
+    from blackwall_theme.tokens import build
+    stamp = tuple(p.stat().st_mtime_ns if p.exists() else 0 for p in (FILE, HANDOFF))
+    if _colours.get("stamp") != stamp:
+        t = build(palette())
+        names = ("red", "green", "yellow", "blue", "magenta", "cyan")
+        _colours.update(stamp=stamp, now={"accent": t.accent.hex6, "background": t.bg.hex6, "text": t.fg.hex6}
+                        | {name: t.palette.ansi[i].hex6 for i, name in enumerate(names, 1)})
+    return _colours["now"] | {"own": bool(load().get("colours", {}).get("own"))}
+
+
+def set_colour(name: str, value: str | None) -> tuple[bool, str]:
+    """One own colour, which switches to own ones; None takes the wallpaper's again."""
+    if value is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        return False, "A colour looks like #ff8800"
+    save("colours", name, value)
+    return own_colours(True)
+
+
+def own_colours(on: bool) -> tuple[bool, str]:
+    save("colours", "own", True if on else None)
+    return run(SCRIPTS / "setwall", "--colours", timeout=60)
+
+
 # ---- motion and glass ----------------------------------------------------
 LOOK_LUA = STATE / "look.lua"
 STYLES = [("", "Default"), ("bouncy", "Bouncy"), ("jelly", "Jelly"), ("gentle", "Gentle"), ("quick", "Quick"), ("fade", "Fade")]

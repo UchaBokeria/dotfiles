@@ -5,6 +5,10 @@
 #   blackwall-theme derives every surface's tokens from that palette
 #   the reloads below make the running programs pick them up
 #
+#   setwall IMAGE      a new theme; the owner's own colours give way to it
+#   setwall            the same wallpaper again, own colours stay
+#   setwall --colours  only the colours again: they were changed in Settings
+#
 # wallust cannot do colour arithmetic - its templates have no lighten, no mix,
 # and no alpha - so it only ever emits the raw palette. Everything derived from
 # it (glass, rims, depth, the accent family) is computed in
@@ -16,6 +20,9 @@ set -uo pipefail
 
 DOTS="${HOME}/.config/.dotfiles/blackwall"
 
+colours=""
+[[ "${1:-}" == --colours ]] && { colours=1; shift; }
+new="${1:-}"
 wallpaper="${1:-$(cat ~/.cache/last_wallpaper 2>/dev/null)}"
 if [[ -z "$wallpaper" || ! -f "$wallpaper" ]]; then
     echo "usage: setwall /path/to/image" >&2
@@ -23,10 +30,13 @@ if [[ -z "$wallpaper" || ! -f "$wallpaper" ]]; then
 fi
 echo "$wallpaper" > ~/.cache/last_wallpaper
 
-pgrep -x awww-daemon >/dev/null || { awww-daemon & sleep 0.4; }
-pgrep -x eww >/dev/null || { eww daemon & sleep 0.4; }
+[[ -n "$new" ]] && "${DOTS}/theme/blackwall-theme" --new-theme
 
+if [[ -z "$colours" ]]; then
+pgrep -x awww-daemon >/dev/null || { awww-daemon & sleep 0.4; }
 awww img "$wallpaper" --transition-type grow --transition-duration 1
+fi
+pgrep -x eww >/dev/null || { eww daemon & sleep 0.4; }
 
 # ---- palette, then derivation ------------------------------------------
 
@@ -66,12 +76,16 @@ derive_palette() {
     "${DOTS}/theme/blackwall-theme" --derive "$img"
 }
 
-if ! derive_palette "$wallpaper"; then
+if [[ -z "$colours" ]] && ! derive_palette "$wallpaper"; then
     echo "warning: no palette could be derived from $(basename "$wallpaper");" \
          "keeping the previous colours" >&2
 fi
 
 "${DOTS}/theme/blackwall-theme" --quiet
+
+# Windows that are open watch this file for new colours.
+palette="${XDG_CACHE_HOME:-$HOME/.cache}/blackwall/palette.json"
+[[ -z "$colours" || ! -f "$palette" ]] || { cp -- "$palette" "$palette.new" && mv -- "$palette.new" "$palette"; }
 
 # ---- make the running programs pick it up -------------------------------
 #

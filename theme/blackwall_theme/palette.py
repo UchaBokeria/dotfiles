@@ -80,6 +80,10 @@ class Palette:
     #: Set by repair.py, which keeps the accent apart from color1: color1 has
     #: to read as red, the accent follows the wallpaper.
     accent_colour: Colour | None = None
+    #: Set by own.py: the accent and the slots of `ansi` that the owner chose.
+    #: Repair may lighten those, never exchange them.
+    own_accent: bool = False
+    own_slots: frozenset = frozenset()
 
     @property
     def bg(self) -> Colour:
@@ -184,6 +188,10 @@ def load(explicit: Path | None = None,
     gets a backdrop only when a wallpaper is named with it.
     """
     found = _load(explicit)
+    if explicit is None:
+        from . import own                   # it needs Palette from here
+
+        found = own.apply(found, own.chosen())
     if wallpaper is None and explicit is None:
         wallpaper = current_wallpaper()
     return found if wallpaper is None else load_backdrop(found, wallpaper)

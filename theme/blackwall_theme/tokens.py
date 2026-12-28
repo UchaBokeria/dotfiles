@@ -226,7 +226,7 @@ def build(palette: Palette) -> Tokens:
 
     palette, s = fixed.palette, fixed.surfaces
     bg, fg = palette.bg, palette.fg
-    accent = usable_accent(palette.accent, bg)
+    accent = usable_accent(palette.accent, bg, palette.own_accent)
     link = lift(accent.mix(IOS_BLUE, 0.72), s.normal())
     # The status colours keep their hue and only lighten, and only if a bright
     # wallpaper behind the terminal would otherwise swallow them.

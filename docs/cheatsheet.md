@@ -451,6 +451,13 @@ blackwall-theme --explain IMG # what a wallpaper does to readability; applies no
 theme/run-tests               # the token system, the scripts, the tmux guard
 ```
 
+**Own colours**: Settings, Look, Colours. "From the wallpaper" is on by default. Choosing any
+colour (accent, background, text, the six of the terminal) switches it off, and that colour
+replaces the wallpaper's in every program; what is not chosen stays the wallpaper's. The next
+wallpaper you choose brings its own colours again; yours are remembered for the next time the
+switch goes off. A colour too dark to read is lightened, a light background is darkened.
+`setwall --colours` applies them again without touching the wallpaper.
+
 **Never hardcode a colour, radius or gap in a surface's config.** Edit
 `theme/blackwall_theme/tokens.py` and re-run the generator.
 

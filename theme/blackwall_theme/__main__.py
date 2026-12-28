@@ -7,6 +7,7 @@
     blackwall-theme --check         # audit hand-written files against the scale
     blackwall-theme --explain       # contrast before and after repair, current
     blackwall-theme --explain IMG   # the same for any wallpaper, applying nothing
+    blackwall-theme --new-theme     # a wallpaper was chosen: own colours give way
     blackwall-theme --out DIR       # write under DIR instead of the live files
 
 Run by `scripts/setwall` immediately after `wallust run`, so a wallpaper change
@@ -225,6 +226,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--derive", metavar="IMAGE",
                         help="write the palette of a picture that wallust itself "
                              "refuses (setwall's last try), and stop")
+    parser.add_argument("--new-theme", action="store_true",
+                        help="switch off the owner's own colours (setwall does, "
+                             "for a chosen wallpaper), and stop")
     parser.add_argument("--out", type=Path, default=None,
                         help="write every target under this directory instead")
     parser.add_argument("-q", "--quiet", action="store_true")
@@ -239,6 +243,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         return check()
+
+    if args.new_theme:
+        from .own import give_way
+
+        give_way()
+        return 0
 
     if args.derive:
         from .wallust import derive
