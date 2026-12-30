@@ -1,6 +1,11 @@
 -- Environment and autostart.
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+-- A screen plugged in later gets the wallpaper too: awww starts it out black.
+-- At login awww is not up yet, the query fails, and blackwall-autostart does it.
+hl.on("monitor.added", function()
+    hl.exec_cmd("sleep 2; awww query | grep -q 'displaying: color:' && ~/.config/hypr/scripts/last_wallpaper")
+end)
 
 local env = {
     XCURSOR_SIZE = "24",
