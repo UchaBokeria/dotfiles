@@ -164,7 +164,8 @@ def test_open_webui_chats_without_those_already_here(home):
 # ---- bypass
 
 @pytest.mark.parametrize("command", ["rm -r x", "sudo rm x", "git clean -fd", "git reset --hard", "find . -delete",
-                                     "docker volume rm a", "sudo pacman -Rns vim", "python -c 'os.remove(1)'"])
+                                     "docker volume rm a", "sudo pacman -Rns vim", "python -c 'os.remove(1)'", "git -C /x clean -fd",
+                                     "git --no-pager -c a=b reset --hard", "git branch -d x", "sudo pacman --noconfirm -R vim", "pacman --remove vim"])
 def test_deleting_still_asks(command):
     assert policy.deletes(command)
 
@@ -232,6 +233,23 @@ def test_translate_this_takes_the_selection():
     assert "selection" in relevance.wanted_for("translate this")
     assert "selection" in relevance.wanted_for("please translate it to Georgian")
     assert "selection" not in relevance.wanted_for("translate this sentence: good morning")
+
+
+@pytest.mark.parametrize("message, looks", [
+    ({"text": "what is on my screen"}, True), ({"text": "Translate: my screen broke", "quoted": True}, False),
+    ({"text": "what is on my screen", "attachments": ["/a.PNG"]}, False), ({"text": "is my screen in this list", "attachments": ["/a.txt"]}, True)])
+def test_only_own_words_without_a_picture_look(home, daemon, monkeypatch, message, looks):
+    seen = []
+
+    async def turn_(session, text, explicit=None, look=True):
+        seen.append(look)
+    monkeypatch.setattr(daemon, "run_turn", turn_)
+
+    async def go():
+        await daemon._on_prompt(message)
+        await asyncio.sleep(0)
+    asyncio.run(go())
+    assert seen == [looks]
 
 
 def test_the_window_behind_ours_is_the_one_meant(monkeypatch):

@@ -930,6 +930,10 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         now = " · ".join(named(str(state.get(k))) for k in ("engine", "model") if state.get(k))
         tip = f"{TIPS['answers']}\n{now}" + (f"\nLeft: {', '.join(left)}" if left else "")
         self.answers.set_tooltip_text(tip)
+        # These two run their own tools: nothing of theirs comes past our question.
+        free = state.get("engine") in ("codex", "opencode")
+        self.modes["bypass"].set_tooltip_text(
+            "Runs everything without asking, deleting too  (shift+tab)" if free else TIPS["bypass"])
 
     @staticmethod
     def _flag(widget: Gtk.Widget, warn: bool) -> None:

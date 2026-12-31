@@ -744,7 +744,7 @@ def test_a_claude_model_directive_on_codex_moves_the_prompt_to_claude(harness):
     codex = harness.manager.new(mode="ask", model="gpt-a", engine_name="codex")
     ran = []
 
-    async def run_turn(session, text, explicit=None):
+    async def run_turn(session, text, explicit=None, look=True):
         ran.append((session, text))
 
     harness.run_turn = run_turn

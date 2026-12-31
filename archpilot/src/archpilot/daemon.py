@@ -232,7 +232,8 @@ class Daemon:
 
     # -- turns -----------------------------------------------------------
     async def run_turn(self, session: Session, text: str,
-                       explicit: set[str] | None = None) -> None:
+                       explicit: set[str] | None = None, look: bool = True) -> None:
+        """`look`: whether words about the screen may bring a picture of it."""
         async with self._turn_lock:
             # E1: ensure_started used to run outside any try — a missing binary
             # left the widget on idle with no error and an unretrieved task
@@ -273,7 +274,7 @@ class Daemon:
             )
 
             outgoing = self._with_context(text, explicit)
-            if "screen" in (explicit or ()) or screen_ctx.wanted(text):
+            if "screen" in (explicit or ()) or (look and screen_ctx.wanted(text)):
                 session.activity = "looking at the screen"
                 await self.push_state()
                 if shot := await loop_run(screen_ctx.capture):
@@ -921,7 +922,7 @@ class Daemon:
                 self._notify_plain("ArchPilot", "Select some text first, then translate")
                 return False
             prompt = f"Translate this {into}. {rules}\n\n{text}"
-        await self._on_prompt({"text": prompt, "new": True, "mode": modes.ASK, "copy": True,
+        await self._on_prompt({"text": prompt, "new": True, "mode": modes.ASK, "copy": True, "quoted": True,
                                "attachments": [picture] if picture else []})
         _ui_open()
         return True
@@ -992,6 +993,10 @@ class Daemon:
         persist.save(session, self.manager)
 
         attachments = list(self.attachments) + list(msg.get("attachments") or [])
+        # Only the user's own words ask for a picture: not a text they want
+        # translated, and not when they already gave one.
+        look = not msg.get("quoted") and not any(
+            str(a).lower().endswith((".png", ".jpg", ".jpeg", ".webp")) for a in attachments)
         self.attachments.clear()
         if attachments:
             listed = "\n".join(f"- {a}" for a in attachments)
@@ -1002,7 +1007,7 @@ class Daemon:
         if self.cfg.on_submit == "dismiss":
             _ui_close()
 
-        asyncio.create_task(self.run_turn(session, text, explicit))
+        asyncio.create_task(self.run_turn(session, text, explicit, look))
 
     async def run_picker(self, kind: str) -> None:
         """Run a rofi picker from the daemon, not from a widget button.

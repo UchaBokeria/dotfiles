@@ -339,9 +339,9 @@ ELEVATORS = frozenset({"sudo", "doas", "pkexec", "run0"})
 _DELETES = re.compile(
     r"""(?:^|[\s;|&(`/\\'"{])(?:rm|rmdir|unlink|srm|wipefs|dd|truncate|trash|trash-put|fallocate)(?=[\s'"]|$)"""
     r"|-delete\b|--delete\b|--remove-source-files|--mirror\b|\bgio\s+trash\b"
-    r"|\bgit\s+(?:clean|reset\s+--hard|checkout\s+(?:--|\.)|restore|branch\s+-D|stash\s+(?:drop|clear)|push\s+.*(?:--force|-f\b))"
+    r"|\bgit\s+(?:-[cC]\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*(?:clean|reset\s+--hard|checkout\s+(?:--|\.)|restore|branch\s+(?:-\w*[dD]|--delete)|stash\s+(?:drop|clear)|push\s+.*(?:--force|-f\b))"
     r"|\bdocker\s+.*\b(?:rm|rmi|prune|down\s+.*-v)\b|\bbtrfs\s+subvolume\s+delete"
-    r"|\b(?:pacman|yay|paru)\s+-R|\brmtree\b|os\.(?:remove|unlink|rmdir)|\.unlink\(", re.I)
+    r"|\b(?:pacman|yay|paru)\s+(?:-\S+\s+)*(?:-R|--remove)|\brmtree\b|os\.(?:remove|unlink|rmdir)|\.unlink\(", re.I)
 
 
 def deletes(command: str) -> bool:
