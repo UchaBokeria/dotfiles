@@ -306,12 +306,23 @@ def backlight() -> str:
 CURVE = "-e2.2"         # how the eye sees light; blackwall-osd has the same
 
 
+def lowest() -> int:
+    """Nothing makes the screen darker than this. 9% is half a percent of the light."""
+    return max(9, min(100, int(tuned("power", "lowest", 9))))
+
+
+def keep_light() -> None:
+    """Whatever made it too dark (a reboot while dimmed, another program), undo it."""
+    if 0 <= brightness() < lowest():
+        brightness(str(lowest()))
+
+
 def brightness(value: str | None = None) -> int:
     dev = backlight()
     if not dev:
         return -1
     if value is not None:
-        run("brightnessctl", "-q", CURVE, "-d", dev, "set", f"{max(9, min(100, int(float(value))))}%")   # 9% is half a percent of the light
+        run("brightnessctl", "-q", CURVE, "-d", dev, "set", f"{max(lowest(), min(100, int(float(value))))}%")
     m = re.search(r",(\d+)%,", run("brightnessctl", "-m", CURVE, "-d", dev))
     return int(m[1]) if m else -1
 
@@ -555,7 +566,7 @@ def saver(percent: int, plugged: bool) -> None:
         hyprctl("eval", 'blackwall_effects("calm")')
         hyprctl("eval", "hl.config({ decoration = { blur = { enabled = false }, shadow = { enabled = false } } })")
         keyboard("0")
-        cap = tuned("power", "saver_brightness", 40)
+        cap = max(lowest(), tuned("power", "saver_brightness", 40))
         if brightness() > cap:
             brightness(str(cap))
         notify("Saving battery", f"Below {level}%: blur and keyboard light are off, the screen is dimmer")
@@ -757,7 +768,9 @@ def history() -> dict:
 def idle(step: str) -> None:
     """One hypridle config for both power states; the difference is decided here."""
     on_battery = battery() is not None and not supply_online()
-    saved, light = RUN / "brightness", RUN / "keyboard"
+    # On disk, not in RUN: a reboot while dimmed would otherwise keep the dim
+    # screen, and watch() could not know what it was before.
+    saved, light = STATE / "brightness", RUN / "keyboard"
     # Hypridle's timers know nothing of "keep awake". A screen that goes black
     # looks the same as a laptop that fell asleep, so that stays off too. The
     # lock does not: a laptop left alone locks, whatever keeps it running.
@@ -775,7 +788,7 @@ def idle(step: str) -> None:
         keyboard(read(light))
         light.unlink(missing_ok=True)
     elif step == "dim" and on_battery:
-        now, to = brightness(), tuned("power", "dim_to", 10)
+        now, to = brightness(), max(lowest(), tuned("power", "dim_to", 10))
         if now > to:
             write(saved, str(now))
             brightness(str(to))
@@ -1035,6 +1048,7 @@ def watch() -> int:
     keep_awake, switches = None, ("", None)
     run("pkill", "-xf", " ".join(INHIBIT) + " .*")      # left by an earlier version
     threading.Thread(target=keep_looking, daemon=True).start()
+    idle("undim")       # the last session may have ended while dimmed
     apply_screen()
     apply_effects()
     monitor = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=power_supply"],
@@ -1050,6 +1064,7 @@ def watch() -> int:
         # inhibitor belongs to this daemon and not to the button that asks for it.
         keep_awake = hold_awake(settings()["awake"], keep_awake)
         switches = hold_switches(switches)
+        keep_light()
         ready, _, _ = select.select(sources, [], [], 60)
         if wake_read in ready:
             os.read(wake_read, 64)

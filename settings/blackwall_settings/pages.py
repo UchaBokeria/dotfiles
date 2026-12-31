@@ -784,6 +784,8 @@ def build(laptop: bool) -> list[Page]:
             ("Battery used while asleep", [Row("items", "Nothing yet. Every sleep longer than a minute shows up here.", options=sleeps)]),
             ("When the laptop is not touched", [
                 Row("slider", "Dim the screen, on battery", "0 is never", hi=60, step=0.5, **minutes("dim")),
+                Row("slider", "Never darker than", "Dimming, saving battery and the brightness keys all stop here", lo=9, hi=100, unit="%",
+                    **kept("power", "lowest", 9), words="minimum lowest brightness"),
                 Row("slider", "Dim it to", lo=1, hi=80, unit="%", **kept("power", "dim_to", 10)),
                 Row("slider", "Lock, on battery", lo=1, hi=120, step=0.5, **minutes("lock_battery")),
                 Row("slider", "Sleep, on battery", "0 is never", hi=240, step=1, **minutes("sleep")),

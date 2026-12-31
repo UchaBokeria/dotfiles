@@ -54,7 +54,9 @@ case "${1:-} ${2:-}" in
         # Sixteen steps that look even to the eye. The curve is the one of the
         # slider (blackwall-power); a steeper one was black halfway down.
         step="6.25%+"; [[ "$2" == down ]] && step="6.25%-"
-        least=$(($(</sys/class/backlight/"$light"/max_brightness) / 200))
+        # Never below "Never darker than" in Settings, Power.
+        floor="$(jq -r '.power.lowest // 9 | floor' ~/.local/state/blackwall/settings.json 2>/dev/null)"
+        least="$(awk -v f="${floor:-9}" '{ if (f < 9) f = 9; if (f > 100) f = 100; printf "%d", $1 * (f / 100) ^ 2.2 + 0.5 }' /sys/class/backlight/"$light"/max_brightness)"
         percent="$(brightnessctl -m -e2.2 -n"$((least > 0 ? least : 1))" -d "$light" set "$step" | cut -d, -f4)"
         show 󰃠 "$percent" ;;
     "show "*) show "$2" "${3:-0}" "${4:-}" ;;

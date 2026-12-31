@@ -93,6 +93,36 @@ def test_keep_awake_dims_after_a_quarter_of_an_hour(power, online, monkeypatch):
     assert light[-1] == "80"
 
 
+def test_a_reboot_while_dimmed_does_not_lose_the_brightness(power, monkeypatch):
+    laptop(power)
+    light = ["80"]
+    monkeypatch.setattr(power, "brightness", lambda to=None: light.append(to) if to else int(light[-1]))
+    power.idle("dim")
+    assert light[-1] == "10"
+    monkeypatch.setattr(power, "RUN", power.RUN.with_name("RUN-after-reboot"))
+    power.idle("undim")
+    assert light[-1] == "80"
+
+
+@pytest.mark.parametrize("asked, given", [("1", "41%"), ("40", "41%"), ("60", "60%")])
+def test_nothing_goes_below_the_lowest_brightness(power, asked, given):
+    power.write(power.STATE / "settings.json", '{"power": {"lowest": 41}}')
+    power.brightness(asked)
+    assert power.calls[0][-1] == given
+
+
+def test_dimming_and_a_dark_start_stop_at_the_lowest_brightness(power, monkeypatch):
+    laptop(power)
+    power.write(power.STATE / "settings.json", '{"power": {"lowest": 41}}')
+    light = ["80"]
+    monkeypatch.setattr(power, "brightness", lambda to=None: light.append(to) if to else int(light[-1]))
+    power.idle("dim")
+    assert light[-1] == "41"
+    light.append("12")
+    power.keep_light()
+    assert light[-1] == "41"
+
+
 def test_keep_awake_still_locks(power):
     laptop(power)
     power.save(awake=True)
