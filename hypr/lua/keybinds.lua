@@ -53,7 +53,27 @@ hl.bind("CTRL + ALT + K", run("hyprctl switchxkblayout current next"))
 -- ---- windows -------------------------------------------------------------
 hl.bind(SUPER .. " + W", hl.dsp.window.close())
 hl.bind(SUPER .. " + B", hl.dsp.window.fullscreen({ action = "toggle", mode = "fullscreen" }))
-hl.bind(SUPER .. " + V", hl.dsp.window.float({ action = "toggle" }))
+-- Float or tile the focused window. In the scrolling layout a bare
+-- float-toggle looked dead: the window floats at its full column size and over
+-- the same spot, so nothing seems to move. So on the way to floating we shrink
+-- it to a centred panel; on the way back to tiling the layout reclaims it.
+hl.bind(SUPER .. " + V", function()
+    local w = hl.get_active_window()
+    if not w then return end
+    local who = "address:" .. tostring(w.address)
+    if w.floating then
+        hl.dispatch(hl.dsp.window.float({ action = "disable", window = who }))
+        return
+    end
+    hl.dispatch(hl.dsp.window.float({ action = "enable", window = who }))
+    local screen = hl.get_active_monitor()
+    if screen then
+        local wide = math.floor(screen.width / screen.scale * 0.6)
+        local high = math.floor(screen.height / screen.scale * 0.6)
+        hl.dispatch(hl.dsp.window.resize({ x = wide, y = high, relative = false, window = who }))
+    end
+    hl.dispatch(hl.dsp.window.center({ window = who }))
+end)
 hl.bind(SUPER .. " + P", hl.dsp.window.pseudo())
 hl.bind(SUPER .. " + SHIFT + P", hl.dsp.window.pin())       -- on every workspace; floating ones only
 
