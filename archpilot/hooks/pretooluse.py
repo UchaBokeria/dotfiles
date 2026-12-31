@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import socket
 import sys
 from pathlib import Path
@@ -28,6 +29,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 EXIT_OK = 0
 EXIT_BLOCK = 2  # the ONLY safe error exit; see docs/hook-contract.md
+#: Judging a command takes milliseconds. One that takes this long is refused:
+#: left to the harness timeout, it would run.
+JUDGE_S = 10
 
 
 def emit(decision: str, reason: str) -> None:
@@ -117,6 +121,8 @@ def main() -> None:
     from archpilot import config
     from archpilot.policy import Verdict, classify
 
+    signal.signal(signal.SIGALRM, lambda *_: refuse("this command took too long to judge"))
+    signal.alarm(JUDGE_S)
     verdict, reason = classify(tool_name, tool_input, cwd)
 
     if verdict is Verdict.DENY:
@@ -132,6 +138,7 @@ def main() -> None:
     from archpilot.policy import deletes, uses_elevation
 
     auto = mode == "bypass" and not deletes(command)
+    signal.alarm(0)             # from here on a person may take their time
     if auto and not uses_elevation(command):
         emit("allow", "bypass mode")
 

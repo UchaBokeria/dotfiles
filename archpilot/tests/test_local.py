@@ -1,7 +1,9 @@
 """The local AI as an engine: its program is a stand-in here."""
 import asyncio
 import json
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -173,6 +175,23 @@ def test_deleting_still_asks(command):
 @pytest.mark.parametrize("command", ["ls", "sudo systemctl restart x", "cp a b", "git commit -m 'form'", "echo farm", "sudo pacman -S vim"])
 def test_the_rest_does_not(command):
     assert not policy.deletes(command)
+
+
+@pytest.mark.parametrize("command", ["git " + "-c " * 3000 + "x", "git " + "-c -a " * 3000, "git " + "--a=b " * 3000,
+                                     "pacman " + "-a " * 3000 + "x", "git push " + "--forc " * 3000, "rm" * 9000])
+def test_judging_never_takes_long(command):
+    began = time.monotonic()
+    policy.deletes(command)
+    assert time.monotonic() - began < 1
+
+
+def test_a_hook_that_cannot_decide_in_time_refuses(tmp_path):
+    hook = Path(__file__).resolve().parent.parent / "hooks/pretooluse.py"
+    slow = (f"import sys, runpy, time; sys.argv = ['x', '--mode', 'bypass']; sys.path.insert(0, {str(hook.parent.parent / 'src')!r})\n"
+            "import archpilot.policy as p; p.classify = lambda *a: time.sleep(30)\n"
+            f"import signal; real = signal.alarm; signal.alarm = lambda s: real(1 if s else 0)\nrunpy.run_path({str(hook)!r}, run_name='__main__')")
+    done = subprocess.run([sys.executable, "-c", slow], input='{"tool_name": "Bash", "tool_input": {"command": "x"}}', capture_output=True, text=True, timeout=10)
+    assert done.returncode == 2 and not done.stdout, done.stderr
 
 
 def test_the_cycle_has_bypass_next_to_ask():
