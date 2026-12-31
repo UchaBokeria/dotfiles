@@ -87,13 +87,24 @@ def saved() -> list[tuple[str, str]]:
     return found[::-1]
 
 
+def memories() -> list[dict]:
+    """What the local AI remembered and has not needed for a month. Nothing where there is no local AI."""
+    if not (ai := shutil.which("ai", path=f"{HOME}/.local/bin")):
+        return []
+    ok, said = store.run(ai, "--memories", "unused", "--json", timeout=20)
+    try:
+        return json.loads(said) if ok else []
+    except ValueError:
+        return []
+
+
 COMMON = {"machine": machine}
 ONLY = {
     "home": {"updates": updates, "health": lambda: _json("health", "--json"), "saved": saved},
     "restore": {"saved": saved},
     "power": {"kept": store.load, "idle": store.idle_times},
     "health": {"health": lambda: _json("health", "--json"), "numbers": lambda: _json("metrics", "--json"),
-               "projects": lambda: _json("projects")},
+               "projects": lambda: _json("projects"), "memories": memories},
 }
 
 
@@ -127,6 +138,16 @@ def leftovers(f):
         yield f"{sum(one['bytes'] for one in found) / 1e9:.1f} GB", "Only what comes back by itself; each part asks first", [("Clean", job("clean"))]
     for one in found:
         yield one["what"], "", f"{one['bytes'] / 1e9:.1f} GB" if one["bytes"] >= 1e9 else f"{one['bytes'] / 1e6:.0f} MB"
+
+
+def forgotten(f):
+    """Each one goes on its own click; nothing is deleted by age alone."""
+    ai = HOME / ".local/bin/ai"
+    old = f.get("memories", [])
+    if len(old) > 1:
+        yield f"{len(old)} memories", "Not used for 30 days", [("Forget all", opens(ai, "--forget", *(one["id"] for one in old)))]
+    for one in old:
+        yield one["text"], f"Saved {time.strftime('%d %b %Y', time.localtime(one['at']))}, used {one.get('times', 0)} times", [("Forget", opens(ai, "--forget", one["id"]))]
 
 
 def behind(f):
@@ -225,6 +246,7 @@ def build(laptop: bool) -> list[Page]:
             ("Now", [Row("tiles", "", options=lambda f: f["numbers"]["metrics"])]),
             ("Needs a look", [Row("items", "Nothing is wrong", options=problems)]),
             ("Can be cleaned", [Row("items", "Nothing worth cleaning", options=leftovers)]),
+            *([("What the AI remembered and no longer uses", [Row("items", "", options=forgotten)])] if f.get("memories") else []),
             ("Projects behind their server", [Row("items", "All are up to date", options=behind)])]),
         Page("tools", "\U000f1064", "Tools", [
             ("From the screen", [

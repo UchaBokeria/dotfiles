@@ -47,6 +47,7 @@ def test_every_button_of_the_window_can_run(monkeypatch):
     monkeypatch.setattr(W, "spawn", lambda *cmd: ran.append(cmd) or (True, ""))
     facts = {"machine": {}, "health": [{"what": "x", "more": "", "fix": ["a"], "fix_name": "mend"}], "updates": {"list": []},
              "saved": [("2026-08-24T18-57-17", "first")], "numbers": {"metrics": [], "leftovers": [{"what": "Logs", "bytes": 2e9}]}, "kept": {},
+             "memories": [{"id": "a1", "text": "Likes tea", "at": 1700000000, "times": 2}, {"id": "b2", "text": "Has a cat", "at": 1700000000}],
              "projects": [{"name": "a", "path": "/a", "branch": "main", "new": 2, "safe": True, "why": ""}]}
     names = {p.key for p in W.build(True)}
     for page in W.build(True):
@@ -100,3 +101,13 @@ def test_spotify_is_dressed_again_only_after_an_update(tmp_path, monkeypatch):
     assert S.spotify_plain(tmp_path)
     monkeypatch.setattr(S, "out", lambda *_: "")
     assert not S.spotify_plain(tmp_path)
+
+
+def test_unused_memories_go_only_one_click_at_a_time(monkeypatch):
+    ran = []
+    monkeypatch.setattr(W, "spawn", lambda *cmd: ran.append(cmd) or (True, ""))
+    rows = list(W.forgotten({"memories": [{"id": "a1", "text": "Likes tea", "at": 1700000000, "times": 2}, {"id": "b2", "text": "Has a cat", "at": 1700000000}]}))
+    assert [r[0] for r in rows] == ["2 memories", "Likes tea", "Has a cat"] and not ran
+    rows[1][2][0][1]()
+    assert ran[0][1:] == ("--forget", "a1")
+    assert not list(W.forgotten({}))

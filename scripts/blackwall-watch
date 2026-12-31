@@ -543,6 +543,23 @@ check_downloads() {
         mute "mute 1w" "$(mute_cmd downloads big 604800)"
 }
 
+TIER_aimemory=2; COOL_aimemory=604800
+check_aimemory() {
+    # What the local AI remembered and has not used for 30 days. Offered once a
+    # week, never deleted by itself. No local AI, nothing to say.
+    have ai || return 1
+    local old count
+    old="$(ai --memories unused --json 2>/dev/null)" || return 1
+    count="$(jq -r 'length' <<<"$old" 2>/dev/null)"
+    [[ "$count" =~ ^[0-9]+$ ]] || return 1
+    if (( count == 0 )); then recovered aimemory; return 1; fi
+    should_fire aimemory "$COOL_aimemory" "$count" || return 1
+    fire low "$count AI memor$( (( count == 1 )) && echo y || echo ies ) not used for 30 days" \
+        "$(jq -r '.[0].text' <<<"$old")$( (( count > 1 )) && echo " (+$((count - 1)) more)" )" \
+        default "look" "$(qq "$HERE/blackwall-menu") health" \
+        mute "mute 30d" "$(mute_cmd aimemory "$count" 2592000)"
+}
+
 TIER_gitdirty=2; COOL_gitdirty=172800
 check_gitdirty() {
     local roots=("$HOME/dev" "$HOME/.config/.dotfiles") found=() paths=() stale=()
@@ -642,7 +659,7 @@ check_network() {
 # Cheap and urgent first. One pass is sequential, so a slow check (checkupdates
 # up to 60s, a git status over a big repo, du over Downloads) delays everything
 # behind it; "the desktop is half dead" must not wait on any of them.
-CHECKS=(desktop disk units pacnew archpilot reminders memory network updates downloads gitdirty)
+CHECKS=(desktop disk units pacnew archpilot reminders memory network updates downloads aimemory gitdirty)
 
 tier_of() { local v="TIER_$1"; echo "${!v:-9}"; }
 enabled() { [[ " $TIERS " == *" $(tier_of "$1") "* ]]; }
