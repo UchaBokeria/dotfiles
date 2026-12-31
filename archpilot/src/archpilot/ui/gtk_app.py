@@ -82,19 +82,25 @@ TIPS = {
     "copy": "Copy message  (drag-select also copies)",
     "run": "Run  (super+enter)",
     "ask": "Answers and looks things up, changes nothing  (shift+tab)",
-    "action": "May run commands and change things  (shift+tab)",
+    "bypass": "Runs commands without asking; only deleting asks  (shift+tab)",
+    "action": "May change things, asks before anything that cannot be undone  (shift+tab)",
     "keys": "Commands and keys  (:help)",
-    "engine": "Engine: Claude / Codex / opencode  (ctrl+alt+tab)",
-    "model": "Model  (ctrl+tab)",
-    "effort": "Effort  (alt+tab)",
+    "answers": "Who answers, and how long it thinks",
 }
 
 
 #: What the daemon calls things, as a person would.
-NAMES = {"claude": "Claude", "codex": "Codex", "opencode": "OpenCode", "default": "Default model",
-         "low": "Low effort", "medium": "Medium effort", "high": "High effort", "xhigh": "Extra high effort",
-         "max": "Maximum effort"}
+NAMES = {"claude": "Claude", "codex": "Codex", "opencode": "OpenCode", "local": "This laptop",
+         "default": "Default model", "qwen4": "Qwen4", "qwen4-uncensored": "Qwen4 uncensored",
+         "off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Higher",
+         "max": "Most", "ultra": "Ultra"}
 PLACEHOLDER = "Ask anything about this computer"
+
+
+def named(value: str) -> str:
+    """A name for people; "provider/model" is shown without its provider."""
+    value = value.rsplit("/", 1)[-1]
+    return NAMES.get(value, value[:1].upper() + value[1:])
 
 
 def esc(text: str) -> str:
@@ -162,7 +168,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
     SELECT = "#3b4a63"
 
     WIDTH = 780
-    MIN_HEIGHT = 132
+    MIN_HEIGHT = 112
     #: The window may grow this tall. The `:` panel and the help sheet
     #: need more than a conversation does, or they get clipped by the
     #: bottom of the window with no way to scroll to the rest.
@@ -328,6 +334,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         composer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
                            vexpand=True, valign=Gtk.Align.END)
         composer.add_css_class("composer")
+        self.composer = composer
         line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         prompt = self._build_prompt()
         prompt.set_hexpand(True)
@@ -351,21 +358,21 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         modes = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         modes.add_css_class("modes")
         self.modes = {}
-        for name, label in (("ask", "Ask"), ("action", "Act")):
+        for name, label in (("ask", "Ask"), ("bypass", "Bypass"), ("action", "Act")):
             self.modes[name] = self._button(label, "mode", lambda _b, m=name: self._pick_mode(m), TIPS[name])
+            self.modes[name].add_css_class(f"mode-{name}")
             modes.append(self.modes[name])
         row.append(modes)
 
-        # Who answers, and that program's own two settings.
-        self.engine_group = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        self.chips = {}
-        for name in ("engine", "model", "effort"):
-            chip = self._button("", "chip", lambda _b, f=name: self._cycle(f), tip=TIPS[name])
-            if name == "engine":
-                chip.add_css_class("chip-engine")
-            self.chips[name] = chip
-            self.engine_group.append(chip)
-        row.append(self.engine_group)
+        # Who answers: one word on the bar, everything to choose behind it.
+        self.answers = self._button("", "chip", self._toggle_answers, tip=TIPS["answers"])
+        self.answers.set_visible(False)
+        self.answers_menu = Gtk.Popover(has_arrow=False, position=Gtk.PositionType.TOP)
+        self.answers_menu.add_css_class("answers")
+        self.answers_menu.set_parent(self.answers)
+        self.answers_menu.set_offset(0, -6)
+        self._answers_shown: tuple = ()
+        row.append(self.answers)
 
         self.hint = Gtk.Label(xalign=0)
         self.hint.add_css_class("hint")
@@ -401,6 +408,42 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         tools.append(self._button(ICON_NEW, "icon-btn", self._cmd_new, TIPS["new"]))
         row.append(tools)
         return row
+
+    def _toggle_answers(self, _button=None) -> None:
+        if self.answers_menu.is_visible():
+            self.answers_menu.popdown()
+            return
+        self._render_answers()
+        self.answers_menu.popup()
+
+    def _render_answers(self) -> None:
+        """The menu: the program, its models, and how long it thinks first."""
+        state = self.state
+        fields = (("engine", "Who answers", "engine_choices"), ("model", "Model", "model_choices"),
+                  ("effort", "Thinking", "effort_choices"))
+        shown = tuple((state.get(f), tuple(state.get(c) or ())) for f, _t, c in fields)
+        if shown == self._answers_shown and self.answers_menu.get_child() is not None:
+            return
+        self._answers_shown = shown
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for (field, title, _choices), (now, values) in zip(fields, shown):
+            if not values:
+                continue
+            head = Gtk.Label(label=title, xalign=0)
+            head.add_css_class("answers-title")
+            body.append(head)
+            # Rows of at most four: Codex and opencode can have nine models.
+            line = None
+            for index, value in enumerate(values):
+                if index % (4 if field != "model" else 2) == 0:
+                    line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4, homogeneous=field == "model")
+                    body.append(line)
+                pick = self._button(named(value), "choice", lambda _b, f=field, v=value: self._send(
+                    {"op": ipc.OP_SET, "field": f, "value": v}), tip=value if "/" in value else "")
+                if value == now:
+                    pick.add_css_class("on")
+                line.append(pick)
+        self.answers_menu.set_child(body)
 
     def _build_prompt(self) -> Gtk.Widget:
         # The prompt scrolls internally once it passes PROMPT_MAX so a long
@@ -581,10 +624,12 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
     def _apply_state(self, state: dict) -> bool:
         previous, self.state = self.state, state
 
-        for name, chip in self.chips.items():
-            value = str(state.get(name) or "")
-            chip.set_label(NAMES.get(value, value[:1].upper() + value[1:]))
-            chip.set_visible(bool(value))
+        model, engine = str(state.get("model") or ""), str(state.get("engine") or "")
+        self.answers.set_visible(bool(engine) and self.focus_region != "chat")
+        # "Default model" says nothing without the program it is the default of.
+        self.answers.set_label((named(engine) if model in ("", "default") else named(model)) + "  \u25be")
+        if self.answers_menu.is_visible():
+            self._render_answers()
         for name, button in self.modes.items():
             (button.add_css_class if state.get("mode") == name else button.remove_css_class)("on")
 
@@ -609,6 +654,8 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self._render_messages(turns)
             GLib.idle_add(self._scroll_to_bottom)
         self.scroller.set_visible(bool(turns) and not self.search_active)
+        # Alone, the line to type in is the window; under a chat a thin line parts them.
+        (self.composer.add_css_class if turns else self.composer.remove_css_class)("under-chat")
 
         # The daemon being down is not something the daemon can report, so
         # the widget has to notice its own silence.
@@ -880,8 +927,9 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self.limw["note"].set_text(f"{state.get('limit_week_left','')} left")
             self._flag(self.limw["root"], pctw <= 10)
         left = [f"{pct5}% of the five hours"] * bool(five) + [f"{pctw}% of the week"] * bool(week)
-        tip = TIPS["engine"] + (f"\nLeft: {', '.join(left)}" if left else "")
-        self.chips["engine"].set_tooltip_text(tip)
+        now = " · ".join(named(str(state.get(k))) for k in ("engine", "model") if state.get(k))
+        tip = f"{TIPS['answers']}\n{now}" + (f"\nLeft: {', '.join(left)}" if left else "")
+        self.answers.set_tooltip_text(tip)
 
     @staticmethod
     def _flag(widget: Gtk.Widget, warn: bool) -> None:
@@ -1567,8 +1615,10 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self._refresh_search()              # back to a normal row, now
         self._toast("renamed" if saved else "name cleared")
 
-    def _open_search(self) -> None:
+    def _open_search(self, chats: bool = False) -> None:
+        """Past chats. `chats`: only the local AI's, waking Open WebUI for them."""
         from ..context import history as history_ctx
+        from ..context import local as local_ctx
 
         self.search_active = True
         self.search_focus = "query"          # query | results
@@ -1577,8 +1627,23 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         # Hides the transcript rather than sitting under it: the results are
         # what you are looking at, and the window stays the same size.
         self.scroller.set_visible(False)
-        self._all_history = history_ctx.recent(limit=300)
+        self._all_history = local_ctx.recent() if chats else history_ctx.recent(limit=300)
+        self._all_history.sort(key=lambda e: e.timestamp, reverse=True)
         self._refresh_search()
+
+        def more() -> None:
+            found = local_ctx.webui(start=chats)
+            GLib.idle_add(self._add_history, found)
+
+        if chats:
+            self._toast("asking Open WebUI")
+        threading.Thread(target=more, daemon=True).start()
+
+    def _add_history(self, found: list) -> bool:
+        if found and self.search_active:
+            self._all_history = sorted([*self._all_history, *found], key=lambda e: e.timestamp, reverse=True)
+            self._refresh_search()
+        return False
 
     def _close_search(self) -> None:
         self.search_active = False
@@ -1626,7 +1691,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
                 text.set_ellipsize(3)
                 if entry.title:
                     text.add_css_class("hit-named")
-            meta = Gtk.Label(label=f"{entry.when}   {entry.session_id[:6]}", xalign=1)
+            meta = Gtk.Label(label=f"{entry.when}   {'webui' if entry.session_id.startswith('webui:') else entry.session_id[:6]}", xalign=1)
             meta.add_css_class("hit-meta")
             row.append(text)
             row.append(meta)
@@ -1923,7 +1988,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self.scroller.remove_css_class("region-active")
         # The keys of the chat take the place of the program's settings, which
         # say nothing while a message is being picked.
-        self.engine_group.set_visible(not chat)
+        self.answers.set_visible(not chat and bool(self.state.get("engine")))
         self.hint.set_visible(chat)
         self.hint.set_text("j k choose \N{MIDDLE DOT} y copy \N{MIDDLE DOT} u continue from here \N{MIDDLE DOT} tab back")
 
@@ -2041,7 +2106,7 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         # `:model` takes the active engine's names. The engines share none, so
         # off Claude the daemon's list replaces the built-in one.
         choices = (self.state.get("model_choices")
-                   if self.state.get("engine") in ("codex", "opencode") else None)
+                   if self.state.get("engine") in ("codex", "opencode", "local") else None)
         intent = commands.parse(line, models=tuple(choices) if choices else None)
         if intent.failed:
             if intent.message:
@@ -2056,6 +2121,12 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self._cmd_new(None)
         elif kind == "history":
             self._open_search()
+        elif kind == "chats":
+            self._open_search(chats=True)
+        elif kind == "screen":
+            self._send({"op": ipc.OP_LOOK})
+        elif kind == "translate":
+            self._send({"op": ipc.OP_TRANSLATE, "to": args["to"]})
         elif kind == "sessions":
             self._send({"op": ipc.OP_PICKER, "kind": "sessions"})
         elif kind == "cancel":

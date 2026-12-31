@@ -5,6 +5,8 @@ The distinction is enforced by the engine, not by asking the model nicely:
            (NOT `plan`: its system prompt made every answer open with
            "this is not a planning task"); the hook refuses mutations outright
   action - `--permission-mode acceptEdits` plus the PreToolUse approval gate
+  bypass - the same flags; the hook lets everything through except what is
+           refused in every mode, and still asks before something is deleted
 
 Flags here were validated against Claude Code 2.1.237; see docs/hook-contract.md
 for the ones that bit (notably `--mcp-config '{}'` being invalid).
@@ -17,8 +19,10 @@ import json
 from pathlib import Path
 
 ASK = "ask"
+BYPASS = "bypass"
 ACTION = "action"
-MODES = (ASK, ACTION)
+#: In the order they are shown and cycled.
+MODES = (ASK, BYPASS, ACTION)
 
 #: Cycle orders for the clickable status-bar chips.
 #: FABLE: `:fable` is accepted as a directive and by `:model`, so it belongs
@@ -38,14 +42,21 @@ EFFORT_CYCLE = ("low", "medium", "high", "xhigh", "max", "ultra")
 CLAUDE = "claude"
 CODEX = "codex"
 OPENCODE = "opencode"
-#: Cycle order for the engine chip and ctrl+alt+tab.
-ENGINE_CYCLE = (CLAUDE, CODEX, OPENCODE)
+LOCAL = "local"
+#: Cycle order for the engine chip and ctrl+alt+tab. `local` is left out where
+#: ~/ai does not exist (Daemon._engines).
+ENGINE_CYCLE = (CLAUDE, CODEX, OPENCODE, LOCAL)
+
+#: How long the local model may think first. Its own scale: "off" is the only
+#: way to an answer at once, and it knows nothing between low and high.
+LOCAL_EFFORTS = ("off", "low", "high", "max")
 
 #: Codex has no PreToolUse hook to route through, so on that engine the sandbox
 #: IS the mode: ask cannot write anywhere, action can write only inside the
-#: session's working directory. Nothing ever passes
-#: --dangerously-bypass-approvals-and-sandbox.
-CODEX_SANDBOX = {"ask": "read-only", "action": "workspace-write"}
+#: session's working directory. Bypass has no sandbox, and no gate either: Codex
+#: does not ask before it deletes.
+CODEX_SANDBOX = {"ask": "read-only", "action": "workspace-write",
+                 "bypass": "danger-full-access"}
 
 #: Reasoning levels used when the model catalogue does not say.
 #: U9: the newest models advertise `max` and `ultra`; the fallback covers
@@ -108,9 +119,19 @@ you would need in order to.
 """.strip()
 
 
-def system_prompt(machine: str = "") -> str:
-    """The standing instructions, as both engines receive them."""
-    return f"{machine}\n\n{SYSTEM_PROMPT_SUFFIX}" if machine else SYSTEM_PROMPT_SUFFIX
+#: For the engines with a shell. The local AI has a tool of its own for this.
+LOOK = """
+When the user talks about their screen, a window, the desktop, or how something
+of the rice looks, look for yourself instead of asking: run `archpilot look`
+(or `archpilot look window` for only the window they use) and read the picture
+whose path it prints. Skip it when a picture of the screen is already attached.
+""".strip()
+
+
+def system_prompt(machine: str = "", engine: str = CLAUDE) -> str:
+    """The standing instructions, as every engine receives them."""
+    parts = [machine, SYSTEM_PROMPT_SUFFIX, "" if engine == LOCAL else LOOK]
+    return "\n\n".join(part for part in parts if part)
 
 
 def build_argv(
@@ -174,7 +195,7 @@ def build_argv(
 #: opencode's own permission config, NOT by ArchPilot's gate. The repo's
 #: opencode.json ships `"*": "allow"` — tighten it or ask mode is the only
 #: safe mode. NEVER pass --auto (auto-approves everything).
-OPENCODE_AGENT = {"ask": "plan", "action": "build"}
+OPENCODE_AGENT = {"ask": "plan", "action": "build", "bypass": "build"}
 OPENCODE_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 
 

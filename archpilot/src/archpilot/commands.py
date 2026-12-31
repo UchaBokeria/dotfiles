@@ -13,9 +13,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 MODELS = ("haiku", "sonnet", "opus", "fable")
-EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
-MODES = ("ask", "action")
-ENGINES = ("claude", "codex", "opencode")
+EFFORTS = ("off", "low", "medium", "high", "xhigh", "max", "ultra")
+MODES = ("ask", "bypass", "action")
+ENGINES = ("claude", "codex", "opencode", "local")
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,9 @@ COMMANDS = {
     "mode":    (("t",),        f"switch mode: {' '.join(MODES)}"),
     "engine":  ((),            f"switch engine: {' '.join(ENGINES)}"),
     "history": (("h", "hist"), "search past prompts"),
+    "chats":   ((),            "chats of the local AI, also those of Open WebUI and the terminal"),
+    "screen":  ((),            "show the model your screen: attaches a picture of it"),
+    "translate": (("tr",),     "translate the selected text: :translate [language]"),
     "sessions": (("s",),       "browse Claude Code sessions"),
     "export":  (("w",),        "write the conversation to a file"),
     "copy":    (("y",),        "copy the whole conversation"),
@@ -90,8 +93,11 @@ def parse(line: str, models: tuple[str, ...] | None = None) -> Intent:
         return _error(f"not a command: {parts[0]}")
     rest = parts[1:]
 
-    if name in ("new", "history", "sessions", "cancel", "quit", "help", "copy"):
+    if name in ("new", "history", "chats", "screen", "sessions", "cancel", "quit", "help", "copy"):
         return Intent(name, {})
+
+    if name == "translate":
+        return Intent(name, {"to": " ".join(rest)})
 
     if name in ("tabnew", "tabclose"):
         return Intent("tab", {"action": "new" if name == "tabnew" else "close"})
@@ -199,10 +205,10 @@ KEYBINDINGS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("r", "rename a chat (in history)"),
     )),
     ("the window", (
-        ("shift+tab", "ask / action"),
+        ("shift+tab", "ask / bypass / act"),
         ("ctrl+tab", "change model"),
         ("alt+tab", "change effort"),
-        ("ctrl+alt+tab", "claude / codex"),
+        ("ctrl+alt+tab", "who answers: claude, codex, opencode, local"),
         ("ctrl-t", "new chat"),
         ("ctrl-w", "close this tab"),
         ("ctrl-backspace", "delete the previous word (insert mode)"),

@@ -180,10 +180,10 @@ end
 -- ArchPilot sizes itself: it opens as a prompt box and grows with the answer,
 -- up to a cap. The blanket rule above was forcing it to 1200x800 at map time,
 -- which is why it came up as a full-height panel with one line of text in it.
--- 780x132 is the widget's own WIDTH x MIN_HEIGHT.
+-- 780x112 is the widget's own WIDTH x MIN_HEIGHT.
 hl.window_rule({
     match = { class = "^(dev\\.archpilot\\.ui)$" },
-    float = true, center = true, size = "780 132",
+    float = true, center = true, size = "780 112",
 })
 
 -- The password window: above everything, and it keeps the keyboard.

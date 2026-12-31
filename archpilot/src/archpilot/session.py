@@ -21,7 +21,8 @@ from pathlib import Path
 from . import modes, paths
 from .context import rice
 from .actions import Action, parse, strip
-from .engine import ClaudeCodeEngine, CodexEngine, OpencodeEngine
+from .engine import ClaudeCodeEngine, CodexEngine, LocalEngine, OpencodeEngine
+from .engine import local as local_engine
 from .markup import to_pango, wrap_pango
 
 IDLE = "idle"
@@ -65,7 +66,7 @@ class Session:
     mode: str
     model: str
     effort: str = "high"
-    engine: ClaudeCodeEngine | CodexEngine | OpencodeEngine | None = None
+    engine: ClaudeCodeEngine | CodexEngine | OpencodeEngine | LocalEngine | None = None
     status: str = IDLE
     prompt: str = ""
     answer: str = ""
@@ -110,6 +111,13 @@ class Session:
     codex_thread: str = ""
     #: The opencode session id (`ses_…`), adopted from the first event.
     opencode_session: str = ""
+    #: Turns the local AI has not seen yet; told with the next prompt.
+    pending_turns: list = field(default_factory=list)
+    #: The local model was chosen here and not run yet. Otherwise a local chat
+    #: follows the model used last anywhere, so no prompt ever swaps it.
+    picked: bool = False
+    #: Put the next answer on the clipboard (a translation).
+    copy_answer: bool = False
 
     @classmethod
     def create(cls, *, mode: str, model: str, effort: str = "high",
@@ -149,6 +157,8 @@ class Session:
             # Plain `opencode` is the interactive client; `run` wants a prompt.
             return (f"cd {cwd} && opencode -s {self.opencode_session}"
                     if self.opencode_session else f"cd {cwd} && opencode")
+        if self.engine_name == modes.LOCAL:
+            return "ai --list"
         return f"cd {cwd} && claude --resume {self.id}"
 
     #: An engine switch replays at most this much, so a long chat cannot turn
@@ -544,6 +554,8 @@ class SessionManager:
         #: Tab order, which dict insertion order alone would not survive a close.
         self.order: list[str] = []
         self.current: Session | None = None
+        #: async (command, why) -> bool, for engines that ask through us.
+        self.confirm = None
 
     def adopt(self, session: Session) -> Session:
         """Register a session restored from disk as the current one."""
@@ -658,7 +670,7 @@ class SessionManager:
             session.engine = CodexEngine(
                 cwd=session.cwd, mode=session.mode, model=session.model,
                 effort=session.effort, thread_id=session.codex_thread,
-                preamble=modes.system_prompt(rice.describe()),
+                preamble=modes.system_prompt(rice.describe(), modes.CODEX),
                 binary=self._codex_binary, extra_env=self._extra_env,
                 on_thread=_adopted)
             await session.engine.start()
@@ -677,11 +689,20 @@ class SessionManager:
             session.engine = OpencodeEngine(
                 cwd=session.cwd, mode=session.mode, model=session.model,
                 effort=session.effort, session_id=session.opencode_session,
-                preamble=modes.system_prompt(rice.describe()),
+                preamble=modes.system_prompt(rice.describe(), modes.OPENCODE),
                 binary=self._opencode_binary,
                 agent=self._opencode_agents.get(session.mode, ""),
                 extra_env=self._extra_env,
                 on_session=_adopted_opaque)
+            await session.engine.start()
+            session.restored = False
+            return
+        if session.engine_name == modes.LOCAL:
+            session.engine = LocalEngine(
+                cwd=session.cwd if session.cwd.is_dir() else Path.home(),
+                key=session.id, mode=session.mode, model=session.model,
+                effort=session.effort, confirm=self.confirm,
+                preamble=modes.system_prompt(rice.describe(), modes.LOCAL))
             await session.engine.start()
             session.restored = False
             return

@@ -137,11 +137,42 @@ def _prune_shots(keep: int = 20) -> None:
     """
     shots = sorted(
         list(paths.shot_dir().glob("shot-*.png"))
-        + list(paths.shot_dir().glob("paste-*.png")),
+        + list(paths.shot_dir().glob("paste-*.png"))
+        + list(paths.shot_dir().glob("look-*.png")),
         key=_shot_stamp, reverse=True)
     for stale in shots[keep:]:
         with contextlib.suppress(OSError):
             stale.unlink()
+
+
+def cmd_look(args) -> int:
+    """Take a picture of what is on the screen and print where it is."""
+    from .context import screen
+
+    _prune_shots()
+    shot = screen.capture(args.what)
+    if shot is None:
+        return _fail("no picture could be taken")
+    print(shot)
+    return 0
+
+
+def cmd_translate(args) -> int:
+    """Translate a picture, a text or the selection in a new chat."""
+    message = {"op": ipc.OP_TRANSLATE, "to": args.to, "text": " ".join(args.text)}
+    if args.file:
+        source = Path(args.file).expanduser()
+        if not source.is_file() or not source.stat().st_size:
+            return _fail(f"no such image: {source}")
+        # The caller deletes its file; this one is ours.
+        target = paths.shot_dir() / f"shot-{time.time_ns()}.png"
+        shutil.copyfile(source, target)
+        message["file"] = str(target)
+    try:
+        reply = client.send(message, expect_reply=True)
+    except client.DaemonUnavailable as exc:
+        return _fail(str(exc))
+    return 0 if (reply or {}).get("ok") else 1
 
 
 def cmd_shot(args) -> int:
@@ -683,7 +714,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     send = sub.add_parser("send", help="send a prompt")
     send.add_argument("text", nargs="+")
-    send.add_argument("--mode", choices=("ask", "action"))
+    send.add_argument("--mode", choices=("ask", "bypass", "action"))
     send.add_argument("--model")
     send.add_argument("--session")
     send.add_argument("--new", action="store_true",
@@ -706,6 +737,16 @@ def build_parser() -> argparse.ArgumentParser:
     shot = sub.add_parser("shot", help="region screenshot, staged for the next prompt")
     shot.add_argument("--file", help="stage an image that already exists instead of capturing one")
     shot.set_defaults(func=cmd_shot)
+
+    look = sub.add_parser("look", help="picture of the screen without this window; prints its path")
+    look.add_argument("what", nargs="?", choices=("screen", "window"), default="screen")
+    look.set_defaults(func=cmd_look)
+
+    tr = sub.add_parser("translate", help="translate a picture, a text or the selection")
+    tr.add_argument("text", nargs="*")
+    tr.add_argument("--file", help="a picture with the text")
+    tr.add_argument("--to", default="", help="language; usual: English, or Georgian for English text")
+    tr.set_defaults(func=cmd_translate)
 
     sub.add_parser("new", help="start a fresh conversation").set_defaults(func=cmd_new)
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import paths
+from . import modes, paths
 
 #: Must stay comfortably above safety.approval_deadline_s.
 HARNESS_TIMEOUT_S = 600
@@ -66,7 +66,7 @@ def render() -> dict[str, Path]:
     out = paths.runtime_dir() / "archpilot-settings"
     out.mkdir(parents=True, exist_ok=True)
     written = {}
-    for mode in ("ask", "action"):
+    for mode in modes.MODES:
         path = out / f"{mode}.json"
         path.write_text(json.dumps(_settings_for(mode), indent=2))
         written[mode] = path

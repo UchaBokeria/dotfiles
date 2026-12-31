@@ -335,6 +335,20 @@ def find_redirect_targets(command: str) -> list[str]:
 ELEVATORS = frozenset({"sudo", "doas", "pkexec", "run0"})
 
 
+#: What bypass mode still asks about: things that are gone afterwards.
+_DELETES = re.compile(
+    r"""(?:^|[\s;|&(`/\\'"{])(?:rm|rmdir|unlink|srm|wipefs|dd|truncate|trash|trash-put|fallocate)(?=[\s'"]|$)"""
+    r"|-delete\b|--delete\b|--remove-source-files|--mirror\b|\bgio\s+trash\b"
+    r"|\bgit\s+(?:clean|reset\s+--hard|checkout\s+(?:--|\.)|restore|branch\s+-D|stash\s+(?:drop|clear)|push\s+.*(?:--force|-f\b))"
+    r"|\bdocker\s+.*\b(?:rm|rmi|prune|down\s+.*-v)\b|\bbtrfs\s+subvolume\s+delete"
+    r"|\b(?:pacman|yay|paru)\s+-R|\brmtree\b|os\.(?:remove|unlink|rmdir)|\.unlink\(", re.I)
+
+
+def deletes(command: str) -> bool:
+    """True when the command removes something, as far as its words tell."""
+    return bool(_DELETES.search(command))
+
+
 def uses_elevation(command: str) -> bool:
     """True if any segment of the command elevates privileges."""
     for segment in _SEPARATORS.split(command):
@@ -645,6 +659,8 @@ def classify(tool_name: str, tool_input: dict, cwd: str) -> tuple[Verdict, str]:
             return Verdict.ASK, "empty command"
         if (reason := check_denylist(command)) is not None:
             return Verdict.DENY, f"blocked by archpilot policy: {reason}"
+        if re.fullmatch(r"archpilot look(?: screen| window)?", command):
+            return Verdict.ALLOW, "takes a picture of the screen for the model to read"
         return classify_bash(command, cwd)
 
     # Unknown tool: no rule means no basis for waving it through.

@@ -194,6 +194,9 @@ def recent(limit: int = 200, root: Path | None = None,
     except OSError:
         merged = files[:max_files] + codex
 
+    from . import local as local_ctx
+    talks = local_ctx.recent() if root == paths.CLAUDE_PROJECTS else []
+
     # Read once here rather than per entry: the file is tiny, but this runs
     # over hundreds of prompts every time the history panel opens.
     from .. import titles as titles_store
@@ -212,7 +215,12 @@ def recent(limit: int = 200, root: Path | None = None,
                 entry = replace(entry, title=name)
             out.append(entry)
             if len(out) >= limit:
-                return out
+                break
+        if len(out) >= limit:
+            break
+    if talks:
+        out = sorted([*out, *(replace(t, title=names.get(t.session_id, "")) for t in talks)],
+                     key=lambda e: e.timestamp, reverse=True)[:limit]
     return out
 
 
@@ -338,6 +346,9 @@ def conversation(session_id: str, root: Path | None = None,
     """
     if session_id.startswith("codex:"):
         return _codex_conversation(session_id, limit)
+    from . import local as local_ctx
+    if turns := local_ctx.turns(session_id):
+        return (turns[-limit:], "")
     if "-" in session_id and "/" not in session_id:
         # A bare Codex thread id (no path chars, uuid-shaped) — try rollouts
         # before falling through to the Claude glob.

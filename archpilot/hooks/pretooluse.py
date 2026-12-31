@@ -85,7 +85,7 @@ def ask_daemon(payload: dict, deadline_s: float) -> str:
 def archpilot_mode() -> str:
     """Which archpilot mode this gate is running for.
 
-    Passed as `--mode ask|action` by settings.py. In ask mode nothing that
+    Passed as `--mode ask|bypass|action` by settings.py. In ask mode nothing that
     would change the machine may run at all - not even with approval - so an
     ASK verdict becomes a refusal rather than a prompt.
 
@@ -124,8 +124,16 @@ def main() -> None:
     if verdict is Verdict.ALLOW:
         emit("allow", reason)
 
-    if archpilot_mode() == "ask":
+    mode = archpilot_mode()
+    if mode not in ("action", "bypass"):
         emit("deny", f"ask mode is read-only ({reason}); switch to action mode to run this")
+
+    command = str(tool_input.get("command") or "")
+    from archpilot.policy import deletes, uses_elevation
+
+    auto = mode == "bypass" and not deletes(command)
+    if auto and not uses_elevation(command):
+        emit("allow", "bypass mode")
 
     # Verdict.ASK - a human has to decide. Hand off to the widget.
     deadline = config.load().approval_deadline_s
@@ -139,6 +147,9 @@ def main() -> None:
                 "tool_input": tool_input,
                 "cwd": cwd,
                 "reason": reason,
+                # Nobody is asked, but the daemon has to know: only then does
+                # it pass on sudo's request for the password.
+                "auto": auto,
             },
             deadline_s=deadline,
         )
@@ -148,7 +159,7 @@ def main() -> None:
         refuse(f"no approval obtained ({exc}); refusing to run: {reason}")
 
     if decision == "allow":
-        emit("allow", "approved in the archpilot widget")
+        emit("allow", "bypass mode" if auto else "approved in the archpilot widget")
     emit("deny", "declined in the archpilot widget")
 
 

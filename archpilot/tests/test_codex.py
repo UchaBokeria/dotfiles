@@ -103,7 +103,7 @@ def test_unknown_mode_is_refused():
 
 def test_the_claude_argv_is_unchanged():
     """Adding an engine must not move a single Claude flag."""
-    prompt = "M\n\n" + modes.SYSTEM_PROMPT_SUFFIX
+    prompt = "\n\n".join(("M", modes.SYSTEM_PROMPT_SUFFIX, modes.LOOK))
     tail = ["--setting-sources", "", "--strict-mcp-config", "--mcp-config",
             '{"mcpServers":{}}']
     head = ["--input-format", "stream-json", "--output-format", "stream-json",

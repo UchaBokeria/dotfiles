@@ -142,6 +142,13 @@ fi
 
 # ---- text extraction -----------------------------------------------------
 # Runs on the image already captured, so OCR never re-prompts for a region.
+# ArchPilot reads the picture itself, which beats OCR on small or pale text. The
+# answer opens in its window and lands on the clipboard. The way below stays for
+# a machine without it.
+if ((translate)) && [[ -x "$HOME/.config/.dotfiles/blackwall/archpilot/.venv/bin/archpilot" ]] \
+    && "$HOME/.config/.dotfiles/blackwall/archpilot/.venv/bin/archpilot" translate --file "$tmp" ${TRANS_TARGET:+--to "$TRANS_TARGET"} 2>/dev/null; then
+    exit 0
+fi
 if ((ocr)); then
     # A QR code in the picture is what was meant, not the text around it.
     if have zbarimg; then

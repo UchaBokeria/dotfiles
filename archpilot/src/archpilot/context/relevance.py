@@ -14,7 +14,7 @@ import re
 DIRECTIVES = {
     ":term": "terminal", ":sys": "system", ":win": "window", ":sess": "sessions",
     # Clipboard and selection are directive-only on purpose - see clipboard.py.
-    ":clip": "clipboard", ":sel": "selection",
+    ":clip": "clipboard", ":sel": "selection", ":screen": "screen",
 }
 
 #: Failure language - "this error", "why did it fail" - is the signal that the
@@ -39,6 +39,11 @@ _SESSION_HINTS = re.compile(
     r"\b(session|sessions|claude|agent|running|still going|done yet|finished)\b",
     re.IGNORECASE,
 )
+
+
+#: "translate this" with nothing after it means what is selected.
+_TRANSLATE_THIS = re.compile(
+    r"^\s*(please |can you |could you )*translate( (this|that|it|the selection|selected text))?( (in)?to \w+)?[\s.?!]*$", re.I)
 
 
 def split_directives(text: str) -> tuple[str, set[str]]:
@@ -66,4 +71,6 @@ def wanted_for(text: str, explicit: set[str] | None = None) -> set[str]:
         chosen.add("system")
     if _SESSION_HINTS.search(text):
         chosen.add("sessions")
+    if _TRANSLATE_THIS.match(text):
+        chosen.add("selection")
     return chosen

@@ -27,10 +27,10 @@ DEFAULTS: dict[str, Any] = {
         "default": "haiku",
     },
     "mode": {
-        "default": "ask",  # ask | action
+        "default": "ask",  # ask | bypass | action
     },
     "engine": {
-        # Which CLI answers: claude | codex. ctrl+alt+tab or a click on the
+        # Which CLI answers: claude | codex | opencode | local. ctrl+alt+tab or a click on the
         # engine chip switches the live conversation; this is where new ones
         # start.
         "default": "claude",
@@ -181,7 +181,8 @@ class Config:
     def opencode_agents(self) -> dict:
         data = self.data.get("opencode") or {}
         return {"ask": str(data.get("ask_agent") or "plan"),
-                "action": str(data.get("action_agent") or "build")}
+                "action": str(data.get("action_agent") or "build"),
+                "bypass": str(data.get("action_agent") or "build")}
 
     @property
     def mcp_servers(self) -> tuple:

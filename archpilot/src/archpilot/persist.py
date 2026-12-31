@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 
 from . import modes, paths
+from .context import local as local_ctx
 from .engine import codex as codex_engine
 from .session import Session
 
@@ -103,6 +104,11 @@ def _build(payload: dict) -> Session | None:
         # "Session not found" (EXIT stays 0), which problems.classify surfaces.
         if not session.opencode_session:
             return None
+    elif session.engine_name == modes.LOCAL:
+        # Kept in one file here, so the old messages can be shown at once.
+        if not (turns := local_ctx.turns(session.id)):
+            return None
+        session.turns = turns[-Session.MAX_TURNS:]
     elif not session.transcript.exists():
         return None
     return session

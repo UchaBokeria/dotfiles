@@ -25,12 +25,15 @@ from .markup import wrap_plain
 from . import git
 from .context import clipboard as clipboard_ctx
 from .context import history as history_ctx
+from .context import local as local_ctx
+from .context import screen as screen_ctx
 from .context import relevance
 from .context import sessions as session_index
 from .context import system as system_ctx
 from .context import terminal as terminal_ctx
 from .context import window as window_ctx
 from .engine import codex as codex_engine
+from .engine import local as local_engine
 from .session import (AWAITING, ERROR, IDLE, THINKING, Session, SessionManager,
                       replay_text)
 
@@ -61,7 +64,7 @@ def split_directives(text: str) -> tuple[str, str | None, str | None]:
         head = words[0].lower()
         if head in MODEL_PREFIXES:
             model = MODEL_PREFIXES[head]
-        elif head in (":ask", ":action"):
+        elif head in (":ask", ":bypass", ":action"):
             mode = head[1:]
         else:
             break
@@ -88,6 +91,7 @@ class Daemon:
                                        codex_binary=self.cfg.codex_binary,
                                        opencode_binary=self.cfg.opencode_binary,
                                        opencode_agents=self.cfg.opencode_agents)
+        self.manager.confirm = self._confirm
         # Re-attach to whatever conversations were open before the last
         # restart. U46: all tabs come back now, not just the current one.
         for restored in persist.load_all():
@@ -111,6 +115,8 @@ class Daemon:
         #: is in its environment) and make the user type a password for a
         #: command nobody approved.
         self._sudo_armed = False
+        #: A local model chosen before there is a chat to keep it.
+        self._local_pick = ""
         self._auth_problem = None
         self._auth_checked_at = -AUTH_RECHECK_S
         self._armed_command = ""
@@ -131,8 +137,32 @@ class Daemon:
         for writer in dead:
             self.subscribers.discard(writer)
 
+    def _follow_recent(self, session: Session) -> None:
+        """Keep a local chat on the model used last, wherever that was."""
+        if (session.engine_name != modes.LOCAL or session.picked
+                or session.status in (THINKING, AWAITING)):
+            return
+        recent = local_engine.recent_model()
+        if session.model != recent:
+            session.model = recent
+            session.engine = None       # nothing runs between turns
+
+    def _fit_effort(self, engine: str, effort: str) -> str:
+        """The nearest level this engine knows."""
+        known = self._efforts_for(engine)
+        if effort in known:
+            return effort
+        return {"off": "low", "medium": "low"}.get(effort, known[-1])
+
+    @staticmethod
+    def _engines() -> tuple:
+        return tuple(e for e in modes.ENGINE_CYCLE
+                     if e != modes.LOCAL or local_engine.available())
+
     def snapshot(self) -> dict:
         session = self.manager.current
+        if session is not None:
+            self._follow_recent(session)
         if session is None:
             # Built from a real Session rather than a hand-written dict: the two
             # key sets must never drift, or the widget silently renders a stale
@@ -140,7 +170,7 @@ class Daemon:
             engine = self.cfg.default_engine
             session = Session.create(mode=self.cfg.default_mode,
                                      model=self._default_model(engine),
-                                     effort=self.cfg.default_effort,
+                                     effort=self._fit_effort(engine, self.cfg.default_effort),
                                      engine_name=engine)
             base = session.snapshot()
             base["session"] = ""
@@ -171,6 +201,8 @@ class Daemon:
         base["has_attachments"] = bool(self.attachments)
         # What `:model` accepts right now; the two engines share no names.
         base["model_choices"] = list(self._models_for(base["engine"]))
+        base["engine_choices"] = list(self._engines())
+        base["effort_choices"] = list(self._efforts_for(base["engine"]))
         # A turn's own failure wins: it is more specific and more recent than a
         # pre-flight guess. Otherwise, warn before the user types rather than
         # letting them discover it by getting nothing back. The pre-flight
@@ -236,11 +268,24 @@ class Daemon:
             # progress, and sweeping it up would make `archpilot undo` revert it.
             dirty_before = (
                 git.dirty_paths()
-                if session.mode == modes.ACTION and self.cfg.get("safety", "auto_commit")
+                if session.mode != modes.ASK and self.cfg.get("safety", "auto_commit")
                 else None
             )
 
             outgoing = self._with_context(text, explicit)
+            if "screen" in (explicit or ()) or screen_ctx.wanted(text):
+                session.activity = "looking at the screen"
+                await self.push_state()
+                if shot := await loop_run(screen_ctx.capture):
+                    outgoing += ("\n\nThe user's screen right now, attached (read it):\n"
+                                 f"- {shot}")
+                session.activity = ""
+            if session.engine_name == modes.LOCAL:
+                # It keeps the question as typed, and takes old turns as turns.
+                session.engine.typed = text
+                session.engine.seed = session.pending_turns
+                session.pending_turns = []
+                session.pending_replay = ""
             if session.pending_replay:
                 outgoing = session.pending_replay + "\n\n" + outgoing
                 session.pending_replay = ""
@@ -297,9 +342,14 @@ class Daemon:
                     elif event.kind == "error":
                         # The child died mid-turn. Name the reason.
                         engine_label = {modes.CODEX: "Codex stopped",
-                                        modes.OPENCODE: "opencode stopped"}.get(
+                                        modes.OPENCODE: "opencode stopped",
+                                        modes.LOCAL: "The local AI did not answer"}.get(
                                             session.engine_name, "Claude Code stopped")
-                        session.problem = (problems.classify(event.text)
+                        # The rules know the cloud CLIs; "connection refused"
+                        # here is not Claude being out of reach.
+                        known = (None if session.engine_name == modes.LOCAL
+                                 else problems.classify(event.text))
+                        session.problem = (known
                                            or problems.Problem(
                                                problems.CRASH, engine_label,
                                                event.text, "", True))
@@ -311,6 +361,7 @@ class Daemon:
                                   if session.engine is not None else "")
                         session.problem = problems.from_result(event.raw or {}, stderr)
                         session.finish_turn(event.text or "".join(chunks))
+                        session.picked = False      # it ran, so it is the recent one now
                         break
             except (OSError, RuntimeError, ValueError) as exc:
                 session.status = ERROR
@@ -330,7 +381,7 @@ class Daemon:
             self._sudo_armed = False
             self._armed_command = ""
 
-            if session.engine_name == modes.CODEX and session is self.manager.current:
+            if session.engine_name in (modes.CODEX, modes.LOCAL) and session is self.manager.current:
                 # Codex hands out the thread id with the first answer. Saving it
                 # now is what lets a restart resume this conversation.
                 persist.save(session, self.manager)
@@ -339,6 +390,11 @@ class Daemon:
                 summary = session.prompt.splitlines()[0] if session.prompt else "changes"
                 if sha := git.commit_changes(dirty_before, summary):
                     session.answer += f"\n\n(committed {sha[:8]} - archpilot undo reverts it)"
+
+            if session.copy_answer:
+                session.copy_answer = False
+                if session.answer and session.status != ERROR:
+                    _copy(session.answer)
 
             await self.push_state()
             await self.broadcast({
@@ -499,6 +555,28 @@ class Daemon:
         meta = {"id": request_id, "command": command, "reason": msg.get("reason", "")}
         self._armed_command = command
 
+        if msg.get("auto") and any(s.mode == modes.BYPASS and s.status in (THINKING, AWAITING)
+                                   for s in self.manager.sessions.values()):
+            # Bypass: no question, but sudo may ask for the password now.
+            self._sudo_armed = policy.uses_elevation(command)
+            decision = "allow"
+        else:
+            decision = await self._wait_for_answer(meta)
+
+        with contextlib.suppress(ConnectionError, RuntimeError):
+            writer.write(ipc.encode({"decision": decision}))
+            await writer.drain()
+        await self.push_state()
+
+    async def _confirm(self, command: str, why: str) -> bool:
+        """The same question for an engine that asks us directly."""
+        answer = await self._wait_for_answer(
+            {"id": str(uuid.uuid4()), "command": command, "reason": why})
+        await self.push_state()
+        return answer == "allow"
+
+    async def _wait_for_answer(self, meta: dict) -> str:
+        request_id = meta["id"]
         future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self.pending[request_id] = future
         self.pending_meta[request_id] = meta
@@ -522,11 +600,7 @@ class Daemon:
             self.pending_meta.pop(request_id, None)
             if session := self.manager.current:
                 session.status = THINKING
-
-        with contextlib.suppress(ConnectionError, RuntimeError):
-            writer.write(ipc.encode({"decision": decision}))
-            await writer.drain()
-        await self.push_state()
+        return decision
 
     def _notify_approval(self, meta: dict) -> None:
         """Ask for approval in the notification itself.
@@ -764,6 +838,17 @@ class Daemon:
                     writer.write(ipc.encode({"ok": True}))
                     await writer.drain()
 
+                elif op == ipc.OP_LOOK:
+                    if shot := await loop_run(screen_ctx.capture):
+                        self.attachments.append(str(shot))
+                        await self.push_state()
+                    writer.write(ipc.encode({"ok": bool(shot)}))
+                    await writer.drain()
+
+                elif op == ipc.OP_TRANSLATE:
+                    writer.write(ipc.encode({"ok": await self.translate(msg)}))
+                    await writer.drain()
+
                 elif op == ipc.OP_RENAME:
                     titles.rename(str(msg.get("session_id") or ""),
                                   str(msg.get("title") or ""))
@@ -816,6 +901,31 @@ class Daemon:
             with contextlib.suppress(Exception):
                 writer.close()
 
+    async def translate(self, msg: dict) -> bool:
+        """A picture, a text, or what is selected - in a chat of its own.
+
+        The answer also lands on the clipboard: that is where the old
+        translate-shell shortcut put it.
+        """
+        to = str(msg.get("to") or "").strip()
+        into = (f"into {to}" if to else
+                "into English, or into Georgian when it already is English")
+        rules = "Give only the translation, laid out like the original, without a comment."
+        picture = str(msg.get("file") or "")
+        text = str(msg.get("text") or "").strip()
+        if picture:
+            prompt = f"Translate all text in this picture {into}. {rules}"
+        else:
+            text = text or await loop_run(_selected_text)
+            if not text:
+                self._notify_plain("ArchPilot", "Select some text first, then translate")
+                return False
+            prompt = f"Translate this {into}. {rules}\n\n{text}"
+        await self._on_prompt({"text": prompt, "new": True, "mode": modes.ASK, "copy": True,
+                               "attachments": [picture] if picture else []})
+        _ui_open()
+        return True
+
     def _new_session_cwd(self, msg: dict) -> Path | None:
         """Where a new session starts.
 
@@ -844,6 +954,8 @@ class Daemon:
         self.draft = ""          # it has been sent; nothing left to restore
 
         current = self.manager.current
+        if current is not None:
+            self._follow_recent(current)
         mode = msg.get("mode") or mode or (
             current.mode if current else self.cfg.default_mode
         )
@@ -861,10 +973,19 @@ class Daemon:
         if (session is None or session.mode != mode or session.model != model
                 or session.engine_name != engine):
             cwd = self._new_session_cwd(msg)
-            effort = (self.manager.current.effort if self.manager.current
-                      else self.cfg.default_effort)
-            session = self.manager.new(mode=mode, model=model, effort=effort, cwd=cwd,
-                                       engine_name=engine)
+            effort = self._fit_effort(engine, current.effort if current
+                                      else self.cfg.default_effort)
+            blank = current is not None and not current.turns and current.status == IDLE
+            session = Session.create(mode=mode, model=model, effort=effort, cwd=cwd,
+                                     engine_name=engine)
+            session.picked = engine == modes.LOCAL and model != local_engine.recent_model()
+            self._local_pick = ""
+            if blank:
+                # An untouched tab becomes this chat instead of staying behind.
+                self.manager.replace_current(session)
+            else:
+                self.manager.adopt(session)
+        session.copy_answer = bool(msg.get("copy"))
         self.manager.current = session
         # Persist the pointer so a daemon restart or reboot re-attaches to this
         # conversation instead of silently dropping into a blank one.
@@ -988,6 +1109,7 @@ class Daemon:
         # replay_text() then returns "" rather than a preamble announcing
         # nothing.
         fresh.pending_replay = replay_text(kept)
+        fresh.pending_turns = list(kept)
 
         self.draft = undone
         persist.save(fresh, self.manager)
@@ -1020,6 +1142,11 @@ class Daemon:
         """
         if not session_id:
             return
+        if session_id.startswith(local_ctx.WEBUI):
+            session_id = await loop_run(local_ctx.fetch, session_id.removeprefix(local_ctx.WEBUI))
+            if not session_id:
+                self._notify_plain("ArchPilot", "That chat could not be opened")
+                return
         # U29: `codex:<thread>` ids reopen as Codex sessions (resuming the
         # thread), not as Claude sessions with a bogus id.
         codex_thread = ""
@@ -1027,6 +1154,8 @@ class Daemon:
         if session_id.startswith("codex:"):
             codex_thread = session_id.split("codex:", 1)[-1]
             engine_name = modes.CODEX
+        if local_engine.talk_file(session_id).is_file():
+            engine_name = modes.LOCAL
         turns, recorded_cwd = history_ctx.conversation(session_id)
 
         if existing := self.manager.get(session_id):
@@ -1043,7 +1172,7 @@ class Daemon:
         session = Session.create(
             mode=self.cfg.default_mode,
             model=self._default_model(engine_name),
-            effort=self.cfg.default_effort,
+            effort=self._fit_effort(engine_name, self.cfg.default_effort),
             cwd=Path(cwd or recorded_cwd) if (cwd or recorded_cwd) else None,
             engine_name=engine_name)
         # Claim the transcript's own id, and resume rather than start fresh.
@@ -1077,7 +1206,7 @@ class Daemon:
         if action == "new":
             engine = self.cfg.default_engine
             self.manager.new(mode=self.cfg.default_mode, model=self._default_model(engine),
-                             effort=self.cfg.default_effort, engine_name=engine)
+                             effort=self._fit_effort(engine, self.cfg.default_effort), engine_name=engine)
         elif action == "next":
             self.manager.cycle_tab(1)
         elif action == "prev":
@@ -1110,6 +1239,8 @@ class Daemon:
             return self.cfg.codex_models
         if engine == modes.OPENCODE:
             return self.cfg.opencode_models
+        if engine == modes.LOCAL:
+            return tuple(local_engine.MODELS)
         return modes.MODEL_CYCLE
 
     @staticmethod
@@ -1117,6 +1248,8 @@ class Daemon:
         """Levels the chip cycles through. Claude stops at `max`."""
         if engine == modes.CLAUDE:
             return tuple(e for e in modes.EFFORT_CYCLE if e != "ultra")
+        if engine == modes.LOCAL:
+            return modes.LOCAL_EFFORTS
         return modes.EFFORT_CYCLE
 
     def _default_model(self, engine: str) -> str:
@@ -1129,6 +1262,8 @@ class Daemon:
             models = self.cfg.opencode_models
             chosen = (self.cfg.data.get("opencode") or {}).get("default_model")
             return chosen if chosen in models else models[0]
+        if engine == modes.LOCAL:
+            return self._local_pick or local_engine.recent_model()
         return self.cfg.default_model
 
     async def apply_setting(self, field: str, value: str | None, cycling: bool) -> str | None:
@@ -1147,7 +1282,7 @@ class Daemon:
         current = {
             "mode": session.mode if session else self.cfg.default_mode,
             "model": session.model if session else self._default_model(engine),
-            "effort": session.effort if session else self.cfg.default_effort,
+            "effort": session.effort if session else self._fit_effort(engine, self.cfg.default_effort),
         }
         if field not in current:
             return None
@@ -1170,7 +1305,9 @@ class Daemon:
             # become a name Claude does not know.
             # U45: persisted to disk now (config.save) — it used to evaporate
             # on restart.
-            if field == "model" and engine == modes.CODEX:
+            if field == "model" and engine == modes.LOCAL:
+                self._local_pick = value        # not saved: the recent one decides
+            elif field == "model" and engine == modes.CODEX:
                 self.cfg.data["codex"]["default_model"] = value
             elif field == "model" and engine == modes.OPENCODE:
                 if "opencode" not in self.cfg.data:
@@ -1183,6 +1320,8 @@ class Daemon:
             return value
 
         setattr(session, field, value)
+        if field == "model" and engine == modes.LOCAL:
+            session.picked = value != local_engine.recent_model()
         if session.engine is not None:
             await session.engine.stop()
             session.engine = None
@@ -1205,8 +1344,8 @@ class Daemon:
         session = self.manager.current
         current = session.engine_name if session else self.cfg.default_engine
         if cycling:
-            value = modes.cycle(modes.ENGINE_CYCLE, current)
-        if value not in modes.ENGINE_CYCLE:
+            value = modes.cycle(self._engines(), current)
+        if value not in self._engines():
             return None
         if value == current:
             return value
@@ -1225,8 +1364,8 @@ class Daemon:
             session.engine = None
         session.engine_name = value
         session.model = self._default_model(value)
-        if session.effort not in self._efforts_for(value):
-            session.effort = self._efforts_for(value)[-1]
+        session.effort = self._fit_effort(value, session.effort)
+        session.picked = False
         # The meters describe the engine that was just left.
         session.context_used = session.context_total = 0
         session.limits, session.limit_used, session.limit_status = {}, {}, ""
@@ -1239,6 +1378,9 @@ class Daemon:
             if session.codex_thread and not codex_engine.thread_exists(session.codex_thread):
                 session.codex_thread = ""
             fresh = not session.codex_thread
+        elif value == modes.LOCAL:
+            fresh = not local_engine.talk_file(session.id).is_file()
+            session.pending_turns = session.unseen_by(value, fresh=fresh)
         else:
             # opencode sessions live server-side; an id we hold is resumed,
             # otherwise the next turn starts fresh (preamble re-sent).
@@ -1284,7 +1426,7 @@ class Daemon:
         # Switch the EXISTING session into action mode rather than starting a
         # new one. Creating a session here wiped the visible conversation every
         # time a proposed command was run.
-        if session.mode != "action":
+        if session.mode == modes.ASK:
             await self.apply_setting("mode", "action", False)
         session.mark_action_done(action.command)
         await self.push_state()
@@ -1349,6 +1491,30 @@ class Daemon:
                     sock.unlink()
             except OSError:
                 pass
+
+
+async def loop_run(work, *args):
+    """Blocking work off the event loop."""
+    return await asyncio.get_running_loop().run_in_executor(None, work, *args)
+
+
+def _copy(text: str) -> None:
+    with contextlib.suppress(OSError):
+        proc = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE, env={**os.environ, **compositor.env()},
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        proc.stdin.write(text.encode())
+        proc.stdin.close()
+
+
+def _selected_text() -> str:
+    """What is selected with the mouse, else what was copied."""
+    for which in (["--primary"], []):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            out = subprocess.run(["wl-paste", "--no-newline", "--type", "text", *which], capture_output=True,
+                                 text=True, errors="replace", timeout=3, env={**os.environ, **compositor.env()})
+            if out.returncode == 0 and out.stdout.strip():
+                return out.stdout.strip()[:12000]
+    return ""
 
 
 UI_CLASS = "dev.archpilot.ui"

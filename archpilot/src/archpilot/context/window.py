@@ -38,6 +38,11 @@ def _hyprctl(*args: str) -> dict | list | None:
 
 def active() -> ActiveWindow | None:
     data = _hyprctl("activewindow")
+    if isinstance(data, dict) and data.get("class") == "dev.archpilot.ui":
+        # Typing here makes this the focused window; the user means the one before.
+        from . import screen
+
+        data = screen.behind()
     if not isinstance(data, dict) or not data.get("class"):
         return None
     workspace = (data.get("workspace") or {}).get("name") or ""

@@ -26,7 +26,7 @@ as `YYYY-MM-DD_HH-MM-SS.png`.
 | `SUPER+Print` | **flameshot**, plain — its own selector and toolbar, nothing of ours in front |
 | `SUPER+SHIFT+Print` | select a region, then open it in flameshot to annotate |
 | `SUPER+O` | select a region, put **its text** on the clipboard (OCR) |
-| `SUPER+SHIFT+O` | select a region, OCR it, then **translate** it |
+| `SUPER+SHIFT+O` | select a region, ArchPilot **translates** it; the translation is also on the clipboard |
 | `SUPER+SHIFT+N` | select a region and **ask ArchPilot** about it |
 | `SUPER+CTRL+V` | **browse past captures** — pick one, then pick an action |
 
@@ -408,11 +408,27 @@ only — it does not encrypt wacli's message store, which stays readable on disk
 `SUPER+~` toggles the assistant window; `archpilot/README.md` documents all of
 it. What is new is which engine answers.
 
-### Claude, Codex or opencode
+**Ask** changes nothing, **Bypass** runs commands without asking (only deleting
+asks), **Act** asks before anything that cannot be undone. `shift+tab` steps
+through them. On Codex and opencode Bypass has no question before deleting.
 
-Under the line you type in, the first word after Ask and Act names the engine:
-Claude, Codex or OpenCode. Click it, press
-`ctrl+alt+tab`, or type `:engine codex` / `:engine opencode` / `:engine claude`.
+It can look at your screen. Talk about "my screen", "this window" or how
+something looks and it takes the picture itself, without its own window in it;
+`:screen` attaches one by hand.
+
+`:translate` (or "translate this") translates the selected text, `:translate German`
+picks the language. The answer is on the clipboard too.
+
+### This laptop, Claude, Codex or opencode
+
+Under the line you type in, the name after the modes opens a menu: who answers,
+the model, and how long it thinks. `ctrl+alt+tab` or `:engine local|claude|codex|opencode`
+does the same.
+
+**This laptop** is the local AI (`~/ai`). It uses the Qwen that was used last in
+the terminal or in Open WebUI, so asking here never swaps the model. The chats are
+shared: they show up in Open WebUI and in `ai --list`, and `ctrl+h` here finds
+theirs while Open WebUI runs. `:chats` shows only those and starts it.
 
 The chat stays where it is. The engine you switch to is handed a short replay
 of the turns it missed, and the model resets to that engine's default, so

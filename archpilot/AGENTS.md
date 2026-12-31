@@ -131,6 +131,20 @@ Engine interface (third engine): `start/send/events/cancel/stop/running/
 stderr_tail`; events delta/message/tool/result/rate_limit/error/system.
 `result.raw.usage` + `modelUsage[*].contextWindow` feed the meter.
 
+Local (`engine/local.py`): one `~/ai/bin/ai-turn` per turn, JSON lines both
+ways; its questions (`confirm`) go through `Daemon._confirm` to the same
+approval panel. The talk lives in `~/.local/state/ai/talks/<session id>.json` and
+in Open WebUI. The model follows `~/ai/choice.json` (used last anywhere) unless
+`Session.picked`. Never offered when `~/ai/bin/ai-turn` is missing.
+
+Bypass mode: the hook allows every ASK verdict except `policy.deletes`; DENY stays
+DENY. With sudo it sends `auto`, believed only while a bypass turn runs, so the
+password broker is armed. Codex: `danger-full-access`.
+
+Screen: `context/screen.py`. `archpilot look [screen|window]` prints a picture's
+path (the one command allowed in ask mode by exact match); the daemon attaches one
+itself when the prompt plainly talks about the screen, or for `:screen`.
+
 ## Safety model (do not break)
 
 Three layers in `hooks/pretooluse.py` → `policy.classify` (`policy.py`):
@@ -307,8 +321,8 @@ action=workspace-write; never `--dangerously-bypass-approvals-and-sandbox`).
 | `ui.on_submit` | `toggle` | toggle/expand/dismiss; error always reopens |
 | `ui.notify_on_complete` | `true` | action/error + approval notifications |
 | `model.default` | `haiku` | Claude model for new chats |
-| `mode.default` | `ask` | ask/action |
-| `engine.default` | `claude` | claude/codex; persisted on switch (U45) |
+| `mode.default` | `ask` | ask/bypass/action |
+| `engine.default` | `claude` | claude/codex/opencode/local; persisted on switch (U45) |
 | `codex.models` | `[]` | empty = Codex catalogue |
 | `codex.binary` | `codex` | |
 | `codex.default_model` | (unset) | persisted on `:model` with no session (U45) |

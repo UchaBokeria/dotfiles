@@ -88,14 +88,10 @@ window.archpilot {{
 }}
 
 /* ---- composer --------------------------------------------------------
-   One raised pane holds what you type and how it is answered. Everything in
-   its second row is quiet text until the pointer is on it. */
-.composer {{
-  background: linear-gradient(180deg, {chip_hi}, {chip_lo});
-  border-radius: {r_lg};
-  box-shadow: inset 0 0 0 1px {edge}, inset 0 1px 0 {rim_top}, {lift};
-  padding: 14px 12px 10px 16px;
-}}
+   No surface of its own: the window is the field. A box in it would be a box
+   in a box. Under a chat one thin line says where the talk ends. */
+.composer {{ padding: 4px 4px 0 6px; }}
+.composer.under-chat {{ border-top: 1px solid {edge}; padding-top: 12px; }}
 .send {{
   background: linear-gradient(180deg, {accent}, {accent_deep});
   color: {on_accent};
@@ -132,6 +128,8 @@ window.archpilot {{
 }}
 .mode:hover {{ color: {fg}; }}
 .mode.on {{ background: {accent}; color: {on_accent}; }}
+/* The one that asks nobody looks different while it is on. */
+.mode.mode-bypass.on {{ background: {warn}; color: {bg}; }}
 
 .chip {{
   background: transparent;
@@ -146,7 +144,32 @@ window.archpilot {{
   transition: background-color 150ms ease, color 150ms ease;
 }}
 .chip:hover {{ background: {chip_hi}; color: {fg}; }}
-.chip.chip-engine {{ color: {fg}; font-weight: 600; }}
+
+/* What the chip opens. */
+popover.answers > contents {{
+  background: {menu};
+  color: {fg};
+  border: none;
+  border-radius: {r_lg};
+  box-shadow: inset 0 0 0 1px {rim}, inset 0 1px 0 {rim_top}, {lift};
+  padding: 10px 12px 12px 12px;
+  font-family: {font_ui};
+}}
+.answers-title {{ font-size: 10px; font-weight: 700; color: {faint}; padding: 4px 4px 0 4px; }}
+.choice {{
+  background: transparent;
+  color: {muted};
+  border: none;
+  box-shadow: none;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 500;
+  min-height: 0;
+  transition: background-color 150ms ease, color 150ms ease;
+}}
+.choice:hover {{ background: {chip_hi}; color: {fg}; }}
+.choice.on {{ background: {accent}; color: {on_accent}; font-weight: 600; }}
 
 .vim {{
   border-radius: {r_sm};
@@ -684,6 +707,7 @@ def _from_shared(t) -> dict:
         # behind it is visible through the panel.
         "win_hi": t.glass_hi.alpha(44).css, "win": t.bg.alpha(38).css,
         "win_lo": t.glass_lo.alpha(46).css,
+        "menu": t.bg.alpha(94).css,
         "rim": t.rim.css, "rim_top": t.rim_top.css, "rim_bottom": t.rim_bottom.css,
         "edge": t.edge.css,
         "muted": t.muted.css, "faint": t.faint.css,
@@ -743,6 +767,7 @@ def _local_tokens(bg, fg, accent, warn, bad, deep, link) -> dict:
         win_hi=_alpha(rofi_theme._mix(bg, fg, 0.13), 44),
         win=_alpha(bg, 38),
         win_lo=_alpha(rofi_theme._mix(bg, "#000000", 0.30), 46),
+        menu=_alpha(bg, 94),        # small text over whatever is behind: nearly solid
         #: The window's own rim. Must equal `rounding` in archpilot.conf.
         r_window="22px",
         rim=_alpha("#FFFFFF", 16),
