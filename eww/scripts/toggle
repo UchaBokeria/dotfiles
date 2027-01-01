@@ -3,6 +3,8 @@
 #
 #   toggle NAME [PAGE]     a panel starts at its first page, or at PAGE
 #
+# It opens on the screen that was clicked. Open on another screen, it moves over.
+#
 # What used to leave a panel stuck on the screen, and what stops it now:
 #  - eww answers slowly while it starts a panel's scripts, and no answer was read
 #    as "not open". The question is asked again until eww answers.
@@ -65,6 +67,7 @@ close_all() { "$here/../../scripts/blackwall-panels" close eww 9>&-; }
 # Asked at the same time, because every answer costs a twentieth of a second and
 # a person is waiting for the panel.
 drawn="$(mktemp -p "$run")"
+read -r screen high < <(timeout 2 hyprctl monitors -j 2>/dev/null 9>&- | jq -r '(first(.[]|select(.focused)) // .[0]) | "\(.name) \((if .transform % 2 == 1 then .width else .height end) / .scale | floor)"' 2>/dev/null)
 on_screen && echo 1 >"$drawn" &
 E ping >/dev/null 2>&1; alive=$?
 wait $!
@@ -85,9 +88,12 @@ if ((alive != 0)) || [[ -n "$shown" ]]; then
     fi
 fi
 
-if is_open "$now" && [[ -n "$page" ]]; then
+elsewhere=""
+[[ -n "${screen:-}" && "$(cat "$run/eww-screen" 2>/dev/null)" != "$screen" ]] && elsewhere=1
+
+if is_open "$now" && [[ -n "$page" && -z "$elsewhere" ]]; then
     go_to
-elif is_open "$now"; then
+elif is_open "$now" && [[ -z "$elsewhere" ]]; then
     for _ in 1 2 3; do
         close_all
         now="$(windows)" && ! is_open "$now" && break
@@ -103,18 +109,18 @@ else
         ((${#fresh[@]})) && E update "${fresh[@]}" >/dev/null 2>&1 && printf '%(%F)T' >"$run/calendar-day"
     fi
     asked=""; ((alive == 0)) && asked=1
-    if ! "$here/open" "$name" $asked 9>&-; then
+    if ! "$here/open" "$name" "$asked" "${screen:-}" 9>&-; then
         restart
-        "$here/open" "$name" 9>&-
+        "$here/open" "$name" "" "${screen:-}" 9>&-
     fi
+    printf '%s' "${screen:-}" >"$run/eww-screen"
     # After the window, never before or beside it: that made it come 50 ms later.
     # It shows what was known last until the answers are there; blackwall-notifyd
     # keeps that true by pushing every change.
     E update "is_${name}_open=true" >/dev/null 2>&1
     # The calendar holds pushed state; without this it shows the month of last time.
     [[ "$name" == calendar ]] && ~/.config/.dotfiles/blackwall/scripts/blackwall-cal-ui refresh 9>&-
-    high="$(timeout 2 hyprctl monitors -j 2>/dev/null 9>&- | jq -r '[.[]|select(.id==0)][0] // .[0] | (if .transform % 2 == 1 then .width else .height end) / .scale | floor' 2>/dev/null)"
-    [[ -n "$high" ]] && E update "screen_height=$high" >/dev/null 2>&1
+    [[ -n "${high:-}" ]] && E update "screen_height=$high" >/dev/null 2>&1
     "$here/../../scripts/blackwall-panels" close notifications 9>&- &
 fi
 exit 0

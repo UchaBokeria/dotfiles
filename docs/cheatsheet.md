@@ -470,6 +470,10 @@ theme/run-tests               # the token system, the scripts, the tmux guard
 **Windows that something opens**: a browser started from a terminal or another program, or a page
 that opens a window, floats in the middle; a sign-in is small and stays on top. What you start
 yourself (launcher, keys) and editors take their place in the row. SUPER+V puts any window there.
+Files, pictures, video and music (Thunar, gThumb, Cine, mpv, G4Music) always float in the middle, whoever opens them.
+
+**Several screens**: panels, launcher, menus, the volume display and new windows come on the screen with the pointer. A click on
+another screen's bar moves an open panel there.
 
 **Own colours**: Settings, Look, Colours. "From the wallpaper" is on by default. Choosing any
 colour (accent, background, text, the six of the terminal) switches it off, and that colour

@@ -19,6 +19,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 
 from .kit import answers, glyph, pick  # noqa: E402
+from .screen import active  # noqa: E402
 
 KINDS = ("spot", "sure", "form", "card")
 
@@ -50,6 +51,8 @@ class Spot(Gtk.Window):
         super().__init__(application=app, css_classes=["menu"], decorated=False)
         self.asked, self.reply, self.answered = asked, reply, False
         Layer.init_for_window(self)
+        self.screen = active()
+        Layer.set_monitor(self, self.screen)
         # A card holds a password: its own name keeps it out of a shared screen (rules.lua).
         Layer.set_namespace(self, "bw_secret" if asked.get("layout") == "card" else "bw_launcher")
         Layer.set_layer(self, Layer.Layer.OVERLAY)
@@ -77,8 +80,8 @@ class Spot(Gtk.Window):
 
     def place(self) -> None:
         """Beside the pointer, and always whole on the screen."""
-        screen = Gdk.Display.get_default().get_monitors().get_item(0).get_geometry()
-        x, y = (int(v) for v in self.asked.get("at") or (screen.width // 2, screen.height // 2))
+        screen = self.screen.get_geometry()
+        x, y = (int(v) for v in self.asked.get("at") or (screen.width // 2, screen.height // 2))      # counted from this screen's corner
         _, wide, _, _ = self.box.measure(Gtk.Orientation.HORIZONTAL, -1)
         _, high, _, _ = self.box.measure(Gtk.Orientation.VERTICAL, wide)
         self.box.set_halign(Gtk.Align.START)

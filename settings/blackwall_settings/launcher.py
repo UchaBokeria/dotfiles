@@ -37,6 +37,7 @@ from gi.repository import Gtk4LayerShell as Layer  # noqa: E402
 from blackwall_theme.live import follow  # noqa: E402
 
 from .kit import EASE, glide, glyph, menu_css, on_click, pick  # noqa: E402
+from .screen import active  # noqa: E402
 from .shelf import Shelf, SORTS, hue_of, kind_of  # noqa: E402
 from . import spot  # noqa: E402
 from .spot import Spot  # noqa: E402
@@ -505,6 +506,8 @@ class Menu(Gtk.Window):
         self.shelf = Shelf("wall") if self.layout == "wall" else None if self.dmenu or self.layout == "power" else Shelf("apps")
 
         Layer.init_for_window(self)
+        screen = active()
+        Layer.set_monitor(self, screen)
         unseen = asked.get("unseen", False)
         Layer.set_namespace(self, "bw_warm" if unseen else "bw_launcher")
         Layer.set_layer(self, Layer.Layer.OVERLAY)
@@ -516,7 +519,7 @@ class Menu(Gtk.Window):
         for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
             Layer.set_anchor(self, edge, True)
 
-        place = Gdk.Display.get_default().get_monitors().get_item(0).get_geometry()
+        place = screen.get_geometry()
         self.find = Gtk.Text(css_classes=["find"], hexpand=True,
                              placeholder_text=asked.get("placeholder") or ("Search" if not self.dmenu or asked.get("text") else ""))
         self.find.set_text(asked.get("filter", ""))

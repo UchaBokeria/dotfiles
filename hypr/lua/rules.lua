@@ -235,6 +235,19 @@ hl.window_rule({
     float = true, center = true, size = "900 640",
 })
 
+-- Files, pictures, video and music: looked at for a moment, whoever opened them,
+-- so they float in the middle, smaller than the screen. Thunar's own small
+-- windows (rename, properties, copying) keep the size they ask for.
+for _, one in ipairs({
+    { class = "[Tt]hunar", title = "^.* - Thunar$", size = "1100 720" },
+    { class = "[Tt]hunar", title = "negative:^.* - Thunar$" },
+    { class = "org\\.gnome\\.gthumb|gthumb|imv|swayimg", size = "monitor_w*0.7 monitor_h*0.78" },
+    { class = "io\\.github\\.diegopvlk\\.Cine|cine|mpv|vlc", size = "monitor_w*0.7 monitor_h*0.72" },
+    { class = "com\\.github\\.neithern\\.g4music|g4music", size = "960 680" },
+}) do
+    hl.window_rule({ match = { class = "^(" .. one.class .. ")$", title = one.title }, float = true, center = true, size = one.size })
+end
+
 -- A small tool, not a column in the row.
 hl.window_rule({
     match = { class = "^(org\\.localsend\\.localsend_app|localsend)$" },

@@ -6,6 +6,8 @@
 # whatever the old one had on the screen stays there for good (2026-12-27).
 # So: ask first, open only when it answers, and look afterwards.
 #
+# It opens on the screen that is being used: a click on a bar is on that bar's screen.
+#
 #   open NAME      0: open   1: eww does not answer   2: there were two, start again
 name="${1:?window name}"
 answer="${2:-}"          # `open NAME asked`: the caller has just had an answer
@@ -14,5 +16,23 @@ answer="${2:-}"          # `open NAME asked`: the caller has just had an answer
     sleep 0.1
 done
 [[ -n "$answer" ]] || exit 1
-timeout -k 1 3 eww open "$name" >/dev/null 2>&1
+# eww knows screens by number only. Hyprland counts them in the same order, and with more than one it is looked at.
+mapfile -t screens < <(timeout 2 hyprctl monitors -j 2>/dev/null | jq -r 'map(select(.focused)) + map(select(.focused|not)) | .[0].name, (.[].name)' 2>/dev/null)
+if ((${#screens[@]} <= 2)); then
+    timeout -k 1 3 eww open "$name" >/dev/null 2>&1
+else
+    want="${3:-${screens[0]}}"
+    mapfile -t order < <(timeout 2 hyprctl monitors -j | jq -r --arg want "$want" 'to_entries | (map(select(.value.name == $want)) + map(select(.value.name != $want)))[].key')
+    for number in "${order[@]}"; do
+        timeout -k 1 3 eww open --screen "$number" "$name" >/dev/null 2>&1
+        for _ in 1 2 3 4 5 6; do
+            on="$(timeout 2 hyprctl layers -j | jq -r --arg kind "$([[ "$name" == osd ]] && echo '^bw_osd$' || echo '^eww')" 'to_entries[] | select(any(.value.levels[][]; .namespace | test($kind))) | .key')"
+            [[ -n "$on" ]] && break
+            sleep 0.05
+        done
+        [[ -z "$on" || "$on" == *"$want"* ]] && break
+        timeout 2 eww close "$name" >/dev/null 2>&1
+        sleep 0.1
+    done
+fi
 "$(dirname "$(readlink -f "$0")")/count" || exit 2
