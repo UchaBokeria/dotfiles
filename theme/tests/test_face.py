@@ -24,8 +24,8 @@ LOCK = "# hyprlock\n\nauth        include     login\n"
 POLKIT = "#%PAM-1.0\n\nauth       include      system-auth\naccount    include      system-auth\n"
 
 
-def run(tmp, *args):
-    env = dict(os.environ, BLACKWALL_PAM_DIR=str(tmp / "etc"), BLACKWALL_PAM_VENDOR=str(tmp / "lib"),
+def run(tmp, *args, camera="/dev/v4l/by-path/x"):
+    env = dict(os.environ, BLACKWALL_FACE_CAMERA=camera, BLACKWALL_PAM_DIR=str(tmp / "etc"), BLACKWALL_PAM_VENDOR=str(tmp / "lib"),
                BLACKWALL_FACE_ROOT="", BLACKWALL_HOWDY_CONFIG=str(tmp / "config.ini"), USER="me",
                BLACKWALL_HOWDY_MODELS=str(tmp / "models"), BLACKWALL_FACE_OWNER=str(os.getuid()),
                BLACKWALL_FACE_CONFIRM=str(tmp / "face-confirm"))
@@ -62,6 +62,18 @@ def test_on_puts_the_face_first_and_keeps_the_password(tmp_path):
     assert run(tmp_path, "status").stdout == "on\n"
     # In a dark room the lit face sits in a black picture; howdy's own 60 dropped every one.
     assert "dark_threshold = 92\n" in (tmp_path / "config.ini").read_text()
+
+
+def test_an_ordinary_camera_is_refused(tmp_path):
+    files(tmp_path)
+    said = run(tmp_path, "on", camera="/dev/v4l/by-path/the-infrared-one")
+    assert said.returncode and "infrared" in said.stderr
+    assert "howdy" not in (tmp_path / "etc/hyprlock").read_text()
+
+
+def test_setup_chooses_the_infrared_camera_before_it_learns_a_face():
+    setup = SCRIPT.read_text().split("    setup)")[1].split(";;")[0]
+    assert setup.index("configure") < setup.index(" add") < setup.index("switch_on")
 
 
 def answer(folder, service, password):

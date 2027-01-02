@@ -45,6 +45,7 @@ die() { echo "blackwall-face: $*" >&2; exit 1; }
 
 infrared() {
     # The infrared camera is the one that offers grey pictures only.
+    if [[ -v BLACKWALL_FACE_CAMERA ]]; then echo "$BLACKWALL_FACE_CAMERA"; return; fi
     local dev
     for dev in /dev/v4l/by-path/*-video-index0; do
         [[ -e "$dev" ]] || continue
@@ -81,7 +82,7 @@ c.read_string(sys.stdin.read())
 get = lambda s, k: c.get(s, k, fallback="").strip()
 rules = [r.split() for r in get("rubberstamps", "stamp_rules").splitlines() if r.strip()]
 wrong = [name for name, good in (
-    ("the infrared camera", get("video", "device_path").startswith("/dev/v4l/")),
+    ("the infrared camera", get("video", "device_path").startswith("/dev/v4l/") and sys.argv[1] in ("", get("video", "device_path"))),
     ("not over ssh", get("core", "abort_if_ssh") == "true"),
     ("not with the lid closed", get("core", "abort_if_lid_closed") == "true"),
     ("the nod", get("rubberstamps", "enabled") == "true" and any(r[0] == "nod" and "failsafe" in r for r in rules)),
@@ -122,6 +123,7 @@ case "${1:-status}" in
     setup)
         command -v howdy >/dev/null || die "howdy is not installed"
         $ROOT install -D -o root -g root -m 755 "$HERE/root/blackwall-face-confirm" "$CONFIRM"
+        configure
         echo "Look at the camera, as you usually sit."
         $ROOT howdy -U "$USER" add
         switch_on
