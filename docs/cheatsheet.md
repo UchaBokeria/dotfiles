@@ -1345,9 +1345,14 @@ blackwall-settings keys       # look display windows input keys power net sound 
 **Evening colours**: Settings, Look, "By the clock". Switching by hand holds until the
 next of the two times.
 
-**Move a window by a double click**: click twice and hold the second click; on a touchpad
-tap, tap and keep the finger down. Settings, Windows: anywhere on the window, only at
-its upper edge, or off, and the time between the clicks. Plain double clicks and
+**Windows that stop answering**: `SUPER+CTRL+ALT+U` wakes them and writes down the state for later
+(`~/.local/state/blackwall/freeze`). It closes nothing.
+
+**Lock screen**: always English, whatever language was on. The field turns orange when Caps Lock is on.
+
+**Move a window**: hold `SUPER` and drag, with one click or a double click. Without a key a
+double click does not move it; Settings, Windows turns that on: anywhere on the window, or only
+at its upper edge, and the time between the clicks. Plain double clicks and
 selecting text work as before.
 
 **Magnifier**: `SUPER+=` and `SUPER+-`, off with `SUPER+SHIFT+-`. `SUPER+SHIFT+P` keeps a

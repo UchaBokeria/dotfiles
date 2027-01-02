@@ -302,7 +302,7 @@ def set_option(name: str, value) -> tuple[bool, str]:
     return True, ""
 
 
-DRAG = {"where": "anywhere", "ms": 280}
+DRAG = {"where": "off", "ms": 280}
 
 
 def drag_lua(kept: dict) -> str:

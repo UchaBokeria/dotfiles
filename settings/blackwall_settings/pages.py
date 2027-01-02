@@ -590,7 +590,7 @@ def build(laptop: bool) -> list[Page]:
             ("Focus", [
                 Row("choice", "Window in use follows the mouse", opt="input:follow_mouse",
                     options=[(0, "Click"), (1, "Hover"), (2, "Loose")]),
-                Row("choice", "Move a window by a double click", "Click twice and hold the second click; on a touchpad tap, tap and stay",
+                Row("choice", "Move a window by a double click", "Without a key. SUPER and the mouse always move a window",
                     get=lambda f: (store.DRAG | f["kept"].get("drag", {}))["where"], set=lambda v: store.set_drag("where", v),
                     options=[("anywhere", "Anywhere"), ("top", "Upper edge"), ("off", "Off")], words="drag"),
                 Row("slider", "Time between the two clicks", get=lambda f: (store.DRAG | f["kept"].get("drag", {}))["ms"],

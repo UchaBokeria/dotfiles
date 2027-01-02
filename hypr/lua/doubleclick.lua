@@ -7,7 +7,8 @@
 --
 -- BLACKWALL_DRAG is written by the Settings app: where = "off", "top" (only the
 -- upper edge of a window) or "anywhere"; ms = the time between the two clicks.
-BLACKWALL_DRAG = BLACKWALL_DRAG or { where = "anywhere", ms = 280 }
+-- Off unless chosen there: SUPER and the mouse move a window too, with one click or two.
+BLACKWALL_DRAG = BLACKWALL_DRAG or { where = "off", ms = 280 }
 
 local EDGE = 46
 local held, round = false, 0

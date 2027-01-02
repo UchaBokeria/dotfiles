@@ -38,7 +38,9 @@ hl.bind(SUPER .. " + F", run(rofi .. " list -show ssh -filebrowser-directory ~")
 hl.bind(SUPER .. " + SHIFT + F", run(fileManager))
 hl.bind(SUPER .. " + U", run(bw .. "/scripts/rofi-paper"))
 hl.bind(SUPER .. " + SHIFT + Q", run(home .. "/.config/wlogout/launch"))
-hl.bind(SUPER .. " + CTRL + Q", run("hyprlock"))
+hl.bind(SUPER .. " + CTRL + Q", run("~/.config/.dotfiles/blackwall/scripts/blackwall-lock"))
+-- Windows that stopped answering. In every mode, or it would not help when a mode is what hangs.
+hl.bind(SUPER .. " + CTRL + ALT + U", run("~/.config/.dotfiles/blackwall/scripts/blackwall-unfreeze"), { submap_universal = true })
 hl.bind(SUPER .. " + CTRL + SPACE",
     run(bw .. "/scripts/blackwall-settings"))
 hl.bind(SUPER .. " + I", run(bw .. "/scripts/blackwall-settings keys"))

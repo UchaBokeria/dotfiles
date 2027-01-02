@@ -258,7 +258,7 @@ def can(what: str) -> bool:
 
 
 def power() -> list[Item]:
-    choices = [("Lock", "lock", "pidof hyprlock || hyprlock", "l"), ("Sleep", "sleep", "systemctl suspend", "s"),
+    choices = [("Lock", "lock", f"{SCRIPTS}/blackwall-lock", "l"), ("Sleep", "sleep", "systemctl suspend", "s"),
                ("Hibernate", "hibernate", "systemctl hibernate", "h"), ("Log out", "logout", "hyprctl dispatch 'hl.dsp.exit()'", "e"),
                ("Restart", "restart", "systemctl reboot", "r"), ("Shut down", "off", "systemctl poweroff", "p")]
     return [Item(name, icon=str(PICTURES / f"blackwall-{icon}.svg"), act=lambda c=command: launch(c), key=key)

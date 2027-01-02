@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The lock screen, always with the English keyboard.
+#
+# The password field shows dots only. With the Georgian layout still on, a correct
+# password is refused, and after three refusals the account is closed for ten
+# minutes (2027-01-02). While it is locked there is no second layout to switch to.
+pidof -q hyprlock && exit 0
+unset SSH_CONNECTION SSH_CLIENT SSH_TTY
+layouts="$(timeout 2 hyprctl getoption input:kb_layout -j 2>/dev/null | jq -r '.str // empty' 2>/dev/null)"
+english() { timeout 2 hyprctl eval "hl.config({ input = { kb_layout = \"$1\" } })" >/dev/null 2>&1; }
+back() { [[ -n "$layouts" ]] && english "$layouts"; }
+trap back EXIT
+trap 'exit 143' TERM INT HUP
+[[ -n "$layouts" ]] && english us
+hyprlock "$@"
