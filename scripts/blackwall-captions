@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-os.environ.setdefault("GSK_RENDERER", "cairo")      # Vulkan would wake a sleeping NVIDIA card
+os.environ.setdefault("GSK_RENDERER", "gl")         # Vulkan would wake a sleeping NVIDIA card, cairo leaves bits of old letters
 RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
 PID = RUN / "captions.pid"
 STATE = Path(os.environ.get("BW_SETTINGS_DIR") or Path.home() / ".local/state/blackwall") / "captions.json"
@@ -136,8 +136,11 @@ def main() -> int:
 
     def draw() -> None:
         first, sure, unsure = text.shown()
-        above.set_visible(bool(first))
-        above.set_text(first)
+        above.set_visible(True)                     # one height all the time: a strip that jumps is hard to read
+        above.set_text(first or "\u00a0")
+        # GTK redraws too little where letters reach above their line (Georgian), and the tops of the last
+        # word stayed. Another opacity, too small to see, makes it draw the whole strip.
+        strip.set_opacity(0.98 if strip.get_opacity() == 1 else 1)
         below.set_markup(GLib.markup_escape_text(sure) + (f'<span alpha="72%">{GLib.markup_escape_text(unsure)}</span>' if unsure else ""))
 
     def hint(words: str) -> None:

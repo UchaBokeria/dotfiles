@@ -73,6 +73,8 @@ class LocalEngine:
         self.typed = ""
         #: Earlier turns another engine answered; told once.
         self.seed: list = []
+        #: For one turn: a media model and its files, instead of an answer.
+        self.make: tuple[str, list] | None = None
 
     @property
     def stderr_tail(self) -> str:
@@ -100,8 +102,9 @@ class LocalEngine:
         self._drain = asyncio.create_task(self._read_stderr(proc))
         seed = [{"prompt": t["prompt"], "answer": t["answer"]} for t in self.seed]
         self._say({**self._asked, "text": text, "typed": self.typed or text,
-                   "seed": seed, "images": _PICTURE.findall(text)})
-        self.seed = []
+                   "seed": seed, "images": _PICTURE.findall(text),
+                   **({"make": self.make[0], "files": self.make[1]} if self.make else {})})
+        self.seed, self.make = [], None
 
     def _say(self, what: dict) -> None:
         if self._proc is not None and self._proc.stdin is not None:

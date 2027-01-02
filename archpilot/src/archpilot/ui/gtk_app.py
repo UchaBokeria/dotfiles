@@ -16,12 +16,14 @@ from __future__ import annotations
 import atexit
 import contextlib
 import html
+import json
 import os
 import signal
 import shutil
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import gi
 
@@ -32,6 +34,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
 from .. import ipc  # noqa: E402
 from .. import commands  # noqa: E402
+from .. import media  # noqa: E402
 from dataclasses import replace  # noqa: E402
 from .. import titles  # noqa: E402
 from ..markup import linkify  # noqa: E402
@@ -51,6 +54,9 @@ ICON_COPY, ICON_PLAY, ICON_KEY = "\uf0c5", "\uf04b", "\uf084"
 # A gauge reads as "how full is it" far better than a memory chip did.
 ICON_SEND, ICON_KEYS = "\U000F005D", "\U000F030C"
 ICON_CTX, ICON_CLOCK = "\U000F0F86", "\U000F0150"
+ICON_PICTURE, ICON_SONG = "\U000F02E9", "\U000F0387"
+ICON_VOICE, ICON_VIDEO = "\U000F057E", "\U000F0567"
+ICON_WEB, ICON_POWER = "\U000F059F", "\U000F0425"
 ICON_CAL, ICON_DONE = "\U000F0E17", "\uf00c"
 #: A plain multiplication sign, not the nerd-font \uf00d. That glyph has
 #: its own bearings and sat low and right of a round hover background,
@@ -347,8 +353,139 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             button.set_valign(Gtk.Align.END)
             line.append(button)
         composer.append(line)
+        self.laptop = self._build_laptop()
+        composer.append(self.laptop["root"])
         composer.append(self._build_controls())
         root.append(composer)
+
+    # -- the laptop's own models -------------------------------------------
+    def _build_laptop(self) -> dict:
+        """Shown while this laptop answers: what is loaded, and what it can make."""
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, visible=False)
+        row.add_css_class("laptop")
+        dot = Gtk.Label(label="\u25cf")
+        dot.add_css_class("laptop-dot")
+        words = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        words.add_css_class("laptop-words")
+        switch = self._button(ICON_POWER, "icon-btn", lambda _b: self._laptop_do("unload" if self._laptop_now else "load"))
+        for part in (dot, words, switch, Gtk.Box(hexpand=True)):
+            row.append(part)
+        for icon, command, tip in ((ICON_PICTURE, "picture", "Make a picture, or change an attached one"), (ICON_SONG, "song", "Make music"),
+                                   (ICON_VOICE, "say", "Read a text aloud, Georgian or English"), (ICON_VIDEO, "video", "Make a short video")):
+            row.append(self._button(icon, "icon-btn", lambda _b, c=command: self._begin_command(c), f"{tip}  (:{command})"))
+        row.append(self._button(ICON_WEB, "icon-btn", lambda _b: self._laptop_do("webui"), "Open WebUI, with the same chats  (:webui)"))
+        self._laptop_now: dict | None = None
+        self._laptop_asked = False
+        GLib.timeout_add_seconds(5, self._ask_laptop)
+        return {"root": row, "dot": dot, "words": words, "switch": switch}
+
+    def _begin_command(self, name: str) -> None:
+        """The command line with the command in it; what was typed becomes its words."""
+        words = self.buffer.text.strip()
+        if words and not words.startswith(":"):
+            self.buffer.clear()
+            self._run_cmdline(f"{name} {words}")
+        else:
+            self._set_input("")
+            self.cmdline = f"{name} "
+            self._render_cmdline()
+        self._render_prompt()
+
+    def _ask_laptop(self, soon: bool = False) -> bool:
+        """What is loaded, asked off-thread and only while somebody looks at it."""
+        if self.state.get("engine") == "local" and self.get_mapped() and (soon or self.is_active()) and not self._laptop_asked:
+            self._laptop_asked = True
+
+            def ask() -> None:
+                try:
+                    said = subprocess.run([str(Path.home() / "ai/bin/ai"), "--status", "--json"], capture_output=True, text=True, timeout=8).stdout
+                    now = json.loads(said or "null")
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    now = None
+                GLib.idle_add(self._show_laptop, now)
+            threading.Thread(target=ask, daemon=True).start()
+        return True
+
+    def _show_laptop(self, now: dict | None) -> bool:
+        self._laptop_asked, self._laptop_now = False, now
+        try:
+            lines = dict(line.split(":") for line in Path("/proc/meminfo").read_text().splitlines())
+            room = f"{int(lines['MemAvailable'].split()[0]) / 1048576:.1f} GB memory free"
+        except (OSError, KeyError, ValueError):
+            room = ""
+        title = str((now or {}).get("title", "")).split(" (")[0]
+        doing = "no model loaded" if not now else f"{title} is working" if now.get("busy") else f"{title} is loaded" if now.get("ready") else f"{title} is loading"
+        self.laptop["words"].set_text("  \u00b7  ".join(filter(None, (doing, room))))
+        for name, on in (("on", bool(now and now.get("ready"))), ("busy", bool(now and (now.get("busy") or not now.get("ready"))))):
+            (self.laptop["dot"].add_css_class if on else self.laptop["dot"].remove_css_class)(name)
+        # An answer or a picture in the making is stopped with the stop button, not by pulling the model away.
+        self.laptop["switch"].set_sensitive(not now or now.get("kind") == "chat" and not now.get("busy") and bool(now.get("ready")))
+        self.laptop["switch"].set_tooltip_text("Unload it: the graphics card sleeps again  (:unload)" if now else "Load it now; a question does that by itself too  (:load)")
+        return False
+
+    def _laptop_do(self, what: str) -> None:
+        if what == "webui":
+            subprocess.Popen(["xdg-open", "http://localhost"], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        model = str(self.state.get("model") or "") if self.state.get("engine") == "local" else ""
+        command = [str(Path.home() / "ai/bin/ai"), *(["--stop"] if what == "unload" else ["--start", *(["--model", model] if model else [])])]
+        self._toast("unloading" if what == "unload" else "loading, about half a minute")
+        self.laptop["switch"].set_sensitive(False)
+
+        def work() -> None:
+            try:
+                done = subprocess.run(command, capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+                words = "" if done.returncode == 0 else (done.stderr or done.stdout).strip()[-160:]
+            except (OSError, subprocess.TimeoutExpired) as error:
+                words = str(error)
+            GLib.idle_add(lambda: (self._toast(words) if words else None, self._ask_laptop(soon=True)) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _make(self, model: str, words: str) -> None:
+        if not model:                                   # :enlarge works on what is attached
+            files = [str(f) for f in self.state.get("attachments") or []]
+            kinds = [media.kind(f) for f in files]
+            if not any(k in ("picture", "video") for k in kinds):
+                self._toast("attach a picture or a video first")
+                return
+            model = "seedvr2" if "video" in kinds else "upscale"
+            words = "Larger and sharper"
+        self._send({"op": ipc.OP_PROMPT, "text": words, "make": model})
+
+    def _card(self, path: str) -> Gtk.Widget:
+        """Something the laptop made: seen or heard here, and where it lies."""
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.START)
+        card.add_css_class("card")
+        what = media.kind(path)
+
+        def start(*command: str) -> None:
+            subprocess.Popen(command, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if what == "picture":
+            try:
+                small = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 420, 320, True)
+                picture = Gtk.Picture.new_for_paintable(Gdk.Texture.new_for_pixbuf(small))
+                picture.set_can_shrink(False)
+                picture.set_halign(Gtk.Align.START)
+                picture.set_overflow(Gtk.Overflow.HIDDEN)
+                picture.add_css_class("made")
+                press = Gtk.GestureClick()
+                press.connect("released", lambda *_: start("xdg-open", path))
+                picture.add_controller(press)
+                picture.set_cursor_from_name("pointer")
+                card.append(picture)
+            except GLib.Error:
+                pass
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        label = {"picture": "Open", "sound": "Play", "video": "Play"}.get(what, "Open")
+        row.append(self._button(label, "choice", lambda _b: start("xdg-open", path), path))
+        row.append(self._button("Show in folder", "choice", lambda _b: start("thunar", str(Path(path).parent))))
+        row.append(self._button("Copy path", "choice", lambda _b: (copy_to_clipboard(path), self._toast("path copied"))))
+        if what in ("picture", "video"):
+            row.append(self._button("Enlarge", "choice", lambda _b: self._send(
+                {"op": ipc.OP_PROMPT, "text": "Larger and sharper", "make": "upscale" if what == "picture" else "seedvr2", "attachments": [path]}),
+                "Larger and sharper; takes a minute or two" if what == "picture" else "Larger and sharper; takes minutes for each second"))
+        card.append(row)
+        return card
 
     def _build_controls(self) -> Gtk.Widget:
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -630,6 +767,10 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
         self.answers.set_label((named(engine) if model in ("", "default") else named(model)) + "  \u25be")
         if self.answers_menu.is_visible():
             self._render_answers()
+        here = engine == "local" and self.focus_region != "chat"
+        if here and not self.laptop["root"].get_visible():
+            GLib.idle_add(lambda: self._ask_laptop(soon=True) and False)
+        self.laptop["root"].set_visible(here)
         for name, button in self.modes.items():
             (button.add_css_class if state.get("mode") == name else button.remove_css_class)("on")
 
@@ -1044,6 +1185,8 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self._enable_links(answer)
             bubble.append(answer)
 
+        for path in turn.get("media") or []:
+            bubble.append(self._card(path))
         for action in turn.get("actions") or []:
             bubble.append(self._action_row(action))
 
@@ -2129,6 +2272,10 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
             self._open_search(chats=True)
         elif kind == "screen":
             self._send({"op": ipc.OP_LOOK})
+        elif kind == "make":
+            self._make(args["model"], args["text"])
+        elif kind == "laptop":
+            self._laptop_do(args["do"])
         elif kind == "translate":
             self._send({"op": ipc.OP_TRANSLATE, "to": args["to"]})
         elif kind == "sessions":
@@ -2351,6 +2498,12 @@ class ArchPilotWindow(Gtk.ApplicationWindow):
     def _submit(self) -> None:
         text = self.buffer.text.strip()
         if not text:
+            return
+        # Typed like a message, without going to the command line first.
+        if text.startswith(":") and commands.resolve(text[1:].split(" ")[0].lower()) in commands.LAPTOP:
+            self._run_cmdline(text[1:])
+            self.buffer.clear()
+            self._render_prompt()
             return
         self._send({"op": ipc.OP_PROMPT, "text": text})
         self.buffer.clear()

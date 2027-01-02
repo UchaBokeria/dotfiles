@@ -24,6 +24,7 @@ from .actions import Action, parse, strip
 from .engine import ClaudeCodeEngine, CodexEngine, LocalEngine, OpencodeEngine
 from .engine import local as local_engine
 from .markup import to_pango, wrap_pango
+from .media import split as split_media
 
 IDLE = "idle"
 THINKING = "thinking"
@@ -76,6 +77,8 @@ class Session:
     turns: list = field(default_factory=list)
     #: Lines scrolled back from the newest output. 0 means "following".
     scroll_offset: int = 0
+    #: The next turn makes something: a media model and its files.
+    making: tuple | None = None
     rate_limit: str = ""
     #: Tokens occupied in the context window, and the window size.
     context_used: int = 0
@@ -371,10 +374,12 @@ class Session:
         """
         views = []
         for turn in self.turns:
+            words, made = split_media(turn["answer"])
             views.append({
                 "prompt": turn["prompt"],
                 "answer": turn["answer"],
-                "answer_markup": wrap_pango(to_pango(turn["answer"]), self.WRAP_COLS),
+                "answer_markup": wrap_pango(to_pango(words), self.WRAP_COLS),
+                "media": made,
                 "actions": turn.get("actions", []),
                 "took": turn.get("took", 0.0),
             })

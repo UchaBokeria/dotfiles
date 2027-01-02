@@ -273,7 +273,10 @@ class Daemon:
                 else None
             )
 
-            outgoing = self._with_context(text, explicit)
+            # A picture or a song is made from the words alone.
+            making, session.making = session.making, None
+            outgoing = text if making else self._with_context(text, explicit)
+            look = look and not making
             if "screen" in (explicit or ()) or (look and screen_ctx.wanted(text)):
                 session.activity = "looking at the screen"
                 await self.push_state()
@@ -284,6 +287,7 @@ class Daemon:
             if session.engine_name == modes.LOCAL:
                 # It keeps the question as typed, and takes old turns as turns.
                 session.engine.typed = text
+                session.engine.make = making
                 session.engine.seed = session.pending_turns
                 session.pending_turns = []
                 session.pending_replay = ""
@@ -961,6 +965,9 @@ class Daemon:
             current.mode if current else self.cfg.default_mode
         )
         engine = current.engine_name if current else self.cfg.default_engine
+        make = str(msg.get("make") or "")
+        if make:
+            engine, model = modes.LOCAL, None       # only the laptop makes pictures and sound
         if model and engine != modes.CLAUDE:
             # `:opus`, `:sonnet`... are Claude's names; asking for one on Codex
             # is asking for Claude.
@@ -998,7 +1005,8 @@ class Daemon:
         look = not msg.get("quoted") and not any(
             str(a).lower().endswith((".png", ".jpg", ".jpeg", ".webp")) for a in attachments)
         self.attachments.clear()
-        if attachments:
+        session.making = (make, attachments) if make else None
+        if attachments and not make:
             listed = "\n".join(f"- {a}" for a in attachments)
             text = f"{text}\n\nAttached files (read them):\n{listed}"
 

@@ -137,6 +137,12 @@ approval panel. The talk lives in `~/.local/state/ai/talks/<session id>.json` an
 in Open WebUI. The model follows `~/ai/choice.json` (used last anywhere) unless
 `Session.picked`. Never offered when `~/ai/bin/ai-turn` is missing.
 
+Making things: `OP_PROMPT` with `make` (a media model of `~/ai`) runs `ai-turn` with "make"
+instead of a question; `:picture`, `:song`, `:say`, `:video`, `:enlarge` do that. What was made
+is found in the answer by `media.py` (only files below `~/ai/out`) and shown as a card.
+The bar above the modes (`_build_laptop`) asks `ai --status --json` every 5 s while the window
+is in use; `:load`, `:unload`, `:webui`.
+
 Bypass mode: the hook allows every ASK verdict except `policy.deletes`; DENY stays
 DENY. With sudo it sends `auto`, believed only while a bypass turn runs, so the
 password broker is armed. Codex: `danger-full-access`.

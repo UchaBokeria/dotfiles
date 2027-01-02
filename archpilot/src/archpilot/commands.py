@@ -43,6 +43,14 @@ COMMANDS = {
     "history": (("h", "hist"), "search past prompts"),
     "chats":   ((),            "chats of the local AI, also those of Open WebUI and the terminal"),
     "screen":  ((),            "show the model your screen: attaches a picture of it"),
+    "picture": (("pic",),      "make a picture: :picture a fox in the snow; attach one to change it"),
+    "song":    ((),            "make music: :song calm piano, rain"),
+    "say":     (("voice",),    "read a text aloud, Georgian or English: :say text"),
+    "video":   ((),            "make a short video; attach a picture to start from"),
+    "enlarge": ((),            "make the attached picture or video larger and sharper"),
+    "load":    ((),            "load the laptop's model now"),
+    "unload":  ((),            "unload it: frees the graphics card and memory"),
+    "webui":   ((),            "open Open WebUI"),
     "translate": (("tr",),     "translate the selected text: :translate [language]"),
     "sessions": (("s",),       "browse Claude Code sessions"),
     "export":  (("w",),        "write the conversation to a file"),
@@ -54,6 +62,10 @@ COMMANDS = {
     "quit":    (("q",),        "close the window"),
     "help":    (("?",),        "list commands"),
 }
+
+
+#: Commands for the laptop's own models; these also work from the message field.
+LAPTOP = ("picture", "song", "say", "video", "enlarge", "load", "unload", "webui")
 
 
 def resolve(name: str) -> str:
@@ -95,6 +107,17 @@ def parse(line: str, models: tuple[str, ...] | None = None) -> Intent:
 
     if name in ("new", "history", "chats", "screen", "sessions", "cancel", "quit", "help", "copy"):
         return Intent(name, {})
+
+    if name in LAPTOP[5:]:
+        return Intent("laptop", {"do": name})
+
+    if name in LAPTOP:
+        words = line.strip()[len(parts[0]):].strip()
+        if not words and name != "enlarge":
+            return _error(f"usage: :{name} what it should be" if name != "say" else "usage: :say the text")
+        maker = {"picture": "flux", "song": "ace-music", "video": "h3-video", "enlarge": "",
+                 "say": "natia" if any("\u10a0" <= c <= "\u10ff" for c in words) else "phonon"}[name]
+        return Intent("make", {"model": maker, "text": words})
 
     if name == "translate":
         return Intent(name, {"to": " ".join(rest)})

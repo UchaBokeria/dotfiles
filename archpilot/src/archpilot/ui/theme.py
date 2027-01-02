@@ -145,6 +145,16 @@ window.archpilot {{
 }}
 .chip:hover {{ background: {chip_hi}; color: {fg}; }}
 
+/* This laptop's model: loaded or not, and what it can make. */
+.laptop {{ padding: 0 2px; }}
+.laptop-dot {{ font-size: 10px; color: {faint}; }}
+.laptop-dot.on {{ color: {good}; }}
+.laptop-dot.busy {{ color: {warn}; }}
+.laptop-words {{ font-size: 11px; color: {muted}; }}
+.made {{ border-radius: {r_md}; box-shadow: 0 0 0 1px {rim}; }}
+.card .choice {{ background: {chip_lo}; }}
+.card .choice:hover {{ background: {chip_hi}; }}
+
 /* What the chip opens. */
 popover.answers > contents {{
   background: {menu};
@@ -712,7 +722,7 @@ def _from_shared(t) -> dict:
         "edge": t.edge.css,
         "muted": t.muted.css, "faint": t.faint.css,
         "on_accent": t.on_accent.hex6,
-        "chip_hi": t.raised_hi.css, "chip_lo": t.raised_lo.css,
+        "good": t.good.hex6, "chip_hi": t.raised_hi.css, "chip_lo": t.raised_lo.css,
         "sunken": t.sunken.css, "sunken_deep": t.sunken_deep.css,
         "accent_hi": t.accent_hi.css, "accent_lo": t.accent_lo.css,
         "accent_edge": t.accent_edge.css, "accent_deep": t.accent_deep.hex6,
@@ -775,7 +785,7 @@ def _local_tokens(bg, fg, accent, warn, bad, deep, link) -> dict:
         rim_bottom=_alpha("#000000", 26),
         edge=_alpha(fg, 13),
         # Raised surfaces get a top-light gradient, sunken ones go darker.
-        chip_hi=_alpha(fg, 11),
+        good="#7FB88A", chip_hi=_alpha(fg, 11),
         chip_lo=_alpha(fg, 5),
         sunken=_alpha("#000000", 22),
         sunken_deep=_alpha("#000000", 34),
