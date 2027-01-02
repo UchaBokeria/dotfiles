@@ -59,9 +59,9 @@ def test_a_suite_taken_apart_stays_apart(kept):
     assert [i.name for i in launcher.folded(office, kept)] == ["libreoffice-writer", "Office"]
 
 
-def test_folders_come_first(kept):
+def test_folders_head_now_and_then(kept):
     kept.new_folder("Work", ["code.desktop"])
-    items = launcher.folded([item("kitty", 20), item("code")], kept)
-    assert kept.sections(items)[0][1][0].name == "Work"
+    items = launcher.folded([item("kitty", 20), item("mpv", 5), item("gimp", 2), item("code", 90)], kept)
+    assert [i.name for i in kept.sections(items)[0][1]] == ["kitty", "mpv", "Work", "gimp"]
     kept.group = True
-    assert kept.sections(items)[0][0] == "Folders"
+    assert {title: [i.name for i in inside] for title, inside in kept.sections(items)}["Now and then"] == ["Work", "gimp"]

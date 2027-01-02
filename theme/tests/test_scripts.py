@@ -27,7 +27,7 @@ CHEATSHEET = ROOT / "docs" / "cheatsheet.md"
 # Backends, daemons and privileged helpers. eww, waybar and hypr invoke these
 # by full path; a link would add a second name for the same file.
 NOT_ON_PATH = {
-    "blackwall-lock", "blackwall-unfreeze", "blackwall-locktries",
+    "blackwall-lock", "blackwall-unfreeze", "blackwall-locktries", "blackwall-captions",
     "blackwall-keyring",        # opens the keyring at login
     "blackwall-login-apps",     # run by blackwall-autostart, once per login
     "blackwall-media",          # the music card of the control center

@@ -138,7 +138,11 @@ blackwall-clip --wipe     # clear everything
 | `SUPER+F` | the same as a list, on the SSH servers, with tabs for apps, files (from your home folder) and windows |
 | `SUPER+U` | wallpaper picker — 3×3 previews, applies and re-themes the rice |
 
-**Folders** in the app menu: drag an app onto another one or onto a folder, or right click it (two-finger tap), "Move to folder". `Ctrl+N` or the
+**Live captions**: `SUPER+X` shows what the laptop plays as text at the bottom, and hides it again. Georgian, English, Russian, Ukrainian, Armenian, found by
+listening. With the pointer on the strip: language, laptop's sound or microphone, close. It runs on the processor, and nothing is recorded
+(`scripts/blackwall-captions`, TinyASR in `~/ai/tools/tinyasr`).
+
+**Folders** in the app menu: drag an app onto another one or onto a folder, or right click it (two-finger tap), "Move to folder". Folders stand in "Now and then". `Ctrl+N` or the
 folder sign beside the search makes an empty one. Inside a folder, drag an app onto "All programs" to take it out. Right click a folder to rename it or take it
 apart; the apps stay installed. Kept in `~/.local/state/blackwall/menus.json`.
 

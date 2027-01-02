@@ -18,6 +18,7 @@ local panels = {
     { ns = "eww_calendar",              alpha = 0.15 },
     { ns = "eww_wifi",                  alpha = 0.15 },
     { ns = "bw_osd",                    alpha = 0.15 },
+    { ns = "bw_captions",               alpha = 0.15 },
     { ns = "swaync-control-center",     alpha = 0.15 },
     { ns = "swaync-notification-window", alpha = 0.15 },
 }

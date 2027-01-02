@@ -281,6 +281,7 @@ local layers = {
     "bw_launcher",
     "bw_secret",
     "bw_due",
+    "bw_captions",
     "notifications",               -- mako
     "swaync-control-center",
     "swaync-notification-window",

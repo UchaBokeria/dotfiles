@@ -44,6 +44,7 @@ hl.bind(SUPER .. " + CTRL + ALT + U", run("~/.config/.dotfiles/blackwall/scripts
 hl.bind(SUPER .. " + CTRL + SPACE",
     run(bw .. "/scripts/blackwall-settings"))
 hl.bind(SUPER .. " + I", run(bw .. "/scripts/blackwall-settings keys"))
+hl.bind(SUPER .. " + X", run(bw .. "/scripts/blackwall-captions"))
 hl.bind(SUPER .. " + Z", run(bw .. "/scripts/blackwall-voice down"))
 hl.bind(SUPER .. " + Z", run(bw .. "/scripts/blackwall-voice up"), { release = true })
 hl.bind(SUPER .. " + M", run(bw .. "/scripts/blackwall-menu"))

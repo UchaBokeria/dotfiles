@@ -1,0 +1,247 @@
+#!/usr/bin/python3
+"""Live captions: what the laptop plays, or the microphone hears, as two lines of text at the bottom.
+
+    blackwall-captions [toggle]     the key SUPER+X: on, and off again
+    blackwall-captions off
+
+Georgian, English, Russian, Ukrainian and Armenian; the language is found by listening. All
+of it happens on the processor of this laptop (TinyASR in ~/ai/tools/tinyasr, about a fifth of
+one core and 130 MB). Nothing is recorded or kept. The strip goes away while nobody speaks;
+with the pointer on it there are buttons for the language, the source and closing.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+os.environ.setdefault("GSK_RENDERER", "cairo")      # Vulkan would wake a sleeping NVIDIA card
+RUN = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "blackwall"
+PID = RUN / "captions.pid"
+STATE = Path(os.environ.get("BW_SETTINGS_DIR") or Path.home() / ".local/state/blackwall") / "captions.json"
+EAR = Path.home() / "ai/tools/tinyasr"
+WIDE, STAY = 58, 4.5                                # letters in a line; seconds the last words stay
+LANGS = [("auto", "Auto"), ("ka", "ქართული"), ("en", "English"), ("ru", "Русский"), ("uk", "Українська"), ("hy", "Հայերեն")]
+
+
+def running() -> int:
+    try:
+        pid = int(PID.read_text())
+        return pid if b"blackwall-captions" in Path(f"/proc/{pid}/cmdline").read_bytes() else 0
+    except (OSError, ValueError):
+        return 0
+
+
+def wide(words: str) -> float:
+    """How much room words take, in Latin letters: Georgian and Armenian ones are wider."""
+    return sum(1.3 if "\u0530" <= c <= "\u058f" or "\u10a0" <= c <= "\u10ff" else 1.12 if "\u0400" <= c <= "\u04ff" else 1 for c in words)
+
+
+def wrap(words: str) -> list[str]:
+    """Lines that stay as they are when more words come."""
+    lines = [""]
+    for word in words.split():
+        if lines[-1] and wide(lines[-1]) + 1 + wide(word) > WIDE:
+            lines.append("")
+        lines[-1] += (" " if lines[-1] else "") + word
+    return lines
+
+
+class Text:
+    """What was said since the last pause, and the two lines of it that are shown."""
+
+    def __init__(self):
+        self.done, self.open, self.at = "", "", 0.0
+
+    def take(self, event: dict, now: float) -> None:
+        kind, words = event.get("type"), event.get("text", "")
+        if kind == "final":
+            if now - self.at > STAY:
+                self.done = ""
+            self.done = f"{self.done} {words}".strip()[-2000:]
+            self.open = ""
+        elif kind == "open":
+            if words and now - self.at > STAY:
+                self.done = ""
+            self.open = words
+        elif kind == "pause":                       # somebody else, or a new thought: on a line of its own
+            self.done = self.open = ""
+            return
+        if words:
+            self.at = now
+
+    def shown(self) -> tuple[str, str, str]:
+        """The line above, then of the line below the sure and the unsure part."""
+        lines = wrap(f"{self.done} {self.open}")
+        above, below = (lines[-2] if len(lines) > 1 else ""), lines[-1]
+        unsure = len(" ".join(self.open.split()))
+        cut = max(0, len(below) - unsure)
+        return above, below[:cut], below[cut:]
+
+
+def css(t) -> str:
+    return f"""
+window {{ background: transparent; }}
+.strip {{ background: linear-gradient(158deg, {t.glass_hi.css}, {t.glass.css} 45%, {t.glass_lo.css}); color: {t.fg.css}; font-family: "Inter", "Noto Sans Georgian", "Noto Sans Armenian", {t.font_ui};
+          border-radius: 24px; padding: 12px 24px 14px 24px; min-width: 680px;
+          box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; transition: opacity 260ms cubic-bezier(0.32, 0.72, 0, 1); }}
+.above {{ font-size: 17px; padding-top: 3px; color: {t.muted.css}; }}
+.below {{ font-size: 21px; font-weight: 500; padding: 5px 0 3px 0; }}
+.tools {{ margin-top: 8px; }}
+button {{ background: {t.raised_lo.css}; color: {t.muted.css}; border: none; box-shadow: none; border-radius: 999px; padding: 4px 14px; min-height: 0;
+          font-size: 13px; font-weight: 500; transition: background 160ms, color 160ms; }}
+button:hover {{ background: {t.hover.css}; color: {t.fg.css}; }}
+"""
+
+
+def main() -> int:
+    from ctypes import CDLL
+    CDLL("libgtk4-layer-shell.so.0")                # has to be loaded before GTK
+    import gi
+    for name, version in (("Gtk", "4.0"), ("Gdk", "4.0"), ("Gtk4LayerShell", "1.0")):
+        gi.require_version(name, version)
+    from gi.repository import GLib, Gtk, Pango
+    from gi.repository import Gtk4LayerShell as Layer
+    here = Path(__file__).resolve().parent.parent
+    sys.path[:0] = [str(here / "theme"), str(here / "settings")]
+    from blackwall_settings.screen import active
+    from blackwall_theme.live import follow
+
+    try:
+        kept = json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        kept = {}
+    choice = {"lang": kept.get("lang") if kept.get("lang") in dict(LANGS) else "auto", "mic": bool(kept.get("mic"))}
+    Gtk.init()
+    style = follow(css)
+    window = Gtk.Window(decorated=False)
+    Layer.init_for_window(window)
+    Layer.set_monitor(window, active())
+    Layer.set_namespace(window, "bw_captions")
+    Layer.set_layer(window, Layer.Layer.OVERLAY)
+    Layer.set_keyboard_mode(window, Layer.KeyboardMode.NONE)
+    Layer.set_anchor(window, Layer.Edge.BOTTOM, True)
+    Layer.set_margin(window, Layer.Edge.BOTTOM, 56)
+    strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["strip"], spacing=2)
+    above = Gtk.Label(css_classes=["above"], ellipsize=Pango.EllipsizeMode.END, visible=False)
+    below = Gtk.Label(css_classes=["below"], ellipsize=Pango.EllipsizeMode.START)
+    tools = Gtk.Box(css_classes=["tools"], spacing=6, halign=Gtk.Align.CENTER, visible=False)
+    for part in (above, below, tools):
+        strip.append(part)
+    window.set_child(strip)
+    text, loop, ear = Text(), GLib.MainLoop(), {"run": 0, "parts": []}
+
+    def draw() -> None:
+        first, sure, unsure = text.shown()
+        above.set_visible(bool(first))
+        above.set_text(first)
+        below.set_markup(GLib.markup_escape_text(sure) + (f'<span alpha="72%">{GLib.markup_escape_text(unsure)}</span>' if unsure else ""))
+
+    def hint(words: str) -> None:
+        above.set_visible(False)
+        below.set_markup(f'<span alpha="60%">{GLib.markup_escape_text(words)}</span>')
+        window.set_visible(True)
+
+    def quiet() -> bool:
+        if not tools.get_visible() and window.get_visible() and time.monotonic() - max(text.at, ear.get("hint", 0)) > STAY:
+            window.set_visible(False)
+        return True
+
+    def heard(run: int, line: bytes) -> bool:
+        if run == ear["run"]:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                return False
+            before = text.at
+            text.take(event, time.monotonic())
+            if text.at != before:
+                draw()
+                window.set_visible(True)
+        return False
+
+    def stop() -> None:
+        ear["run"] += 1
+        for part in ear["parts"]:
+            part.terminate()
+        ear["parts"] = []
+
+    def listen() -> None:
+        stop()
+        run = ear["run"]
+        made_up = os.environ.get("BW_CAPTIONS_FROM")        # tests: a command that gives the sound
+        sound = ["sh", "-c", made_up] if made_up else ["pw-record", "--raw", "--format", "f32", "--rate", "16000", "--channels", "1", "--latency", "50ms",
+                 "-P", '{ stream.capture.sink=%s node.name="blackwall-captions" }' % ("false" if choice["mic"] else "true"), "-"]
+        try:
+            source = subprocess.Popen(sound, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            words = subprocess.Popen(["nice", "-n", "5", EAR / "cli/target/release/tinyasr-cli", "live", EAR / "data", choice["lang"]],
+                                     stdin=source.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:
+            hint("TinyASR or PipeWire is missing")
+            return
+        source.stdout.close()
+        ear["parts"] = [source, words]
+
+        def read() -> None:
+            for line in words.stdout:
+                GLib.idle_add(heard, run, line)
+            GLib.idle_add(lambda: run == ear["run"] and not made_up and hint("The sound is gone. SUPER+X twice starts again") and False)
+        threading.Thread(target=read, daemon=True).start()
+
+    def keep() -> None:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(json.dumps(choice))
+
+    def button(act) -> Gtk.Button:
+        made = Gtk.Button(can_focus=False)
+        made.connect("clicked", lambda _b: act())
+        tools.append(made)
+        return made
+
+    def say_choice() -> None:
+        language.set_label(dict(LANGS)[choice["lang"]])
+        source.set_label("Microphone" if choice["mic"] else "Laptop's sound")
+
+    def other_language() -> None:
+        names = [n for n, _ in LANGS]
+        choice["lang"] = names[(names.index(choice["lang"]) + 1) % len(names)]
+        say_choice(), keep(), listen()
+
+    def other_source() -> None:
+        choice["mic"] = not choice["mic"]
+        say_choice(), keep(), listen()
+    language, source = button(other_language), button(other_source)
+    button(loop.quit).set_label("Close")
+    say_choice()
+    over = Gtk.EventControllerMotion()
+    over.connect("enter", lambda *_: tools.set_visible(True))
+    over.connect("leave", lambda *_: (tools.set_visible(False), ear.update(hint=time.monotonic())))
+    strip.add_controller(over)
+
+    RUN.mkdir(parents=True, exist_ok=True)
+    PID.write_text(str(os.getpid()))
+    for sign in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sign, lambda *_: loop.quit())     # seen within the 400 ms of the timer below
+    hint("Listening to the microphone" if choice["mic"] else "Captions are on")
+    ear["hint"] = time.monotonic()
+    GLib.timeout_add(400, quiet)
+    listen()
+    loop.run()
+    stop()
+    PID.unlink(missing_ok=True)
+    del style
+    return 0
+
+
+if __name__ == "__main__":
+    what = (sys.argv[1:] or ["toggle"])[0]
+    if what not in ("toggle", "off"):
+        print(__doc__)
+        sys.exit(0 if what in ("-h", "--help") else 2)
+    if pid := running():
+        os.kill(pid, signal.SIGTERM)
+        sys.exit(0)
+    sys.exit(0 if what == "off" else main())

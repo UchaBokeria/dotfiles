@@ -145,8 +145,13 @@ class Shelf:
         self.write()
 
     # ---- order ------------------------------------------------------------
+    @staticmethod
+    def weight(item) -> float:
+        """Folders stand at the head of "Now and then", however much is used in them."""
+        return 3.9 if getattr(item, "folder", False) else item.weight
+
     def place(self, item) -> tuple:
-        by = {"used": -item.weight, "last": -self.last.get(item.key, 0), "added": -item.added,
+        by = {"used": -self.weight(item), "last": -self.last.get(item.key, 0), "added": -item.added,
               "kind": next((n for n, (k, _) in enumerate(KINDS) if k == item.kind), 99),
               "colour": HUES.index(item.kind) if item.kind in HUES else 99}
         return by.get(self.sort, 0), item.name.lower()
@@ -158,7 +163,8 @@ class Shelf:
     def title(self, item) -> str:
         """The group an item belongs to follows from the order."""
         if self.sort == "used":
-            return "Every day" if item.weight >= 15 else "Often" if item.weight >= 4 else "Now and then" if item.weight else "Not opened yet"
+            weight = self.weight(item)
+            return "Every day" if weight >= 15 else "Often" if weight >= 4 else "Now and then" if weight else "Not opened yet"
         if self.sort in ("last", "added"):
             then = self.last.get(item.key, 0) if self.sort == "last" else item.added
             gone = time.time() - then
@@ -173,14 +179,12 @@ class Shelf:
     def sections(self, items: list) -> list[tuple[str, list]]:
         """What to show, in order: groups with a title, or one without; hidden ones always last and apart."""
         seen = self.ordered([i for i in items if not self.is_hidden(i.key)])
-        folders = [i for i in seen if getattr(i, "folder", False)]
-        seen = [i for i in seen if i not in folders]
         away = self.ordered([i for i in items if self.is_hidden(i.key)]) if self.all_hidden else []
         if self.group:
             groups: dict[str, list] = {}
             for item in seen:
                 groups.setdefault(self.title(item), []).append(item)
-            out = ([("Folders", folders)] if folders else []) + list(groups.items())
+            out = list(groups.items())
         else:
-            out = [("", folders + seen)] if folders or seen else []
+            out = [("", seen)] if seen else []
         return out + ([("Hidden", away)] if away else [])
