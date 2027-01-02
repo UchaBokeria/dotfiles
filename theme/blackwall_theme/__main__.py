@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 from .emit import (code, gtk, hypr, hyprlua, obsidian, opencode, plain, plaincolours, qt, rasi, scss,
-                   spicetify, swaync, wa)
+                   spicetify, swaync, wa, webui)
 from .explain import explain
 from .palette import HANDOFF, _from_mapping, load, load_backdrop
 from .tokens import build
@@ -83,6 +83,8 @@ TARGETS: dict[str, tuple] = {
            "palette for the wa WhatsApp client"),
     "opencode": (opencode.opencode, ROOT / "opencode" / "themes" / "blackwall.json",
                  "colours for opencode"),
+    "webui": (webui.webui, CONFIG / "blackwall" / "webui.css",
+              "colours for Open WebUI (handed out by ai-gateway)"),
     "qt6ct": (qt.qt6ct, CONFIG / "qt6ct" / "qt6ct.conf",
               "Qt platform theme settings"),
     "qtcolors": (qt.qt6ct_colors,
