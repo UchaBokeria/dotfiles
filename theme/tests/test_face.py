@@ -64,10 +64,12 @@ def test_on_puts_the_face_first_and_keeps_the_password(tmp_path):
     assert "dark_threshold = 92\n" in (tmp_path / "config.ini").read_text()
 
 
-def test_an_ordinary_camera_is_refused(tmp_path):
+@pytest.mark.parametrize("camera", ["/dev/v4l/by-path/the-infrared-one", ""])
+def test_an_ordinary_camera_or_none_is_refused_and_an_older_rule_goes(tmp_path, camera):
     files(tmp_path)
-    said = run(tmp_path, "on", camera="/dev/v4l/by-path/the-infrared-one")
-    assert said.returncode and "infrared" in said.stderr
+    assert run(tmp_path, "on").returncode == 0
+    said = run(tmp_path, "on", camera=camera)
+    assert said.returncode and "infrared camera" in said.stderr
     assert "howdy" not in (tmp_path / "etc/hyprlock").read_text()
 
 

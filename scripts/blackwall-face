@@ -45,7 +45,7 @@ die() { echo "blackwall-face: $*" >&2; exit 1; }
 
 infrared() {
     # The infrared camera is the one that offers grey pictures only.
-    if [[ -v BLACKWALL_FACE_CAMERA ]]; then echo "$BLACKWALL_FACE_CAMERA"; return; fi
+    if [[ -v BLACKWALL_FACE_CAMERA ]]; then echo "$BLACKWALL_FACE_CAMERA"; [[ -n "$BLACKWALL_FACE_CAMERA" ]]; return; fi
     local dev
     for dev in /dev/v4l/by-path/*-video-index0; do
         [[ -e "$dev" ]] || continue
@@ -75,6 +75,8 @@ configure() {
 checked() {
     # Read back what howdy will really use. A key that was renamed or missing
     # would leave a safeguard off without a word.
+    local camera
+    camera="$(infrared)" || { echo "no infrared camera here; an ordinary one can be fooled with a photo" >&2; return 1; }
     $ROOT cat "$CONFIG" | python3 -c '
 import configparser, sys
 c = configparser.ConfigParser(interpolation=None, strict=False)
@@ -82,13 +84,13 @@ c.read_string(sys.stdin.read())
 get = lambda s, k: c.get(s, k, fallback="").strip()
 rules = [r.split() for r in get("rubberstamps", "stamp_rules").splitlines() if r.strip()]
 wrong = [name for name, good in (
-    ("the infrared camera", get("video", "device_path").startswith("/dev/v4l/") and sys.argv[1] in ("", get("video", "device_path"))),
+    ("the infrared camera", sys.argv[1].startswith("/dev/v4l/") and get("video", "device_path") == sys.argv[1]),
     ("not over ssh", get("core", "abort_if_ssh") == "true"),
     ("not with the lid closed", get("core", "abort_if_lid_closed") == "true"),
     ("the nod", get("rubberstamps", "enabled") == "true" and any(r[0] == "nod" and "failsafe" in r for r in rules)),
 ) if not good]
 sys.exit("howdy is not set up safely, missing: " + ", ".join(wrong) if wrong else 0)
-' "$(infrared || true)" || return 1
+' "$camera" || return 1
     cmp -s "$HERE/root/blackwall-face-confirm" "$CONFIRM" || { echo "the Allow window is not installed" >&2; return 1; }
     [[ "$($ROOT stat -c %u "$CONFIRM")" == "${BLACKWALL_FACE_OWNER:-0}" ]] || { echo "$CONFIRM must belong to root" >&2; return 1; }
     $ROOT test -s "$MODELS/$USER.dat" || { echo "no face learned yet: blackwall-face add" >&2; return 1; }
@@ -97,7 +99,7 @@ sys.exit("howdy is not set up safely, missing: " + ", ".join(wrong) if wrong els
 switch_on() {
     local s line
     $ROOT sed -i "s|^dark_threshold *=.*|dark_threshold = $DARK|" "$CONFIG"
-    checked || die "not switched on"
+    checked || { switch_off; die "not switched on, the password is asked"; }
     switch_off                              # an older version wrote other lines
     for s in "${SERVICES[@]}"; do
         if [[ ! -e "$PAM_DIR/$s" ]]; then
