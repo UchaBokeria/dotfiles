@@ -4,6 +4,7 @@
 #
 #   blackwall-face setup     learn your face, then switch it on
 #   blackwall-face add       learn it once more (glasses, other light)
+#   blackwall-face on        switch it on again with the settings it needs
 #   blackwall-face test      show what the camera sees
 #   blackwall-face off       back to the password only; your face stays saved
 #   blackwall-face forget    off, and delete the saved face
@@ -34,6 +35,11 @@ AGAIN='auth       [success=ignore default=1]   pam_exec.so quiet expose_authtok 
 PLAIN='auth       sufficient   pam_howdy.so\n'"$AGAIN"
 ASKED='auth       [success=ignore default=1]   pam_howdy.so\nauth       [success=done default=ignore]   pam_exec.so quiet '"$CONFIRM"
 SERVICES=(sudo hyprlock)
+# howdy drops a picture when more of it than this is black, in percent. In a dark
+# room the infrared light reaches the face and nothing behind it: 67 % black, face
+# clear (measured 2027-01-02). Its own 60 threw all of those away. The pictures
+# between the flashes are 100 % black and still dropped.
+DARK=92
 
 die() { echo "blackwall-face: $*" >&2; exit 1; }
 
@@ -58,6 +64,7 @@ configure() {
     dev="$(infrared)" || die "no infrared camera here; an ordinary one can be fooled with a photo"
     $ROOT sed -i \
         -e "s|^device_path *=.*|device_path = $dev|" \
+        -e "s|^dark_threshold *=.*|dark_threshold = $DARK|" \
         -e 's|^abort_if_ssh *=.*|abort_if_ssh = true|' \
         -e 's|^abort_if_lid_closed *=.*|abort_if_lid_closed = true|' \
         -e '/^\[rubberstamps\]/,/^\[/ s|^enabled *=.*|enabled = true|' \
@@ -88,6 +95,7 @@ sys.exit("howdy is not set up safely, missing: " + ", ".join(wrong) if wrong els
 
 switch_on() {
     local s line
+    $ROOT sed -i "s|^dark_threshold *=.*|dark_threshold = $DARK|" "$CONFIG"
     checked || die "not switched on"
     switch_off                              # an older version wrote other lines
     for s in "${SERVICES[@]}"; do
@@ -114,7 +122,6 @@ case "${1:-status}" in
     setup)
         command -v howdy >/dev/null || die "howdy is not installed"
         $ROOT install -D -o root -g root -m 755 "$HERE/root/blackwall-face-confirm" "$CONFIRM"
-        configure
         echo "Look at the camera, as you usually sit."
         $ROOT howdy -U "$USER" add
         switch_on
@@ -128,5 +135,5 @@ case "${1:-status}" in
     off) switch_off; echo "Off. Password only." ;;
     forget) switch_off; $ROOT howdy -U "$USER" clear ;;
     status) if is_on; then echo on; else echo off; fi ;;
-    *) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 2 ;;
+    *) sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

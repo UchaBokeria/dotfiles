@@ -58,6 +58,8 @@ class Shelf:
         self.group = bool(kept.get("group"))
         self.hidden = dict(kept.get("hidden", {}))      # key: True hidden, False shown although a helper
         self.last = dict(kept.get("last", {}))
+        self.folders = [dict(f) for f in kept.get("folders", [])]      # each: id, name, apps (keys), from (the suite it was)
+        self.apart = list(kept.get("apart", []))        # suites the reader does not want as a folder
 
     @staticmethod
     def read() -> dict:
@@ -78,7 +80,8 @@ class Shelf:
         half.replace(FILE)
 
     def write(self) -> None:
-        self.keep(self.what, **{"sort": self.sort, "back": self.back, "group": self.group, "shown": self.all_hidden, "hidden": self.hidden, "last": self.last})
+        self.keep(self.what, **{"sort": self.sort, "back": self.back, "group": self.group, "shown": self.all_hidden, "hidden": self.hidden, "last": self.last,
+                                   **({"folders": self.folders, "apart": self.apart} if self.what == "apps" else {})})
 
     def is_hidden(self, key: str) -> bool:
         if key in self.hidden:
@@ -87,6 +90,48 @@ class Shelf:
 
     def hide(self, key: str, away: bool) -> None:
         self.hidden[key] = away
+        self.write()
+
+    # ---- folders ------------------------------------------------------------
+    def folder(self, which: str) -> dict | None:
+        return next((f for f in self.folders if f["id"] == which), None)
+
+    def folder_of(self, key: str) -> dict | None:
+        return next((f for f in self.folders if key in f["apps"]), None)
+
+    def new_folder(self, name: str, apps: list[str] = (), suite: str = "") -> str:
+        """An app is in one folder at most, so it leaves the one it was in."""
+        for f in self.folders:
+            f["apps"] = [a for a in f["apps"] if a not in apps]
+        made = {"id": f"folder:{time.time_ns()}", "name": name.strip() or "Folder", "apps": list(apps)}
+        if suite:
+            made["from"] = suite
+        self.folders.append(made)
+        self.write()
+        return made["id"]
+
+    def put(self, key: str, which: str = "") -> None:
+        """Into that folder, or without one back among all programs."""
+        for f in self.folders:
+            if key in f["apps"]:
+                f["apps"].remove(key)
+            if f["id"] == which:
+                f["apps"].append(key)
+        self.write()
+
+    def rename(self, which: str, name: str) -> None:
+        if name.strip() and (f := self.folder(which)):
+            f["name"] = name.strip()
+            self.write()
+
+    def dissolve(self, which: str) -> None:
+        """The folder goes, its apps come back among the others."""
+        if which.startswith("suite:"):
+            self.apart.append(which.removeprefix("suite:"))
+        elif f := self.folder(which):
+            self.folders.remove(f)
+            if f.get("from"):
+                self.apart.append(f["from"])
         self.write()
 
     def opened(self, key: str) -> None:
@@ -128,12 +173,14 @@ class Shelf:
     def sections(self, items: list) -> list[tuple[str, list]]:
         """What to show, in order: groups with a title, or one without; hidden ones always last and apart."""
         seen = self.ordered([i for i in items if not self.is_hidden(i.key)])
+        folders = [i for i in seen if getattr(i, "folder", False)]
+        seen = [i for i in seen if i not in folders]
         away = self.ordered([i for i in items if self.is_hidden(i.key)]) if self.all_hidden else []
         if self.group:
             groups: dict[str, list] = {}
             for item in seen:
                 groups.setdefault(self.title(item), []).append(item)
-            out = list(groups.items())
+            out = ([("Folders", folders)] if folders else []) + list(groups.items())
         else:
-            out = [("", seen)] if seen else []
+            out = [("", folders + seen)] if folders or seen else []
         return out + ([("Hidden", away)] if away else [])

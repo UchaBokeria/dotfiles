@@ -14,6 +14,7 @@ abort_if_ssh = true
 abort_if_lid_closed = true
 [video]
 device_path = /dev/v4l/by-path/x
+dark_threshold = 60
 [rubberstamps]
 enabled = true
 stamp_rules =
@@ -59,6 +60,8 @@ def test_on_puts_the_face_first_and_keeps_the_password(tmp_path):
         assert text.splitlines()[0] == before.splitlines()[0]
     assert not (tmp_path / "etc/polkit-1").exists()
     assert run(tmp_path, "status").stdout == "on\n"
+    # In a dark room the lit face sits in a black picture; howdy's own 60 dropped every one.
+    assert "dark_threshold = 92\n" in (tmp_path / "config.ini").read_text()
 
 
 def answer(folder, service, password):

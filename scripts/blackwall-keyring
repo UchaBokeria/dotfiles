@@ -1,0 +1,99 @@
+#!/usr/bin/python3
+"""Opens the keyring at login, so Chrome and others find their key without a question.
+
+    blackwall-keyring keep      ask for the keyring's password once and seal it
+    blackwall-keyring open      open the keyring with it (blackwall-keyring.service)
+    blackwall-keyring forget    delete the sealed password
+
+The laptop signs in by itself, so nobody types a password that could open the
+keyring. The sealed file can only be read by this user on this machine
+(systemd-creds: TPM and host key), and it lies on the encrypted disk. Without it,
+or when it no longer fits, everything is as before: the usual question comes.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+from gi.repository import Gio, GLib
+
+SEALED = Path.home() / ".config/blackwall/keyring.cred"
+NAME = "blackwall-keyring"
+BUS = "org.freedesktop.secrets"
+ROOT = "/org/freedesktop/secrets"
+
+
+LINE = Gio.bus_get_sync(Gio.BusType.SESSION)       # one for all calls: a session ends with its connection
+
+
+def call(path, face, method, args=None, wait=20000):
+    return LINE.call_sync(BUS, path, face, method, args, None, 0, wait, None).unpack()
+
+
+def default() -> str:
+    return call(ROOT, "org.freedesktop.Secret.Service", "ReadAlias", GLib.Variant("(s)", ("default",)))[0]
+
+
+def locked(ring: str) -> bool:
+    return call(ring, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", ("org.freedesktop.Secret.Collection", "Locked")))[0]
+
+
+def unlock(ring: str, password: bytes) -> bool:
+    session = call(ROOT, "org.freedesktop.Secret.Service", "OpenSession", GLib.Variant("(sv)", ("plain", GLib.Variant("s", ""))))[1]
+    try:
+        call(ROOT, "org.gnome.keyring.InternalUnsupportedGuiltRiddenInterface", "UnlockWithMasterPassword",
+             GLib.Variant("(o(oayays))", (ring, (session, b"", password, "text/plain"))))
+    except GLib.Error as error:
+        if "InvalidArgs" in error.message or "password" in error.message.lower():
+            return False
+        raise                               # not about the password: asking again would not help
+    return not locked(ring)
+
+
+def keep() -> int:
+    ring = default()
+    if ring == "/":
+        print("There is no keyring.", file=sys.stderr)
+        return 1
+    detail = "The one Chrome asks for after a start. It is sealed for this laptop, then the question is gone."
+    while True:
+        asked = subprocess.run([Path(__file__).with_name("blackwall-password"), "Password of the keyring", "--detail", detail], stdout=subprocess.PIPE)
+        if asked.returncode:
+            return 1
+        password = asked.stdout.split(b"\n")[0]
+        # Only a closed keyring says whether a password fits.
+        call(ROOT, "org.freedesktop.Secret.Service", "Lock", GLib.Variant("(ao)", ([ring],)))
+        if unlock(ring, password):
+            break
+        detail = "That one does not open it. Once more, please."
+    SEALED.parent.mkdir(parents=True, exist_ok=True)
+    made = subprocess.run(["systemd-creds", "encrypt", "--user", f"--name={NAME}", "-", "-"], input=password, stdout=subprocess.PIPE)
+    if made.returncode:
+        return 1
+    SEALED.touch(mode=0o600)
+    SEALED.write_bytes(made.stdout)
+    subprocess.run(["systemctl", "--user", "enable", "blackwall-keyring.service"], check=False)
+    return 0
+
+
+def open_it() -> int:
+    ring = default()
+    if ring == "/" or not locked(ring) or not SEALED.exists():
+        return 0
+    found = subprocess.run(["systemd-creds", "decrypt", "--user", f"--name={NAME}", SEALED, "-"], stdout=subprocess.PIPE)
+    if found.returncode or not unlock(ring, found.stdout):
+        print("The sealed password does not open the keyring. Once again: blackwall-keyring keep", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    what = sys.argv[1:] or [""]
+    if what[0] == "keep":
+        sys.exit(keep())
+    if what[0] == "open":
+        sys.exit(open_it())
+    if what[0] == "forget":
+        SEALED.unlink(missing_ok=True)
+        sys.exit(0)
+    print(__doc__)
+    sys.exit(0 if what[0] in ("-h", "--help") else 2)

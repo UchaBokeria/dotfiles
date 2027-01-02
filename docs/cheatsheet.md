@@ -138,6 +138,18 @@ blackwall-clip --wipe     # clear everything
 | `SUPER+F` | the same as a list, on the SSH servers, with tabs for apps, files (from your home folder) and windows |
 | `SUPER+U` | wallpaper picker — 3×3 previews, applies and re-themes the rice |
 
+**Folders** in the app menu: drag an app onto another one or onto a folder, or right click it (two-finger tap), "Move to folder". `Ctrl+N` or the
+folder sign beside the search makes an empty one. Inside a folder, drag an app onto "All programs" to take it out. Right click a folder to rename it or take it
+apart; the apps stay installed. Kept in `~/.local/state/blackwall/menus.json`.
+
+**A command from plain words**: `ai -d the ten biggest files here`, or type the wish and press `Alt+A`. One fish line lands on the prompt; Enter runs it, or
+change it first.
+
+**Keyring**: the laptop signs in by itself, so `blackwall-keyring keep` seals the keyring's password once and `blackwall-keyring.service` opens it at login.
+Chrome then does not ask. `blackwall-keyring forget` takes it back.
+
+**Lock screen**: under the field stands how many tries are left, and after three wrong passwords the time until the next one. The face works in between.
+
 These two, the clipboard, emoji and every small list are windows of the rice
 (`settings/blackwall_settings/launcher.py`), drawn by a process that stays ready:
 the wheel scrolls smoothly, the search is a real text field (Ctrl+A, copy, paste).

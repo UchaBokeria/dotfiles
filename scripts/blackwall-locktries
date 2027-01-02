@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# What the lock screen says about wrong passwords: how many tries are left, and
+# while the account is closed, how long that still takes. Nothing when all is well.
+#
+#   blackwall-locktries         the words
+#   blackwall-locktries time    only the time that is left, for the larger label above them
+#
+# The counting is pam_faillock's own; this only reads it. The face is asked before
+# the password rules, so it works during the waiting time too.
+set -uo pipefail
+conf="${BLACKWALL_FAILLOCK_CONF:-/etc/security/faillock.conf}"
+pam="${BLACKWALL_LOCK_PAM:-/etc/pam.d/hyprlock}"
+tally="${BLACKWALL_FAILLOCK_TALLY:-/run/faillock/$(id -un)}"
+[[ -s "$tally" ]] || exit 0
+
+deny=3 unlock=600 within=900
+while IFS='= ' read -r key value _; do
+    case "$key" in
+        deny) deny="$value" ;;
+        unlock_time) unlock="$value" ;;
+        fail_interval) within="$value" ;;
+    esac
+done < <(grep -v '^[[:space:]]*#' "$conf" 2>/dev/null)
+
+# Lines look like: 2027-01-02 01:31:07 TTY   /dev/tty1   V
+mapfile -t times < <(${BLACKWALL_FAILLOCK:-faillock} --user "$(id -un)" 2>/dev/null |
+    awk '$NF == "V" { print $1, $2 }' | date -f - +%s 2>/dev/null | sort -n)
+((${#times[@]})) || exit 0
+last="${times[-1]}" now="$(date +%s)" tries=0
+for at in "${times[@]}"; do ((last - at < within)) && ((++tries)); done
+
+if ((tries < deny)) && [[ "${1:-}" == time ]]; then exit 0; fi
+if ((tries >= deny)); then
+    if [[ "$unlock" == never || "$unlock" == 0 ]]; then
+        [[ "${1:-}" == time ]] || echo 'Too many wrong passwords. The account is closed.'
+        exit 0
+    fi
+    left=$((last + unlock - now))
+    ((left > 0)) || exit 0
+    face=""
+    grep -qs pam_howdy "$pam" && face=" Your face still works."
+    if [[ "${1:-}" == time ]]; then
+        printf '%d:%02d\n' $((left / 60)) $((left % 60))
+    else
+        # Empty lines: both labels have the same middle, and the time stands above.
+        printf '\n\n\nThen the password works again.%s\n' "$face"
+    fi
+    exit 0
+fi
+((now - last < within)) || exit 0
+dots=""
+for ((i = 1; i <= deny; i++)); do
+    ((i <= tries)) && dots+='● ' || dots+='<span alpha="35%">●</span> '
+done
+left=$((deny - tries))
+((left == 1)) && word="One try left" || word="$left tries left"
+printf '%s  %s, then %d minutes of waiting\n' "$dots" "$word" $(((unlock + 59) / 60))

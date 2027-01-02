@@ -117,6 +117,19 @@ listview > row, listview > row:hover, listview > row:selected {{ background: tra
 {"".join(f".late{n} {{ animation-delay: {n * 22}ms; }}" for n in range(14))}
 .name {{ font-weight: 500; color: {t.fg.css}; }}
 .tile .name {{ font-size: {t.size(14)}; }}
+/* A folder: a glass plate with its programs on it, and a folder sign before the name. */
+.plate {{ border-radius: 20px; padding: 8px; background: linear-gradient(158deg, {t.raised_hi.css}, {t.raised_lo.css});
+          box-shadow: inset 0 0 0 1px {t.rim.css}, inset 0 1px 0 {t.rim_top.css}; transition: transform 260ms {EASE}, box-shadow 180ms {EASE}; }}
+.line .plate {{ border-radius: 9px; padding: 3px; }}
+.plate.bare {{ background: transparent; box-shadow: inset 0 0 0 1px {t.edge.css}; }}
+.plate .glyph {{ color: {t.faint.css}; }}
+.tile:hover .plate, .tile.sel .plate {{ transform: scale(1.07); }}
+.mark {{ font-family: {t.font_icon}; font-size: {t.size(13)}; color: {t.accent.css}; }}
+.into {{ background: {t.accent_lo.css}; box-shadow: inset 0 0 0 2px {t.accent.css}; }}
+.into .plate, .tile.into image.art {{ transform: scale(1.14); }}
+.step.into {{ color: {t.fg.css}; }}
+.named {{ background: {t.sunken.css}; color: {t.fg.css}; border: none; border-radius: 12px; padding: 6px 12px; min-height: 26px; margin: 6px 4px 0 4px;
+          box-shadow: inset 0 0 0 1px {t.accent_edge.css}; caret-color: {t.accent.css}; outline: none; }}
 .sub {{ font-size: {t.size(12)}; color: {t.muted.css}; }}
 .shot {{ border-radius: 16px; background: {t.sunken.css}; }}
 .tabs {{ background: {t.sunken.css}; border-radius: 999px; padding: 4px; }}
@@ -136,7 +149,8 @@ class Item(GObject.Object):
     def __init__(self, name: str, sub: str = "", icon=None, act=None, raw: str = "", words: str = "", weight: float = 0,
                  key: str = "", added: float = 0, kind: str = "", app=None):
         super().__init__()
-        self.inside: list[Item] = []        # the programs of a suite
+        self.inside: list[Item] = []        # the programs of a folder
+        self.folder = False                 # also an empty one is a folder
         self.name, self.sub, self.icon, self.act, self.raw = name, sub, icon, act, raw or name
         self.words = f"{name} {sub} {words}".lower()
         self.weight, self.key, self.added, self.kind, self.app = weight, key, added, kind, app
@@ -213,17 +227,28 @@ SUITES = [("libreoffice-", "LibreOffice", "libreoffice-startcenter")]
 
 
 def folded(items: list[Item], shelf: Shelf) -> list[Item]:
-    """The programs of a suite as one tile. Hidden ones stay where they are, and one alone needs no tile."""
-    for start, name, icon in SUITES:
+    """What belongs together as one tile: the reader's folders, then the suites that are left."""
+    def tile(key: str, name: str, inside: list[Item]) -> Item:
+        many = len(inside)
+        made = Item(name, f"{many} {'program' if many == 1 else 'programs'}" if many else "Empty", key=key, words="folder",
+                    weight=max((i.weight for i in inside), default=0), added=max((i.added for i in inside), default=0),
+                    kind=inside[0].kind if inside else "")
+        shelf.last[key] = max((shelf.last.get(i.key, 0) for i in inside), default=0)
+        made.inside, made.folder = inside, True
+        return made
+    there, out = {i.key: i for i in items}, []
+    for folder in shelf.folders:
+        inside = [there[key] for key in folder["apps"] if key in there and (shelf.all_hidden or not shelf.is_hidden(key))]
+        out.append(tile(folder["id"], folder["name"], inside))
+        items = [i for i in items if i.key not in folder["apps"]]
+    mine = {f.get("from") for f in shelf.folders} | set(shelf.apart)
+    for start, name, _icon in SUITES:
+        # Hidden ones stay where they are, and one alone needs no tile.
         inside = [i for i in items if i.key.startswith(start) and not shelf.is_hidden(i.key)]
-        if len(inside) < 2:
-            continue
-        tile = Item(name, f"{len(inside)} programs", icon, key=f"suite:{start}", weight=max(i.weight for i in inside),
-                    added=max(i.added for i in inside), kind=inside[0].kind)
-        shelf.last[tile.key] = max(shelf.last.get(i.key, 0) for i in inside)
-        tile.inside = inside
-        items = [i for i in items if i not in inside] + [tile]
-    return items
+        if start not in mine and len(inside) > 1:
+            out.append(tile(f"suite:{start}", name, inside))
+            items = [i for i in items if i not in inside]
+    return items + out
 
 
 def clients() -> list[dict]:
@@ -487,7 +512,9 @@ class Menu(Gtk.Window):
         self.dmenu = asked.get("dmenu", False)
         self.layout = asked.get("layout") if asked.get("layout") in LAYOUTS else "list"
         self.tab = {"drun": "apps", "filebrowser": "files", "window": "windows", "ssh": "ssh"}.get(asked.get("show", ""), "apps")
-        self.suite = ""                     # the name of the suite that is open
+        self.suite = ""                     # the key of the folder that is open
+        self.naming = False                 # a name is being typed in a small window
+        self.pull = 0                       # scrolling while something is dragged to the edge
         self.folder = Path(os.path.expanduser(asked.get("folder") or "~"))
         self.columns, self.art, width, height = LAYOUTS[self.layout]
         self.born = time.monotonic()
@@ -541,6 +568,11 @@ class Menu(Gtk.Window):
             self.columns = max(3, min(9, int(place.width * 0.8 // 205)))
         self.list = Gtk.ListView(model=Gtk.NoSelection(model=self.store), factory=maker, can_focus=False)
         self.scroller = Gtk.ScrolledWindow(child=self.list, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        if not self.dmenu and self.layout != "power":
+            edge = Gtk.DropControllerMotion()
+            edge.connect("motion", lambda _c, _x, y: self.drag_scroll(y))
+            edge.connect("leave", lambda _c: self.drag_scroll(None))
+            self.scroller.add_controller(edge)
         glide(self.scroller, 150 if self.columns > 1 else 110)
         nothing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=["empty"], valign=Gtk.Align.CENTER)
         nothing.append(Gtk.Label(label="󰱼", css_classes=["glyph"]))
@@ -636,6 +668,8 @@ class Menu(Gtk.Window):
         if not self.shelf or (not self.dmenu and self.tab != "apps"):
             return
         shelf = self.shelf
+        if not self.dmenu and not self.suite:
+            tool("󰉗", "New folder (Ctrl+N)", lambda b: self.name_folder(b))
         tool("󰒺", "Order", self.orders)
         tool("󰕰", "In groups", lambda _b: self.change(group=not shelf.group), shelf.group)
         many = sum(shelf.is_hidden(i.key) for i in self.items)
@@ -779,16 +813,149 @@ class Menu(Gtk.Window):
                 return
             close_windows(which)
             pop.popdown()
-        box.append(pick("󰏌" if item.app or item.inside else "󰄬", "Open" if item.app or item.inside else "Use", lambda: (pop.popdown(), self.take(item))))
+        box.append(pick("󰏌" if item.app or item.folder else "󰄬", "Open" if item.app or item.folder else "Use", lambda: (pop.popdown(), self.take(item))))
         if item.app:
             open_ones = windows_of(item.app)
             many = Gtk.Label(label=str(len(open_ones)), css_classes=["count"], valign=Gtk.Align.CENTER) if open_ones else None
             shut = pick("󰅖", "Close", lambda: close(open_ones), many)
             shut.set_sensitive(bool(open_ones))
             box.append(shut)
+        if item.app:
+            box.append(pick("󰉋", "Move to folder", lambda: self.pick_folder(tile, item, box), Gtk.Label(label="󰅂", css_classes=["glyph"])))
+            if inside := next((f for f in folded(self.items, shelf) if f.folder and item in f.inside), None):
+                box.append(pick("󰉒", f"Take out of {inside.name}", lambda: (pop.popdown(), self.into_folder(item.key, ""))))
+        if item.folder:
+            box.append(pick("󰏫", "Rename", lambda: (setattr(self, "shut_at", 0), self.name_folder(tile, item))))
+            box.append(pick("󰉘", "Take apart", lambda: (pop.popdown(), shelf.dissolve(item.key), self.refresh())))
         gone = shelf.is_hidden(item.key)
         box.append(pick("󰈈" if gone else "󰈉", "Show again" if gone else "Hide", hide))
         pop = self.popup(tile, box, x, y)
+
+    # ---- folders ----------------------------------------------------------
+    def refresh(self) -> None:
+        self.show_tools()
+        self.narrow(keep=True)
+
+    def own(self, key: str) -> str:
+        """A suite becomes one of the reader's folders as soon as they change it."""
+        if not key.startswith("suite:"):
+            return key
+        made = next(f for f in folded(self.items, self.shelf) if f.key == key)
+        new = self.shelf.new_folder(made.name, [i.key for i in made.inside], key.removeprefix("suite:"))
+        if self.suite == key:
+            self.suite = new
+        return new
+
+    def into_folder(self, key: str, folder: str) -> None:
+        if not folder:
+            there = next((f for f in folded(self.items, self.shelf) if f.folder and any(i.key == key for i in f.inside)), None)
+            if there:
+                self.own(there.key)
+        self.shelf.put(key, self.own(folder) if folder else "")
+        self.refresh()
+
+    def pick_folder(self, tile: Gtk.Widget, item: Item, box: Gtk.Box) -> None:
+        """The same small window goes on with the folders there are."""
+        while child := box.get_first_child():
+            box.remove(child)
+        there = [f for f in folded(self.items, self.shelf) if f.folder]
+        for folder in sorted(there, key=lambda f: f.name.lower()):
+            on = item in folder.inside
+            box.append(pick("󰉋", folder.name, lambda f=folder: (self.shut_popup(), self.into_folder(item.key, f.key)),
+                            glyph("󰄬") if on else None, on))
+        box.append(pick("󰉗", "New folder", lambda: self.name_folder(tile, None, [item])))
+
+    def name_folder(self, over: Gtk.Widget, folder: Item | None = None, inside: list[Item] = ()) -> None:
+        """Asks for a name: of a new folder, with these programs in it, or a new one for `folder`."""
+        kinds = {i.kind for i in inside}
+        guess = folder.name if folder else kinds.pop() if len(kinds) == 1 and "Other" not in kinds else "New folder"
+        field = Gtk.Entry(text=guess, css_classes=["named"], max_length=40, width_chars=20)
+
+        def done(*_) -> None:
+            name = field.get_text().strip()
+            if not name:
+                return
+            if folder:
+                self.shelf.rename(self.own(folder.key), name)
+            else:
+                self.shelf.new_folder(name, [i.key for i in inside])
+            self.shut_popup()
+            self.refresh()
+        field.connect("activate", done)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.set_size_request(240, -1)
+        box.append(Gtk.Label(label="Name of the folder", css_classes=["sure"], xalign=0))
+        box.append(field)
+        row = Gtk.Box(homogeneous=True, spacing=6, margin_top=8, margin_start=4, margin_end=4, margin_bottom=4)
+        for title, names, act in (("Cancel", ["no"], lambda *_: self.shut_popup()), ("Save" if folder else "Create", ["yes", "pos"], done)):
+            button = Gtk.Button(label=title, css_classes=names)
+            button.connect("clicked", act)
+            row.append(button)
+        box.append(row)
+        pop = self.popup(over, box)
+        self.naming = True
+
+        def end(_p) -> None:
+            self.naming = False
+            if not self.answered:
+                self.find.grab_focus()
+                self.find.set_position(-1)
+        pop.connect("unmap", end)
+        field.grab_focus()
+
+    def drag_scroll(self, y: float | None) -> None:
+        """Something dragged near the upper or lower edge moves the page."""
+        high = self.scroller.get_height()
+        self.pulling = 0 if y is None else -14 if y < 70 else 14 if y > high - 70 else 0
+        if self.pulling and not self.pull:
+            def step() -> bool:
+                if self.answered or not self.pulling:
+                    self.pull = 0
+                    return False
+                there = self.scroller.get_vadjustment()
+                there.set_value(there.get_value() + self.pulling)
+                return True
+            self.pull = GLib.timeout_add(16, step)
+
+    def draggable(self, box: Gtk.Widget) -> None:
+        """A program can be dragged onto a folder, or onto another program: that makes a folder of both."""
+        drag = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+
+        def prepare(_d, x, y):
+            if self.dmenu or self.tab != "apps" or not box.item or not box.item.app:
+                return None
+            self.shut_popup()
+            drag.set_icon(Gtk.WidgetPaintable.new(box.art).get_current_image(), self.art // 2, self.art // 2)
+            return Gdk.ContentProvider.new_for_value(f"app:{box.item.key}")
+        drag.connect("prepare", prepare)
+        drag.connect("drag-begin", lambda *_: (box.add_css_class("gone"), box.set_opacity(0.35)))
+        drag.connect("drag-end", lambda *_: (box.remove_css_class("gone"), box.set_opacity(1 if box.item else 0)))
+        box.add_controller(drag)
+        drop = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
+
+        def enter(*_):
+            if not box.item or self.suite or box.has_css_class("gone") or not (box.item.folder or box.item.app):
+                return 0
+            box.add_css_class("into")
+            return Gdk.DragAction.MOVE
+        drop.connect("enter", enter)
+        drop.connect("motion", lambda *_: Gdk.DragAction.MOVE if box.has_css_class("into") else 0)
+        drop.connect("leave", lambda _d: box.remove_css_class("into"))
+
+        def dropped(_d, value, _x, _y) -> bool:
+            box.remove_css_class("into")
+            key, item = str(value).removeprefix("app:"), box.item
+            dragged = next((i for i in self.items if i.key == key), None)
+            if not dragged or not item or item is dragged or self.suite:
+                return False
+            # After the drop is over: the tiles change under it.
+            if item.folder:
+                GLib.idle_add(lambda: self.into_folder(key, item.key) and False)
+            else:
+                GLib.timeout_add(120, lambda: self.name_folder(box, None, [item, dragged]) and False)
+            return True
+        drop.connect("drop", dropped)
+        box.add_controller(drop)
 
     def bar(self) -> Gtk.Widget:
         row = Gtk.Box(css_classes=["tabs"], homogeneous=True, spacing=4)
@@ -823,14 +990,17 @@ class Menu(Gtk.Window):
         self.show_tools()
         self.narrow()
 
-    def open_suite(self, name: str = "") -> None:
-        """Into a suite, or without a name back to all programs, on the tile it came from."""
-        came, self.suite = self.suite, name
+    def open_suite(self, key: str = "") -> None:
+        """Into a folder, or without one back to all programs, on the tile it came from."""
+        came, self.suite = self.suite, key
+        if key:
+            self.find.set_text("")
+        self.show_tools()
         self.narrow()
-        if came and not name:
-            self.move(next((n for n, i in enumerate(self.flat) if i.inside and i.name == came), 0))
+        if came and not key:
+            self.move(next((n for n, i in enumerate(self.flat) if i.key == came), 0))
 
-    def suite_trail(self) -> None:
+    def suite_trail(self, name: str = "") -> None:
         self.path.set_visible(bool(self.suite))
         if not self.suite:
             return
@@ -838,9 +1008,15 @@ class Menu(Gtk.Window):
             self.path.remove(child)
         back = Gtk.Button(label="󰁍  All programs", css_classes=["step"], can_focus=False)
         back.connect("clicked", lambda _b: self.open_suite())
+        out = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
+        out.connect("enter", lambda *_: back.add_css_class("into") or Gdk.DragAction.MOVE)
+        out.connect("leave", lambda _d: back.remove_css_class("into"))
+        out.connect("drop", lambda _d, value, _x, _y: GLib.idle_add(
+            lambda: self.into_folder(str(value).removeprefix("app:"), "") and False) and True)
+        back.add_controller(out)
         self.path.append(back)
         self.path.append(Gtk.Label(label="›", css_classes=["slash"]))
-        self.path.append(Gtk.Button(label=self.suite, css_classes=["step"], can_focus=False))
+        self.path.append(Gtk.Button(label=f"󰉋  {name}", css_classes=["step"], can_focus=False))
 
     def trail(self) -> None:
         while child := self.path.get_first_child():
@@ -866,19 +1042,22 @@ class Menu(Gtk.Window):
             return
         if shelf and not self.dmenu:
             all_items = folded(self.items, shelf)
-            suites = {i.name: i.inside for i in all_items if i.inside}
+            suites = {i.key: i for i in all_items if i.folder}
             if asked or self.suite not in suites:
                 self.suite = ""
-            self.suite_trail()
+            self.suite_trail(suites[self.suite].name if self.suite else "")
+            if self.suite and not suites[self.suite].inside:
+                self.nothing.set_label("Nothing in here yet. Drag a program onto the folder, or right click it: Move to folder")
             if not asked:
-                self.show_items([("", shelf.ordered(suites[self.suite]))] if self.suite else shelf.sections(all_items), keep)
+                self.show_items([("", shelf.ordered(suites[self.suite].inside))] if self.suite else shelf.sections(all_items), keep)
                 self.round += 1
                 return
         if not asked:
             self.show_items(shelf.sections(self.items) if shelf else [("", self.items)], keep)
             self.round += 1
             return
-        shown = [i for i in self.items if fits(i, asked)]
+        folders = list(suites.values()) if shelf and not self.dmenu else []
+        shown = [i for i in folders + self.items if fits(i, asked)]
         if shelf and not shelf.all_hidden:      # a hidden one is found when nothing else is
             shown = [i for i in shown if not shelf.is_hidden(i.key)] or shown
         if not self.dmenu or shelf:
@@ -984,11 +1163,16 @@ class Menu(Gtk.Window):
         else:
             box.art = Gtk.Image(pixel_size=self.art, css_classes=["art"])
         box.append(box.art)
+        box.plate = None
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, hexpand=True, spacing=1)
         box.title = Gtk.Label(css_classes=["name"], xalign=0.5 if tall else 0, ellipsize=Pango.EllipsizeMode.END,
                              max_width_chars=18 if self.layout == "grid" else -1)
         box.about = Gtk.Label(css_classes=["sub"], xalign=0, ellipsize=Pango.EllipsizeMode.END, visible=not tall)
-        text.append(box.title)
+        box.mark = Gtk.Label(label="󰉋", css_classes=["mark"], visible=False)
+        named = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER if tall else Gtk.Align.START)
+        named.append(box.mark)
+        named.append(box.title)
+        text.append(named)
         text.append(box.about)
         box.append(text)
         box.item, box.index = None, -1
@@ -996,7 +1180,35 @@ class Menu(Gtk.Window):
         right = Gtk.GestureClick(button=3)
         right.connect("pressed", lambda _g, _n, x, y: self.about(box, x, y))
         box.add_controller(right)
+        if not self.dmenu and not pictures:
+            self.draggable(box)
         return box
+
+    def plate(self, box: Gtk.Widget, item: Item) -> None:
+        """Up to four programs in twos, more in threes, as small pictures."""
+        if box.plate:
+            box.remove(box.plate)
+        side = 2 if len(item.inside) < 5 else 3
+        small = self.art < 50
+        room = self.art - (6 if small else 16)
+        gap = 2 if small else 4
+        box.plate = Gtk.Grid(css_classes=["plate"] + ([] if item.inside else ["bare"]), row_spacing=gap, column_spacing=gap,
+                             halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        box.plate.set_size_request(self.art, self.art)
+        if not item.inside:
+            box.plate.attach(Gtk.Label(label="󰐕", css_classes=["glyph"], hexpand=True, vexpand=True), 0, 0, 1, 1)
+        for n, one in enumerate(self.shelf.ordered(item.inside)[:side * side]):
+            picture = Gtk.Image(pixel_size=(room - gap * (side - 1)) // side)
+            self.draw(picture, one.icon)
+            box.plate.attach(picture, n % side, n // side, 1, 1)
+        box.insert_child_after(box.plate, box.art)
+
+    @staticmethod
+    def draw(picture: Gtk.Image, icon) -> None:
+        if isinstance(icon, str):
+            picture.set_from_file(icon) if icon.startswith("/") else picture.set_from_icon_name(icon)
+        elif icon:
+            picture.set_from_gicon(icon)
 
     def bind(self, _maker, cell) -> None:
         row, box = cell.get_item(), cell.get_child()
@@ -1026,13 +1238,16 @@ class Menu(Gtk.Window):
             if item.icon:
                 thumbnail(item.icon, lambda texture: box.item is item and box.art.set_paintable(texture))
         else:
-            box.art.set_visible(item.icon is not None)
-            if isinstance(item.icon, str):
-                box.art.set_from_file(item.icon) if item.icon.startswith("/") else box.art.set_from_icon_name(item.icon)
-            elif item.icon:
-                box.art.set_from_gicon(item.icon)
+            box.art.set_visible(item.icon is not None and not item.folder)
+            self.draw(box.art, item.icon)
+            box.mark.set_visible(item.folder)
+            if item.folder:
+                self.plate(box, item)
+            elif box.plate:
+                box.remove(box.plate)
+                box.plate = None
         for name in list(box.get_css_classes()):
-            if name in ("fresh", "sel", "away") or name.startswith("late"):
+            if name in ("fresh", "sel", "away", "into", "gone") or name.startswith("late"):
                 box.remove_css_class(name)
         if box.index == self.at:
             box.add_css_class("sel")
@@ -1092,6 +1307,11 @@ class Menu(Gtk.Window):
             self.list.scroll_to(row, Gtk.ListScrollFlags.NONE, None)
 
     def key(self, _c, key, _code, state) -> bool:
+        if self.naming:
+            if key == Gdk.KEY_Escape:
+                self.shut_popup()
+                return True
+            return False
         control = bool(state & Gdk.ModifierType.CONTROL_MASK)
         alt = bool(state & Gdk.ModifierType.ALT_MASK)
         row = self.columns
@@ -1126,6 +1346,8 @@ class Menu(Gtk.Window):
             self.scope()
         elif control and key == Gdk.KEY_n and tabs and self.tab == "ssh":
             self.server_form()
+        elif control and key == Gdk.KEY_n and not self.dmenu and self.tab == "apps" and self.layout != "power" and not self.suite:
+            self.name_folder(self.tools)
         elif key in lines_:
             self.into_list(True)
             self.move(rows=lines_[key])
@@ -1162,8 +1384,8 @@ class Menu(Gtk.Window):
                 self.answer(1)
 
     def take(self, item: Item | None) -> None:
-        if item and item.inside:
-            self.open_suite(item.name)
+        if item and item.folder:
+            self.open_suite(item.key)
             return
         if self.dmenu:
             text = item.raw if item else self.find.get_text()

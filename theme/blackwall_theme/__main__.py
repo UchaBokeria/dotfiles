@@ -24,7 +24,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .emit import (code, gtk, hypr, hyprlua, obsidian, plain, plaincolours, qt, rasi, scss,
+from .emit import (code, gtk, hypr, hyprlua, obsidian, opencode, plain, plaincolours, qt, rasi, scss,
                    spicetify, swaync, wa)
 from .explain import explain
 from .palette import HANDOFF, _from_mapping, load, load_backdrop
@@ -81,6 +81,8 @@ TARGETS: dict[str, tuple] = {
              "palette table for the colourscheme"),
     "wa": (wa.wa, ROOT / "whatsapp" / "theme.toml",
            "palette for the wa WhatsApp client"),
+    "opencode": (opencode.opencode, ROOT / "opencode" / "themes" / "blackwall.json",
+                 "colours for opencode"),
     "qt6ct": (qt.qt6ct, CONFIG / "qt6ct" / "qt6ct.conf",
               "Qt platform theme settings"),
     "qtcolors": (qt.qt6ct_colors,
